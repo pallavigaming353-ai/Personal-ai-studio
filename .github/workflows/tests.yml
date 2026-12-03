@@ -1,0 +1,33 @@
+name: ASTRA backend tests
+
+on:
+  push:
+    branches:
+      - feature/astra-ai-6.2-hybrid
+  pull_request:
+    branches:
+      - feature/astra-ai-6.2-hybrid
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - name: Install backend
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+      - name: Run tests
+        working-directory: backend
+        run: pytest -q
