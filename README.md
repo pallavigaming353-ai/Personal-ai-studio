@@ -64,3 +64,34 @@ Edit backend/.env:
 This is a working local MVP, not a newly trained foundation model or a reproduction of a proprietary GPT model. The model can be wrong; verify cybercrime facts against primary sources. Live web research/citations, persistent conversation memory, authentication, voice generation, automatic video rendering and cloud deployment are planned, not implemented in this commit. Do not expose the local API publicly without authentication and HTTPS.
 
 Development branch: feature/astra-ai-6.2-hybrid, based on develop/ai-platform-foundation. Main remains untouched.
+
+
+## iPhone-only development with GitHub Codespaces
+
+You can edit and run this project from Safari on an iPhone. Codespaces has a free monthly quota for eligible personal GitHub accounts; usage is limited and GitHub may require billing details for some configurations. Do not choose a paid machine or increase spending limits without checking the account's current quota and billing settings.
+
+1. Sign in at https://github.com in Safari and open this repository.
+2. Switch the branch selector to `feature/astra-ai-6.2-hybrid`.
+3. Open the green **Code** menu, select **Codespaces**, then **Create codespace on feature/astra-ai-6.2-hybrid**. If the button is unavailable, open the branch's Code menu and check Codespaces access/eligibility.
+4. Wait for the browser VS Code workspace to finish creating. The checked-in `.devcontainer/devcontainer.json` installs Python dependencies.
+5. Open **Terminal → New Terminal** and run:
+
+   ```bash
+   cd backend
+   uvicorn app.main:app --host 0.0.0.0 --port 8000
+   ```
+
+6. Open the forwarded port 8000 from the **Ports** tab. Keep its visibility **Private**.
+
+### Important: model inference in Codespaces
+
+The Codespaces workspace is a development/test environment, not a free GPU model host. The initial AI chat endpoint still expects an Ollama server at the configured URL. Without an Ollama instance, the health page and automated API tests work, but live model responses return a clear connection error. For actual inference at zero API cost, run Ollama on your own computer when available, or connect to a separately controlled machine you own. Never expose Ollama port 11434 publicly.
+
+### Run tests in Codespaces
+
+```bash
+cd backend
+pytest -q
+```
+
+GitHub Actions also runs the backend test suite on pushes and pull requests to this development branch.
