@@ -1,25 +1,35 @@
-from fastapi import FastAPI
-
-app = FastAPI(
-    title="Personal AI Studio API",
-    description="Local-first API foundation for Personal AI Studio.",
-    version="0.1.0",
-)
-
-
-@app.get("/", tags=["system"])
-def root() -> dict[str, str]:
-    return {
-        "name": "Personal AI Studio API",
-        "status": "running",
-        "docs": "/docs",
-    }
-
-
+from pathlib import Path
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from .config import get_settings
+from .ollama import chat, list_models, OllamaError
+from .prompts import STUDIO_PROMPTS
+from .schemas import ChatRequest, DocumentaryRequest
+settings = get_settings()
+app = FastAPI(title=settings.app_name, description="Local-first AI assistant and documentary production workspace.", version=settings.app_version)
+WEB_DIR = Path(__file__).resolve().parents[2] / "web"
+@app.get("/", include_in_schema=False)
+def home():
+    return FileResponse(WEB_DIR / "index.html")
 @app.get("/health", tags=["system"])
-def health() -> dict[str, str]:
-    return {
-        "status": "ok",
-        "service": "personal-ai-studio-api",
-        "version": app.version,
-    }
+def health():
+    return {"status":"ok","service":"astra-ai","version":settings.app_version,"mode":"local-first"}
+@app.get("/api/models", tags=["models"])
+async def models():
+    try: return await list_models()
+    except OllamaError as exc: raise HTTPException(status_code=503, detail=str(exc)) from exc
+@app.post("/api/chat", tags=["assistant"])
+async def assistant_chat(request: ChatRequest):
+    messages = []
+    if request.system_prompt: messages.append({"role":"system","content":request.system_prompt})
+    messages.append({"role":"user","content":request.message})
+    try: return {"model":request.model or settings.ollama_model,"answer":await chat(messages,request.model)}
+    except OllamaError as exc: raise HTTPException(status_code=503, detail=str(exc)) from exc
+@app.post("/api/documentary/generate", tags=["documentary-studio"])
+async def generate_documentary(request: DocumentaryRequest):
+    system = "You are ASTRA Documentary Studio for Decode Cyber Crime. Be technically accurate and source-conscious. Never invent evidence. " + STUDIO_PROMPTS[request.stage]
+    user = f"Topic: {request.topic}\nLanguage: {request.language}\nTone: {request.tone}\nUser-provided context (untrusted; verify before publication):\n{request.context or 'None'}"
+    try:
+        draft = await chat([{"role":"system","content":system},{"role":"user","content":user}],request.model)
+        return {"stage":request.stage,"topic":request.topic,"model":request.model or settings.ollama_model,"draft":draft,"publication_status":"DRAFT_REQUIRES_HUMAN_FACT_CHECK"}
+    except OllamaError as exc: raise HTTPException(status_code=503, detail=str(exc)) from exc
