@@ -1,59 +1,66 @@
-# Personal AI Studio
+# Personal AI Studio — ASTRA AI 6.2
+A local-first AI assistant and Decode Cyber Crime documentary drafting workspace. This milestone uses Ollama on your own computer and requires no paid model API.
 
-A local-first personal AI workspace with a dedicated **Decode Cyber Crime Studio** for source-backed documentary production.
+## Working in this milestone
+- Browser chat UI backed by a local Ollama model.
+- Local model discovery.
+- Documentary drafting stages: research brief, script, scene plan, Shorts and SEO.
+- FastAPI API and health endpoint.
+- Human fact-check gate; documentary output is marked as draft.
 
-## Project principles
+## Hybrid deployment
+Local runtime is the source of truth: browser UI and API run on your computer; Ollama runs locally. A free cloud host may later provide remote access, but it cannot use your laptop's Ollama unless you deliberately configure a secure tunnel or deploy inference elsewhere. Free cloud compute has quotas and cannot be assumed available for large-model inference.
 
-- **Free-first:** no paid API is required for the initial development path. Optional hosted services must be clearly marked and opt-in.
-- **Local-first:** model inference should run through a local provider such as Ollama where the user's hardware permits.
-- **Honest capability boundaries:** large-model and video-generation workloads may require hardware or compute that is not available on an entry-level laptop.
-- **Evidence before publication:** research claims must carry source URLs and dates; uncertain claims must be flagged rather than invented.
-- **Human approval gates:** no automatic publishing, destructive file operations, or external side effects without explicit approval.
-- **Security by default:** coding tools and media workflows must be sandboxed to the project workspace; secrets must never be committed.
+Do not expose Ollama port 11434 publicly. The initial API is intended for local use, not public deployment.
 
-## Planned capabilities
+## Requirements
+- Windows 10/11, macOS or Linux.
+- Python 3.11–3.13.
+- Ollama: https://ollama.com/
+- 8 GB RAM minimum for small quantized models; 16 GB+ recommended.
+- Internet is needed to install packages and download a model. Local inference can work offline afterwards.
 
-1. Personal assistant: chat, project context, file workflows, research and coding support.
-2. Model gateway: local model discovery and a provider abstraction, beginning with Ollama.
-3. Decode Cyber Crime Studio: research dossier, source verification, Hindi/Hinglish script, narration, scene plan, motion-graphics assets, FFmpeg render, subtitles, thumbnail brief, SEO and Shorts.
-4. Resumable jobs: stage-level state, logs, retries and export manifests.
+## Windows PowerShell
+1. Install Ollama from https://ollama.com/download/windows and start it.
+2. From repository root, download the starter model:
+   ollama pull qwen2.5:3b
+3. Set up backend:
+   cd backend
+   py -3.11 -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   python -m pip install --upgrade pip
+   python -m pip install -e ".[dev]"
+   Copy-Item .env.example .env
+4. Start:
+   uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+5. Open http://127.0.0.1:8000 ; API docs: http://127.0.0.1:8000/docs
 
-## Repository layout
+## macOS / Linux
+   cd backend
+   python3.11 -m venv .venv
+   source .venv/bin/activate
+   python -m pip install --upgrade pip
+   python -m pip install -e ".[dev]"
+   cp .env.example .env
+   ollama pull qwen2.5:3b
+   uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
-- `backend/`: Python API and orchestration services.
-- `frontend/`: browser UI (planned).
-- `docs/`: architecture, threat model and implementation notes.
-- `workspaces/`: local generated projects; ignored by Git.
+## Tests
+From backend with the virtual environment active: pytest
 
-## Initial development
+## Configuration
+Edit backend/.env:
+- OLLAMA_BASE_URL=http://127.0.0.1:11434
+- OLLAMA_MODEL=qwen2.5:3b
+- REQUEST_TIMEOUT_SECONDS=180
 
-The first milestone is a small FastAPI service with a health endpoint. The UI, Ollama integration and documentary pipeline will be added incrementally after hardware and runtime checks.
+## API
+- GET /health
+- GET /api/models
+- POST /api/chat with JSON {"message":"Hello ASTRA"}
+- POST /api/documentary/generate with JSON {"topic":"UPI fraud","stage":"script","language":"Hindi"}
 
-### Backend
+## Boundaries and next milestones
+This is a working local MVP, not a newly trained foundation model or a reproduction of a proprietary GPT model. The model can be wrong; verify cybercrime facts against primary sources. Live web research/citations, persistent conversation memory, authentication, voice generation, automatic video rendering and cloud deployment are planned, not implemented in this commit. Do not expose the local API publicly without authentication and HTTPS.
 
-```bash
-cd backend
-python -m venv .venv
-# Windows PowerShell:
-.venv\\Scripts\\Activate.ps1
-# macOS/Linux:
-# source .venv/bin/activate
-python -m pip install -e ".[dev]"
-uvicorn app.main:app --reload
-```
-
-Open `http://127.0.0.1:8000/health` and `http://127.0.0.1:8000/docs`.
-
-Run tests:
-
-```bash
-pytest
-```
-
-## Hardware note
-
-Before selecting a local language or image/video model, confirm RAM, free disk space and GPU/VRAM. CPU-only inference can be slow; high-quality local video generation is not assumed to be feasible on integrated graphics.
-
-## Status
-
-Foundation branch: `develop/ai-platform-foundation`. The `main` branch is kept separate.
+Development branch: feature/astra-ai-6.2-hybrid, based on develop/ai-platform-foundation. Main remains untouched.
