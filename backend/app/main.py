@@ -100,7 +100,8 @@ async def assistant_chat(request: ChatRequest):
 
 @app.get("/api/memory", tags=["memory"])
 def get_memory():
-    items = list_memories()\n    return {"items": items, "count": len(items)}
+    items = list_memories()
+    return {"items": items, "count": len(items)}
 
 
 @app.post("/api/memory", tags=["memory"])
