@@ -1,20 +1,41 @@
+from contextlib import asynccontextmanager
 from pathlib import Path
+from uuid import UUID
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
 from .config import get_settings
+from .memory import (
+    add_memory,
+    create_conversation,
+    delete_conversation,
+    delete_memory,
+    initialize_store,
+    list_memories,
+    recent_turns,
+    save_turn,
+)
 from .ollama import chat, list_models, OllamaError
-from .prompts import STUDIO_PROMPTS
-from .schemas import ChatRequest, DocumentaryRequest
+from .prompts import ASTRA_SYSTEM_PROMPT, STUDIO_PROMPTS
+from .schemas import ChatRequest, DocumentaryRequest, MemoryCreateRequest
 from .video import MAX_AUDIO_BYTES, render_documentary_video
 
 settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    initialize_store()
+    yield
+
+
 app = FastAPI(
     title=settings.app_name,
     description="Local-first AI assistant and documentary production workspace.",
     version=settings.app_version,
+    lifespan=lifespan,
 )
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 
@@ -31,6 +52,7 @@ def health():
         "service": "astra-ai",
         "version": settings.app_version,
         "mode": "local-first",
+        "intelligence": ["conversation_memory", "user_managed_memory"],
     }
 
 
@@ -44,17 +66,65 @@ async def models():
 
 @app.post("/api/chat", tags=["assistant"])
 async def assistant_chat(request: ChatRequest):
-    messages = []
+    try:
+        conversation_id = create_conversation(request.conversation_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    messages = [{"role": "system", "content": ASTRA_SYSTEM_PROMPT}]
     if request.system_prompt:
         messages.append({"role": "system", "content": request.system_prompt})
+    messages.extend(recent_turns(conversation_id))
     messages.append({"role": "user", "content": request.message})
+
     try:
-        return {
-            "model": request.model or settings.ollama_model,
-            "answer": await chat(messages, request.model),
-        }
+        answer = await chat(messages, request.model)
     except OllamaError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    save_turn(conversation_id, "user", request.message)
+    save_turn(conversation_id, "assistant", answer)
+    return {
+        "conversation_id": conversation_id,
+        "model": request.model or settings.ollama_model,
+        "answer": answer,
+        "history_turns_in_context": len(messages) - 2,
+    }
+
+
+@app.get("/api/memory", tags=["memory"])
+def get_memory():
+    return {"items": list_memories(), "count": len(list_memories())}
+
+
+@app.post("/api/memory", tags=["memory"])
+def create_memory(request: MemoryCreateRequest):
+    try:
+        return add_memory(request.content)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.delete("/api/memory/{memory_id}", tags=["memory"])
+def remove_memory(memory_id: str):
+    try:
+        UUID(memory_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="memory_id must be a valid UUID") from exc
+    if not delete_memory(memory_id):
+        raise HTTPException(status_code=404, detail="Memory item not found")
+    return {"deleted": True, "id": memory_id}
+
+
+@app.delete("/api/conversations/{conversation_id}", tags=["memory"])
+def remove_conversation(conversation_id: str):
+    try:
+        UUID(conversation_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="conversation_id must be a valid UUID") from exc
+    if not delete_conversation(conversation_id):
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return {"deleted": True, "id": conversation_id}
 
 
 @app.post("/api/documentary/generate", tags=["documentary-studio"])
@@ -93,9 +163,6 @@ async def render_video(
     audio_name = Path(audio.filename or "narration.mp3").name
     audio_bytes = await audio.read(MAX_AUDIO_BYTES + 1)
     await audio.close()
-
-    # FFmpeg is a blocking CPU-intensive subprocess. Keep it off the ASGI event loop
-    # so health checks and unrelated API requests remain responsive during a render.
     output_path, metadata = await run_in_threadpool(
         render_documentary_video,
         audio_bytes,
