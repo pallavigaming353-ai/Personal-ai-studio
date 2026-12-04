@@ -121,3 +121,28 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 Open `http://127.0.0.1:8000`. In a second terminal, run `ollama pull qwen2.5:3b` after installing and starting Ollama. The model must fit the laptop's available RAM. Codespaces and the laptop are separate runtimes; a Codespaces backend cannot reach laptop-local Ollama at `127.0.0.1:11434` without a separately secured connection.
+
+## Local documentary video rendering (first milestone)
+
+The Documentary Studio includes an initial audio-to-video renderer:
+- Upload narration audio (MP3, WAV, M4A, AAC, OGG or FLAC; up to 100 MB).
+- Paste the matching script or insert the latest generated script.
+- ASTRA probes the audio duration, estimates subtitle cue timing from script word counts, and renders a 1920×1080, 30 fps MP4 with a navy background and animated audio waveform.
+- The MP4 is returned to the browser for download. Rendered job files remain in the local `workspaces/video_jobs` folder.
+
+**Required local dependency:** install an FFmpeg Windows build that includes FFprobe, the `showwaves` filter, H.264 encoding (`libx264`) and subtitle rendering (`libass`). Add its `bin` directory to the Windows PATH, close and reopen Command Prompt, then check:
+
+```cmd
+ffmpeg -version
+ffprobe -version
+```
+
+From the backend folder with the virtual environment active, install the new upload dependency and restart ASTRA:
+
+```cmd
+python -m pip install -e ".[dev]"
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+Subtitle timing is an estimate based on word count; it is not speech recognition or forced alignment. The first renderer does not generate AI footage, select scene-specific images, or assemble supplied video clips. Hindi subtitle appearance depends on the fonts and Devanagari shaping support available in the installed FFmpeg/libass build; verify the rendered MP4 before publication. Video rendering is local and can be CPU-intensive.
+
