@@ -1,0 +1,44 @@
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+client = TestClient(app)
+
+
+def test_video_render_returns_mp4_and_metadata_headers(tmp_path, monkeypatch):
+    output = tmp_path / "rendered.mp4"
+    output.write_bytes(b"fake-mp4-content")
+
+    def fake_render(audio_bytes, audio_name, script):
+        assert audio_bytes == b"fake-audio"
+        assert audio_name == "voice.mp3"
+        assert script == "A verified test script."
+        return output, {
+            "duration_seconds": 3.25,
+            "resolution": "1920x1080",
+            "frame_rate": 30,
+            "subtitle_timing": "estimated_from_script_word_count",
+            "render_style": "navy_background_animated_audio_waveform",
+        }
+
+    monkeypatch.setattr("app.main.render_documentary_video", fake_render)
+    response = client.post(
+        "/api/video/render",
+        files={"audio": ("voice.mp3", b"fake-audio", "audio/mpeg")},
+        data={"script": "A verified test script."},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "video/mp4"
+    assert response.headers["x-astra-duration-seconds"] == "3.25"
+    assert response.headers["x-astra-subtitle-timing"] == "estimated_from_script_word_count"
+    assert response.content == b"fake-mp4-content"
+
+
+def test_video_render_rejects_missing_script():
+    response = client.post(
+        "/api/video/render",
+        files={"audio": ("voice.mp3", b"fake-audio", "audio/mpeg")},
+        data={"script": ""},
+    )
+    assert response.status_code == 422
