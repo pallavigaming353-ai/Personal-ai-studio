@@ -1,4 +1,5 @@
-import httpx
+import asyncio
+
 import pytest
 
 from app import ollama
@@ -29,10 +30,11 @@ class FakeAsyncClient:
         return FakeResponse()
 
 
-@pytest.mark.asyncio
-async def test_chat_uses_configured_quality_parameters(monkeypatch):
+def test_chat_uses_configured_quality_parameters(monkeypatch):
     monkeypatch.setattr(ollama.httpx, "AsyncClient", FakeAsyncClient)
-    answer = await ollama.chat([{"role": "user", "content": "Explain the issue."}])
+    answer = asyncio.run(
+        ollama.chat([{"role": "user", "content": "Explain the issue."}])
+    )
 
     assert answer == "A precise answer."
     assert FakeAsyncClient.last_payload["options"] == {
@@ -42,8 +44,7 @@ async def test_chat_uses_configured_quality_parameters(monkeypatch):
     }
 
 
-@pytest.mark.asyncio
-async def test_chat_rejects_empty_model_response(monkeypatch):
+def test_chat_rejects_empty_model_response(monkeypatch):
     class EmptyResponse(FakeResponse):
         def json(self):
             return {"message": {"content": "  "}}
@@ -55,4 +56,4 @@ async def test_chat_rejects_empty_model_response(monkeypatch):
     monkeypatch.setattr(ollama.httpx, "AsyncClient", EmptyClient)
 
     with pytest.raises(ollama.OllamaError):
-        await ollama.chat([{"role": "user", "content": "Hello"}])
+        asyncio.run(ollama.chat([{"role": "user", "content": "Hello"}]))
