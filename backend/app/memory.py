@@ -2,6 +2,7 @@
 
 import sqlite3
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 from .config import get_settings
@@ -40,8 +41,18 @@ def _connect() -> sqlite3.Connection:
     return db
 
 
+@contextmanager
+def _db():
+    connection = _connect()
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()
+
+
 def initialize_store() -> None:
-    with _connect():
+    with _db():
         pass
 
 
@@ -51,7 +62,7 @@ def create_conversation(conversation_id: str | None = None) -> str:
         uuid.UUID(identifier)
     except (ValueError, TypeError) as exc:
         raise ValueError("conversation_id must be a valid UUID") from exc
-    with _connect() as db:
+    with _db() as db:
         db.execute("INSERT OR IGNORE INTO conversations(id) VALUES (?)", (identifier,))
     return identifier
 
@@ -59,7 +70,7 @@ def create_conversation(conversation_id: str | None = None) -> str:
 def save_turn(conversation_id: str, role: str, content: str) -> None:
     if role not in {"user", "assistant"}:
         raise ValueError("Unsupported conversation role")
-    with _connect() as db:
+    with _db() as db:
         db.execute("INSERT OR IGNORE INTO conversations(id) VALUES (?)", (conversation_id,))
         db.execute(
             "INSERT INTO turns(conversation_id, role, content) VALUES (?, ?, ?)",
@@ -72,7 +83,7 @@ def save_turn(conversation_id: str, role: str, content: str) -> None:
 
 
 def recent_turns(conversation_id: str, limit: int = 12) -> list[dict[str, str]]:
-    with _connect() as db:
+    with _db() as db:
         rows = db.execute(
             """
             SELECT role, content FROM (
@@ -91,7 +102,7 @@ def add_memory(content: str) -> dict[str, str]:
     if not clean:
         raise ValueError("Memory content cannot be empty")
     identifier = str(uuid.uuid4())
-    with _connect() as db:
+    with _db() as db:
         count = db.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
         if count >= 500:
             raise ValueError("Memory store is full (500 items). Delete old items first.")
@@ -100,7 +111,7 @@ def add_memory(content: str) -> dict[str, str]:
 
 
 def list_memories() -> list[dict[str, str]]:
-    with _connect() as db:
+    with _db() as db:
         rows = db.execute(
             "SELECT id, content, created_at FROM memories ORDER BY created_at DESC, rowid DESC"
         ).fetchall()
@@ -108,12 +119,12 @@ def list_memories() -> list[dict[str, str]]:
 
 
 def delete_memory(memory_id: str) -> bool:
-    with _connect() as db:
+    with _db() as db:
         cursor = db.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
     return cursor.rowcount > 0
 
 
 def delete_conversation(conversation_id: str) -> bool:
-    with _connect() as db:
+    with _db() as db:
         cursor = db.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))
     return cursor.rowcount > 0
