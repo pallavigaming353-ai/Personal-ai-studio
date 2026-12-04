@@ -1,18 +1,23 @@
-import pytest
 from fastapi.testclient import TestClient
 from app.main import app
 
 client = TestClient(app)
+
 
 def test_health():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
 
+
 def test_homepage():
     response = client.get("/")
     assert response.status_code == 200
-    assert "ASTRA AI" in response.text
+    assert "ASTRA AI 6.2" in response.text
+    assert "AI Assistant" in response.text
+    assert "Documentary Studio" in response.text
+    assert "System status" in response.text
+
 
 def test_chat_uses_local_model_gateway(monkeypatch):
     async def fake_chat(messages, model=None):
@@ -23,6 +28,7 @@ def test_chat_uses_local_model_gateway(monkeypatch):
     response = client.post("/api/chat", json={"message": "Hello ASTRA"})
     assert response.status_code == 200
     assert response.json()["answer"] == "Local test response"
+
 
 def test_documentary_generation_is_marked_as_draft(monkeypatch):
     async def fake_chat(messages, model=None):
@@ -37,6 +43,7 @@ def test_documentary_generation_is_marked_as_draft(monkeypatch):
     assert response.status_code == 200
     assert response.json()["draft"] == "Draft script for review"
     assert response.json()["publication_status"] == "DRAFT_REQUIRES_HUMAN_FACT_CHECK"
+
 
 def test_invalid_documentary_stage_is_rejected():
     response = client.post(
