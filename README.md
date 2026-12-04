@@ -184,3 +184,24 @@ DELETE /api/conversations/{conversation_id}
 ```
 
 This is explicit, user-controlled local memory—not automatic long-term learning, model-weight training or cross-device synchronization. The model still runs through Ollama, and the quality of reasoning depends on the selected model. Saved memory can be stale or inaccurate; review and delete it when needed.
+
+
+## Professional response and reasoning quality
+
+ASTRA's assistant layer uses a professional communication and analytical-work standard:
+
+- Conclusion-first answers, natural language matching and task-appropriate structure.
+- Explicit separation of verified information, user-provided claims, assumptions, estimates and recommendations.
+- Stronger technical response requirements: dependencies, risks, edge cases, validation and rollback guidance where relevant.
+- Research and documentary prompts that prohibit fabricated evidence and distinguish a research plan from completed research.
+- User-controlled memory treated as potentially stale context, not unquestionable truth.
+
+Local Ollama generation settings are configurable through environment variables:
+
+| Variable | Default | Purpose |
+|---|---:|---|
+| `MODEL_TEMPERATURE` | `0.35` | Lower variation for more consistent analytical answers |
+| `MODEL_TOP_P` | `0.9` | Nucleus sampling threshold |
+| `MODEL_REPEAT_PENALTY` | `1.08` | Reduces repetitive phrasing |
+
+These are generation controls, not an intelligence upgrade by themselves. Response quality still depends substantially on the selected model, its quantization, available RAM/VRAM, context capacity and the quality of evidence supplied. ASTRA does not currently perform live web research unless a research integration is connected and used, and its answers should not be treated as independently verified merely because they sound professional.
