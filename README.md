@@ -95,3 +95,29 @@ pytest -q
 ```
 
 GitHub Actions also runs the backend test suite on pushes and pull requests to this development branch.
+
+
+## Website interface
+
+The first website milestone is a responsive, same-origin workspace with four views:
+- Overview dashboard.
+- AI Assistant with session-only chat display and server-side model selection.
+- Decode Cyber Crime Documentary Studio for research-brief, script, scene-plan, Shorts and SEO drafts.
+- System status for API and Ollama connectivity.
+
+The browser does not persist chat history in this milestone. The backend remains the source of model configuration. If Ollama is unreachable from the backend runtime, model actions return an actionable error; the website itself and health endpoint can still load.
+
+### Laptop quick start
+
+From the repository root, in PowerShell:
+
+```powershell
+cd backend
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev]"
+Copy-Item .env.example .env
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+Open `http://127.0.0.1:8000`. In a second terminal, run `ollama pull qwen2.5:3b` after installing and starting Ollama. The model must fit the laptop's available RAM. Codespaces and the laptop are separate runtimes; a Codespaces backend cannot reach laptop-local Ollama at `127.0.0.1:11434` without a separately secured connection.
