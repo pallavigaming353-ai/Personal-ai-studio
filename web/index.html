@@ -66,7 +66,16 @@
           <label for="context">YOUR RESEARCH NOTES <span class="muted">(OPTIONAL)</span></label><textarea id="context" maxlength="12000" placeholder="Paste source notes, verified facts or a rough outline. Treat pasted material as unverified until checked."></textarea>
           <div class="form-actions"><button class="btn primary" id="generate">Generate production draft ↗</button><span class="form-note" id="studioStatus">AI output is a draft, not verified research.</span></div>
           <div class="output placeholder" id="studioOutput" aria-live="polite">Your generated draft will appear here.</div>
-          <div class="notice">No live web research, source verification, voice generation, video rendering or publishing is implemented yet. Never present generated claims as verified facts.</div>
+          <div class="section-title"><h3>Audio-to-video renderer</h3><span>Local MP4 export</span></div>
+          <div class="card" style="padding:16px">
+            <p class="muted" style="font-size:12px;margin:0 0 10px">Upload your narration and paste the matching script. ASTRA will create estimated subtitles and render a 1080p animated waveform video.</p>
+            <label for="narrationFile">NARRATION AUDIO</label><input id="narrationFile" type="file" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,audio/*">
+            <label for="videoScript">DOCUMENTARY SCRIPT</label><textarea id="videoScript" maxlength="100000" placeholder="Paste the exact narration script here…"></textarea>
+            <div class="form-actions"><button class="btn" id="useDraft">Use generated draft</button><button class="btn primary" id="renderVideo">Render 1080p MP4 ↗</button></div>
+            <div class="status-line" id="videoStatus" aria-live="polite">Requires FFmpeg and FFprobe installed on this computer.</div>
+            <a id="videoDownload" class="btn small" hidden download="ASTRA_Documentary_1080p.mp4">Download rendered MP4</a>
+          </div>
+          <div class="notice">This first renderer creates a navy motion background, animated audio waveform and script-based subtitles. Subtitle timing is estimated by word count, not speech recognition or forced alignment. It does not yet generate cinematic AI footage or automatically choose scene-specific visuals.</div>
         </div></div><aside class="workspace-aside"><div class="side-card"><h3>PRODUCTION PIPELINE</h3><ul><li>Research brief</li><li>Investigative script</li><li>Motion-graphics scene plan</li><li>Shorts concepts</li><li>YouTube SEO</li></ul></div><div class="side-card"><h3>EDITORIAL STANDARD</h3><p>Direct opening. Explain the technical mechanism. Separate evidence from allegations. Mark claims requiring verification. Human approval before publication.</p></div></aside></div>
       </section>
       <section class="page" id="page-system">
@@ -80,7 +89,7 @@
 </div>
 <script>
 const $=id=>document.getElementById(id);
-let models=[],apiOnline=false,ollamaOnline=false,busy=false;
+let models=[],apiOnline=false,ollamaOnline=false,busy=false,lastGeneratedDraft='';
 function showPage(name){document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+name));document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===name));$('crumb').textContent=({home:'Overview',assistant:'AI Assistant',studio:'Documentary Studio',system:'System status'})[name]||'Overview';}
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
 document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.go)));
@@ -98,6 +107,24 @@ function addBubble(role,text){const log=$('chatLog');const empty=log.querySelect
 async function sendChat(){const message=$('chatInput').value.trim();if(!message||busy)return;busy=true;$('sendChat').disabled=true;$('chatInput').disabled=true;addBubble('user',message);$('chatInput').value='';const responseBody=addBubble('assistant','Thinking…');try{const data=await request('/api/chat',{message,model:$('modelSelect').value||null});responseBody.textContent=data.answer||'The model returned an empty response.'}catch(e){responseBody.textContent='Unable to get a model response. '+e.message}finally{busy=false;$('sendChat').disabled=false;$('chatInput').disabled=false;$('chatInput').focus()}}
 $('sendChat').addEventListener('click',sendChat);$('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendChat()}});$('clearChat').addEventListener('click',()=>{$('chatLog').innerHTML='<div class="empty-state"><div class="empty-symbol">✳</div><h3>What are we working on?</h3><p>Ask ASTRA a question. Your conversation is kept in this page session only in this initial version.</p></div>'});
 $('generate').addEventListener('click',async()=>{const topic=$('topic').value.trim();if(topic.length<3){$('studioStatus').textContent='Enter a topic of at least 3 characters.';$('topic').focus();return}const button=$('generate');button.disabled=true;$('studioOutput').classList.remove('placeholder');$('studioOutput').textContent='Generating your draft…';$('studioStatus').textContent='Working…';try{const data=await request('/api/documentary/generate',{topic,stage:$('stage').value,language:$('language').value,context:$('context').value});$('studioOutput').textContent=data.draft+'\n\nSTATUS: '+data.publication_status;$('studioStatus').textContent='Draft generated · Model: '+data.model}catch(e){$('studioOutput').textContent='Draft generation failed. '+e.message;$('studioStatus').textContent='Check model connection and try again.'}finally{button.disabled=false}});
+$('useDraft').addEventListener('click',()=>{if(!lastGeneratedDraft){$('videoStatus').textContent='Generate a script draft first, or paste your script manually.';return}$('videoScript').value=lastGeneratedDraft;$('videoStatus').textContent='Latest generated draft inserted. Review it against your actual narration.'});
+$('renderVideo').addEventListener('click',async()=>{
+  const audio=$('narrationFile').files[0],script=$('videoScript').value.trim(),button=$('renderVideo');
+  if(!audio){$('videoStatus').textContent='Choose a narration audio file first.';return}
+  if(!script){$('videoStatus').textContent='Paste your documentary script first.';return}
+  const form=new FormData();form.append('audio',audio);form.append('script',script);
+  button.disabled=true;$('videoDownload').hidden=true;$('videoStatus').textContent='Rendering locally. Longer narration can take several minutes…';
+  try{
+    const response=await fetch('/api/video/render',{method:'POST',body:form});
+    if(!response.ok){let data={};try{data=await response.json()}catch{}throw new Error(data.detail||'Render failed ('+response.status+')')}
+    const blob=await response.blob(),url=URL.createObjectURL(blob),link=$('videoDownload');
+    if(link.dataset.url)URL.revokeObjectURL(link.dataset.url);
+    link.href=url;link.dataset.url=url;link.hidden=false;
+    const duration=response.headers.get('X-ASTRA-Duration-Seconds');
+    $('videoStatus').textContent='Render complete · '+(duration?duration+' seconds · ':'')+'1080p MP4 · subtitles estimated from script.';
+  }catch(e){$('videoStatus').textContent='Render failed: '+e.message}
+  finally{button.disabled=false}
+});
 $('refreshStatus').addEventListener('click',refreshStatus);refreshStatus();
 </script>
 </body>
