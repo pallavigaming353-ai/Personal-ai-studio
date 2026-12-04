@@ -61,7 +61,7 @@ Edit backend/.env:
 - POST /api/documentary/generate with JSON {"topic":"UPI fraud","stage":"script","language":"Hindi"}
 
 ## Boundaries and next milestones
-This is a working local MVP, not a newly trained foundation model or a reproduction of a proprietary GPT model. The model can be wrong; verify cybercrime facts against primary sources. Live web research/citations, persistent conversation memory, authentication, voice generation, automatic video rendering and cloud deployment are planned, not implemented in this commit. Do not expose the local API publicly without authentication and HTTPS.
+This is a working local MVP, not a newly trained foundation model or a reproduction of a proprietary GPT model. The model can be wrong; verify cybercrime facts against primary sources. Live web research/citations, persistent conversation memory, authentication, voice generation, scene-aware AI footage generation and cloud deployment are planned, not implemented in this commit. The first local FFmpeg audio-to-video renderer is implemented, but it uses estimated subtitle timing and a waveform visual rather than generated footage. Do not expose the local API publicly without authentication and HTTPS.
 
 Development branch: feature/astra-ai-6.2-hybrid, based on develop/ai-platform-foundation. Main remains untouched.
 
@@ -128,7 +128,7 @@ The Documentary Studio includes an initial audio-to-video renderer:
 - Upload narration audio (MP3, WAV, M4A, AAC, OGG or FLAC; up to 100 MB).
 - Paste the matching script or insert the latest generated script.
 - ASTRA probes the audio duration, estimates subtitle cue timing from script word counts, and renders a 1920×1080, 30 fps MP4 with a navy background and animated audio waveform.
-- The MP4 is returned to the browser for download. Rendered job files remain in the local `workspaces/video_jobs` folder.
+- The MP4 is returned to the browser for download. Rendered job files remain in the local `workspaces/video_jobs` folder. FFmpeg runs in a worker thread so a render does not block the API event loop.
 
 **Required local dependency:** install an FFmpeg Windows build that includes FFprobe, the `showwaves` filter, H.264 encoding (`libx264`) and subtitle rendering (`libass`). Add its `bin` directory to the Windows PATH, close and reopen Command Prompt, then check:
 
@@ -146,3 +146,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
 Subtitle timing is an estimate based on word count; it is not speech recognition or forced alignment. The first renderer does not generate AI footage, select scene-specific images, or assemble supplied video clips. Hindi subtitle appearance depends on the fonts and Devanagari shaping support available in the installed FFmpeg/libass build; verify the rendered MP4 before publication. Video rendering is local and can be CPU-intensive.
 
+
+## Current renderer test coverage
+
+The backend test suite covers subtitle cue generation and validation, plus the video endpoint's MP4 response contract using a mocked renderer. These automated tests do not replace a real local render test with an actual narration file and the installed FFmpeg binaries.
