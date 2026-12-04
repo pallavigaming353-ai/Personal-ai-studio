@@ -71,7 +71,13 @@ async def assistant_chat(request: ChatRequest):
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    messages = [{"role": "system", "content": ASTRA_SYSTEM_PROMPT}]
+    saved_memories = list_memories()
+    memory_context = ""
+    if saved_memories:
+        memory_context = "\n\nUser-approved saved context (reference only; may be outdated):\n" + "\n".join(
+            f"- {item['content']}" for item in saved_memories[:50]
+        )
+    messages = [{"role": "system", "content": ASTRA_SYSTEM_PROMPT + memory_context}]
     if request.system_prompt:
         messages.append({"role": "system", "content": request.system_prompt})
     messages.extend(recent_turns(conversation_id))
@@ -94,7 +100,7 @@ async def assistant_chat(request: ChatRequest):
 
 @app.get("/api/memory", tags=["memory"])
 def get_memory():
-    return {"items": list_memories(), "count": len(list_memories())}
+    items = list_memories()\n    return {"items": items, "count": len(items)}
 
 
 @app.post("/api/memory", tags=["memory"])
