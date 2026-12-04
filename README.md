@@ -150,3 +150,37 @@ Subtitle timing is an estimate based on word count; it is not speech recognition
 ## Current renderer test coverage
 
 The backend test suite covers subtitle cue generation and validation, plus the video endpoint's MP4 response contract using a mocked renderer. These automated tests do not replace a real local render test with an actual narration file and the installed FFmpeg binaries.
+
+
+## Intelligence layer (local-first)
+
+The assistant now has a first persistent intelligence layer:
+
+- **Conversation continuity:** each chat request can carry a UUID conversation ID. ASTRA stores user/assistant turns in a local SQLite database and sends the most recent 12 turns back to the configured Ollama model.
+- **User-managed memory:** users can create, list and delete up to 500 saved notes through `/api/memory`. Saved notes are included as reference context in assistant requests; they are not silently inferred or automatically saved.
+- **Conversation deletion:** `DELETE /api/conversations/{conversation_id}` removes a conversation and its turns.
+- **Local storage:** the SQLite file is created under the configured workspace directory as `astra_memory.sqlite3`. Keep the workspace on a private local disk and include it in local backup decisions.
+
+API examples:
+
+```http
+POST /api/memory
+Content-Type: application/json
+
+{"content":"My channel is Decode Cyber Crime."}
+```
+
+```http
+GET /api/memory
+POST /api/chat
+Content-Type: application/json
+
+{"message":"What is my channel?","conversation_id":"<UUID from the previous chat response>"}
+```
+
+```http
+DELETE /api/memory/{memory_id}
+DELETE /api/conversations/{conversation_id}
+```
+
+This is explicit, user-controlled local memory—not automatic long-term learning, model-weight training or cross-device synchronization. The model still runs through Ollama, and the quality of reasoning depends on the selected model. Saved memory can be stale or inaccurate; review and delete it when needed.
