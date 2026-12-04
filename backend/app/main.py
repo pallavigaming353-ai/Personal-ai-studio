@@ -2,6 +2,8 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
+
 from .config import get_settings
 from .ollama import chat, list_models, OllamaError
 from .prompts import STUDIO_PROMPTS
@@ -9,7 +11,11 @@ from .schemas import ChatRequest, DocumentaryRequest
 from .video import MAX_AUDIO_BYTES, render_documentary_video
 
 settings = get_settings()
-app = FastAPI(title=settings.app_name, description="Local-first AI assistant and documentary production workspace.", version=settings.app_version)
+app = FastAPI(
+    title=settings.app_name,
+    description="Local-first AI assistant and documentary production workspace.",
+    version=settings.app_version,
+)
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 
 
@@ -20,7 +26,12 @@ def home():
 
 @app.get("/health", tags=["system"])
 def health():
-    return {"status": "ok", "service": "astra-ai", "version": settings.app_version, "mode": "local-first"}
+    return {
+        "status": "ok",
+        "service": "astra-ai",
+        "version": settings.app_version,
+        "mode": "local-first",
+    }
 
 
 @app.get("/api/models", tags=["models"])
@@ -38,7 +49,10 @@ async def assistant_chat(request: ChatRequest):
         messages.append({"role": "system", "content": request.system_prompt})
     messages.append({"role": "user", "content": request.message})
     try:
-        return {"model": request.model or settings.ollama_model, "answer": await chat(messages, request.model)}
+        return {
+            "model": request.model or settings.ollama_model,
+            "answer": await chat(messages, request.model),
+        }
     except OllamaError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
@@ -56,7 +70,10 @@ async def generate_documentary(request: DocumentaryRequest):
         f"{request.context or 'None'}"
     )
     try:
-        draft = await chat([{"role": "system", "content": system}, {"role": "user", "content": user}], request.model)
+        draft = await chat(
+            [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            request.model,
+        )
         return {
             "stage": request.stage,
             "topic": request.topic,
@@ -76,7 +93,15 @@ async def render_video(
     audio_name = Path(audio.filename or "narration.mp3").name
     audio_bytes = await audio.read(MAX_AUDIO_BYTES + 1)
     await audio.close()
-    output_path, metadata = render_documentary_video(audio_bytes, audio_name, script)
+
+    # FFmpeg is a blocking CPU-intensive subprocess. Keep it off the ASGI event loop
+    # so health checks and unrelated API requests remain responsive during a render.
+    output_path, metadata = await run_in_threadpool(
+        render_documentary_video,
+        audio_bytes,
+        audio_name,
+        script,
+    )
     return FileResponse(
         output_path,
         media_type="video/mp4",
