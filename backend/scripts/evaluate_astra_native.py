@@ -113,7 +113,8 @@ def run_prompt_cases(model, tokenizer, cases_path: Path, max_new_tokens: int):
         if not isinstance(forbidden, list) or not all(isinstance(x, str) for x in forbidden):
             raise ValueError(f"{cases_path}:{line_number}: forbidden_contains must be a string list")
         prompt_ids = tokenizer.encode(case["prompt"])
-        input_ids = torch.tensor([prompt_ids[-model.config.max_seq_len:]], dtype=torch.long)
+        model_device = next(model.parameters()).device if hasattr(model, "parameters") else torch.device("cpu")
+        input_ids = torch.tensor([prompt_ids[-model.config.max_seq_len:]], dtype=torch.long, device=model_device)
         generated = model.generate(input_ids, max_new_tokens=max_new_tokens, temperature=0)
         completion = tokenizer.decode(generated[0, input_ids.shape[1]:].tolist())
         expected_hits = [needle for needle in expected if needle in completion]
