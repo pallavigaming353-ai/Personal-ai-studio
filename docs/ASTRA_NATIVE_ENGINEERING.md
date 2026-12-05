@@ -8,9 +8,9 @@ ASTRA Native is an original, locally trainable decoder-only language model. It i
 
 - SentencePiece Unigram tokenizer is now the default training tokenizer, with byte-fallback coverage for Unicode and reserved ASTRA IDs: PAD=256, BOS=257, EOS=258, UNK=259. A legacy byte tokenizer remains available with 259 IDs.
 - Decoder-only Transformer with rotary position embeddings (RoPE), RMSNorm pre-normalization, SwiGLU feed-forward blocks and tied token/output embeddings.
-- Per-layer key/value caching for incremental autoregressive decoding; the cache is rebuilt from the sliding context when the configured context window is full.
+- Per-layer compact key/value caching for incremental autoregressive decoding. GQA stores fewer KV heads than query heads; KV heads are expanded only for attention computation. The cache is rebuilt from the sliding context when the configured context window is full.
 - Role-marked conversation training masks system/user tokens and learns assistant content plus assistant EOS. Plain text remains supported for base-model pretraining.
-- Versioned checkpoint manifest (format 3) records architecture, tokenizer type/file/vocabulary, training step and SHA-256 hashes for weights and tokenizer.
+- Versioned checkpoint manifest (format 3) records architecture, tokenizer type/file/vocabulary, training step and SHA-256 hashes for weights and tokenizer. Model, optimizer/RNG training state and JSON manifests are written through temporary files and atomically replaced; the integrity manifest is published last.
 - Loader verifies manifest version, model weights and tokenizer integrity. Legacy checkpoints without a manifest are treated as v1 byte-tokenizer checkpoints.
 - Runtime formats role markers in lowercase to match training serialization.
 - Local CPU inference and sampled/greedy decoding.
@@ -22,7 +22,7 @@ Install from `backend/` in a Python 3.12 environment:
 ```bash
 python -m pip install -e ".[local-model,dev]"
 python scripts/prepare_astra_dataset.py --input ./conversations.jsonl --output ./prepared_dataset --validation-ratio 0.1
-python scripts/train_astra_native.py --corpus ./prepared_dataset --output ../workspaces/astra-native --steps 1000 --batch-size 1 --sequence-length 128 --d-model 128 --layers 2 --heads 4 --grad-accumulation 4 --warmup-steps 50 --save-every 100 --tokenizer sentencepiece --tokenizer-vocab-size 1024
+python scripts/train_astra_native.py --corpus ./prepared_dataset --output ../workspaces/astra-native --steps 1000 --batch-size 1 --sequence-length 128 --d-model 128 --layers 2 --heads 4 --kv-heads 2 --grad-accumulation 4 --warmup-steps 50 --save-every 100 --tokenizer sentencepiece --tokenizer-vocab-size 1024
 ```
 
 SentencePiece is trained on training partition documents only, never validation data. It uses Unigram segmentation, byte fallback and fixed ASTRA special-token IDs. Use `--tokenizer byte` only for legacy experiments. Do not change tokenizer when resuming a checkpoint; the trainer verifies its hash.
@@ -41,7 +41,7 @@ The checkpoint manifest binds model weights and tokenizer assets using SHA-256. 
 
 ## Benchmark and release gates
 
-Run regression tests in a supported Python/PyTorch environment before release. Run the benchmark suite with fixed prompts/settings and record latency, peak RAM, tokens/second, validation loss, factuality, instruction following, Hindi/English and other language results, and safety review. No test or benchmark result is claimed until actually executed.
+Run regression tests in a supported Python/PyTorch environment before release. Run the CPU benchmark with `python scripts/benchmark_astra_native.py --model-dir ../workspaces/astra-native --new-tokens 64 --warmup 2 --runs 5`. It records mean latency, generated tokens/second, parameter count and process peak RSS. Peak RSS is process-wide, not model-only memory; compare only on the same hardware/software stack. Run the benchmark suite with fixed prompts/settings and record latency, peak RAM, tokens/second, validation loss, factuality, instruction following, Hindi/English and other language results, and safety review. No test or benchmark result is claimed until actually executed.
 
 ## Known limitations
 
@@ -54,7 +54,7 @@ Run regression tests in a supported Python/PyTorch environment before release. R
 
 ## Next phases
 
-1. Architecture optimization: grouped-query attention, quantization, fused attention and measured KV-cache benchmarks.
+1. Architecture optimization: quantization, fused/SDPA attention kernels and measured GQA/KV-cache comparisons. The current GQA path repeats compact KV heads for attention math and has not yet been performance-benchmarked.
 2. Training: correct partial gradient accumulation, deterministic loaders, scheduler, periodic validation and atomic checkpoint writes.
 3. Assistant tuning: licensed instruction data, multilingual balance and adversarial safety tests.
 4. Evaluation: held-out contamination-resistant benchmark, per-language metrics, latency/RAM and regression gates.
