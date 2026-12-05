@@ -23,6 +23,122 @@ class ByteTokenizer:
     def decode(self,tokens):
         return bytes(t for t in tokens if 0<=t<=255).decode("utf-8",errors="replace")
 
+class ASTRABPETokenizer:
+    """ASTRA-owned byte-fallback BPE tokenizer; IDs 0..255 always encode UTF-8 bytes."""
+    def __init__(self, merges=None):
+        self.merges = [tuple(map(int, pair)) for pair in (merges or [])]
+        self.merge_ranks = {pair: rank for rank, pair in enumerate(self.merges)}
+        self.vocab_size = BYTE_VOCAB_SIZE + len(self.merges)
+        self._byte_cache = {index: bytes([index]) for index in range(256)}
+
+    @classmethod
+    def train(cls, texts, vocab_size=1024, min_pair_frequency=2):
+        if vocab_size < BYTE_VOCAB_SIZE:
+            raise ValueError("BPE vocabulary size must be at least 259")
+        sequences = [list(text.encode("utf-8")) for text in texts if text]
+        merges = []
+        while BYTE_VOCAB_SIZE + len(merges) < vocab_size:
+            counts = {}
+            for sequence in sequences:
+                for pair in zip(sequence, sequence[1:]):
+                    counts[pair] = counts.get(pair, 0) + 1
+            if not counts:
+                break
+            best_pair, frequency = min(
+                counts.items(), key=lambda item: (-item[1], item[0])
+            )
+            if frequency < min_pair_frequency:
+                break
+            new_id = BYTE_VOCAB_SIZE + len(merges)
+            merged_sequences = []
+            for sequence in sequences:
+                result = []
+                index = 0
+                while index < len(sequence):
+                    if index + 1 < len(sequence) and (sequence[index], sequence[index + 1]) == best_pair:
+                        result.append(new_id)
+                        index += 2
+                    else:
+                        result.append(sequence[index])
+                        index += 1
+                merged_sequences.append(result)
+            sequences = merged_sequences
+            merges.append(best_pair)
+        return cls(merges)
+
+    def encode(self, text, add_special_tokens=True):
+        values = list(text.encode("utf-8"))
+        while len(values) > 1:
+            best_rank = None
+            best_pair = None
+            for pair in zip(values, values[1:]):
+                rank = self.merge_ranks.get(pair)
+                if rank is not None and (best_rank is None or rank < best_rank):
+                    best_rank, best_pair = rank, pair
+            if best_pair is None:
+                break
+            merged_id = BYTE_VOCAB_SIZE + best_rank
+            result = []
+            index = 0
+            while index < len(values):
+                if index + 1 < len(values) and (values[index], values[index + 1]) == best_pair:
+                    result.append(merged_id)
+                    index += 2
+                else:
+                    result.append(values[index])
+                    index += 1
+            values = result
+        return ([BOS_ID] + values + [EOS_ID]) if add_special_tokens else values
+
+    def _expand(self, token_id):
+        if token_id in self._byte_cache:
+            return self._byte_cache[token_id]
+        merge_index = token_id - BYTE_VOCAB_SIZE
+        if not 0 <= merge_index < len(self.merges):
+            return b""
+        left, right = self.merges[merge_index]
+        value = self._expand(left) + self._expand(right)
+        self._byte_cache[token_id] = value
+        return value
+
+    def decode(self, tokens):
+        pieces = []
+        for token in tokens:
+            if token in (PAD_ID, BOS_ID, EOS_ID):
+                continue
+            if 0 <= token <= 255 or BYTE_VOCAB_SIZE <= token < self.vocab_size:
+                pieces.append(self._expand(int(token)))
+        return b"".join(pieces).decode("utf-8", errors="replace")
+
+    def save(self, path):
+        payload = {
+            "format": "astra-bpe-v1",
+            "base_vocab_size": BYTE_VOCAB_SIZE,
+            "vocab_size": self.vocab_size,
+            "special_tokens": {"pad": PAD_ID, "bos": BOS_ID, "eos": EOS_ID},
+            "merges": [list(pair) for pair in self.merges],
+        }
+        Path(path).write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+    @classmethod
+    def load(cls, path):
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        if payload.get("format") != "astra-bpe-v1" or payload.get("base_vocab_size") != BYTE_VOCAB_SIZE:
+            raise NativeModelUnavailable("Unsupported ASTRA BPE tokenizer format.")
+        if payload.get("special_tokens") != {"pad": PAD_ID, "bos": BOS_ID, "eos": EOS_ID}:
+            raise NativeModelUnavailable("ASTRA BPE special token IDs do not match.")
+        merges = payload.get("merges")
+        if not isinstance(merges, list):
+            raise NativeModelUnavailable("ASTRA BPE merge table is invalid.")
+        tokenizer = cls(merges)
+        if payload.get("vocab_size") != tokenizer.vocab_size:
+            raise NativeModelUnavailable("ASTRA BPE vocabulary size does not match its merge table.")
+        for rank, (left, right) in enumerate(tokenizer.merges):
+            if not (0 <= left < BYTE_VOCAB_SIZE + rank and 0 <= right < BYTE_VOCAB_SIZE + rank):
+                raise NativeModelUnavailable("ASTRA BPE merge table contains an invalid token reference.")
+        return tokenizer
+
+
 class SentencePieceTokenizer:
     def __init__(self,model_path):
         try: import sentencepiece as spm
@@ -262,6 +378,12 @@ def inspect_native_checkpoint(model_dir):
         tokenizer_type = tokenizer.get("type")
         if tokenizer_type == "byte":
             vocab_size = BYTE_VOCAB_SIZE
+        elif tokenizer_type == "astra_bpe":
+            tokenizer_path = directory / tokenizer.get("file", "astra_bpe.json")
+            if not tokenizer_path.is_file() or tokenizer.get("sha256") != _sha256(tokenizer_path):
+                raise ValueError("ASTRA BPE tokenizer missing or SHA-256 verification failed.")
+            bpe_tokenizer = ASTRABPETokenizer.load(tokenizer_path)
+            vocab_size = bpe_tokenizer.vocab_size
         elif tokenizer_type == "sentencepiece":
             tokenizer_path = directory / tokenizer.get("file", "tokenizer.model")
             if not tokenizer_path.is_file() or tokenizer.get("sha256") != _sha256(tokenizer_path):
@@ -293,7 +415,11 @@ def load_native_model(model_dir,device="cpu"):
     if manifest.get("format_version")!=CHECKPOINT_FORMAT_VERSION: raise NativeModelUnavailable("Unsupported checkpoint format version; this architecture requires format 4.")
     if manifest.get("weights_sha256")!=_sha256(weights): raise NativeModelUnavailable("Checkpoint weights failed SHA-256 verification.")
     tok=manifest.get("tokenizer",{}); kind=tok.get("type")
-    if kind=="sentencepiece":
+    if kind=="astra_bpe":
+        path=directory/tok.get("file","astra_bpe.json")
+        if not path.is_file() or tok.get("sha256")!=_sha256(path): raise NativeModelUnavailable("ASTRA BPE tokenizer missing or SHA-256 verification failed.")
+        tokenizer=ASTRABPETokenizer.load(path)
+    elif kind=="sentencepiece":
         path=directory/tok.get("file","tokenizer.model")
         if not path.is_file() or tok.get("sha256")!=_sha256(path): raise NativeModelUnavailable("Tokenizer missing or SHA-256 verification failed.")
         tokenizer=SentencePieceTokenizer(path)
