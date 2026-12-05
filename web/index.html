@@ -443,13 +443,15 @@ $('renderVideo').addEventListener('click',async()=>{
   finally{button.disabled=false}
 });
 async function loadConnectors(){
- const list=$('connectorList'),select=$('connectorToolTarget');if(!list||!select)return;
+ const list=$('connectorList'),select=$('connectorToolTarget'),invokeSelect=$('invokeConnector');if(!list||!select)return;
  try{
   const data=await request('/api/connectors');const items=data.items||[];
-  list.replaceChildren();const previous=select.value;select.replaceChildren();
+  list.replaceChildren();const previous=select.value,invokePrevious=invokeSelect?.value;select.replaceChildren();
   const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Select connector';select.append(placeholder);
+  if(invokeSelect){invokeSelect.replaceChildren();const invokePlaceholder=document.createElement('option');invokePlaceholder.value='';invokePlaceholder.textContent='Select connector';invokeSelect.append(invokePlaceholder)}
   items.forEach(item=>{
    const option=document.createElement('option');option.value=item.id;option.textContent=item.name+(item.enabled?'':' · disabled');select.append(option);
+   if(invokeSelect){const invokeOption=document.createElement('option');invokeOption.value=item.id;invokeOption.textContent=item.name+(item.enabled?'':' · disabled');invokeSelect.append(invokeOption)}
    const row=document.createElement('div');row.style.cssText='display:flex;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)';
    const details=document.createElement('div');details.style.flex='1';details.style.minWidth='0';
    const title=document.createElement('strong');title.textContent=item.name;title.style.display='block';title.style.fontSize='12px';
@@ -461,6 +463,7 @@ async function loadConnectors(){
   });
   if(!items.length){const empty=document.createElement('div');empty.className='muted';empty.textContent='No custom connectors registered.';list.append(empty)}
   if(items.some(item=>item.id===previous))select.value=previous;
+  if(invokeSelect&&items.some(item=>item.id===invokePrevious))invokeSelect.value=invokePrevious;
   if(select.value)await loadConnectorTools();
   else $('connectorToolsList').textContent='Select a connector to view its tools.';
  }catch(e){list.textContent='Connector registry unavailable: '+e.message;$('connectorStatus').textContent='Check backend configuration and access key.'}
@@ -515,6 +518,19 @@ $('registerConnectorTool').addEventListener('click',async()=>{
  finally{button.disabled=false}
 });
 $('refreshConnectors').addEventListener('click',loadConnectors);
+$('invokeConnectorTool').addEventListener('click',async()=>{
+ const button=$('invokeConnectorTool'),id=$('invokeConnector').value,name=$('invokeToolName').value.trim();
+ if(!id||!name){$('invokeStatus').textContent='Select a connector and enter a tool name.';return}
+ button.disabled=true;$('invokeOutput').classList.remove('placeholder');$('invokeOutput').textContent='Calling connector…';
+ try{
+  const argumentsValue=JSON.parse($('invokeArguments').value||'{}');
+  const body={arguments:argumentsValue};const token=$('invokeApprovalToken').value.trim();if(token)body.approval_token=token;
+  const result=await request('/api/connectors/'+encodeURIComponent(id)+'/tools/'+encodeURIComponent(name)+'/invoke',body);
+  $('invokeOutput').textContent=JSON.stringify(result,null,2);$('invokeStatus').textContent='Tool completed · HTTP '+result.status_code;
+  $('invokeApprovalToken').value='';
+ }catch(e){$('invokeOutput').textContent=e.message;$('invokeStatus').textContent='Tool invocation failed.'}
+ finally{button.disabled=false}
+});
 $('connectorSecret').disabled=true;$('connectorAuthHeader').disabled=true;
 loadConnectors();
 
