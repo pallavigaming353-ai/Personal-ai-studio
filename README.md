@@ -205,3 +205,26 @@ Local Ollama generation settings are configurable through environment variables:
 | `MODEL_REPEAT_PENALTY` | `1.08` | Reduces repetitive phrasing |
 
 These are generation controls, not an intelligence upgrade by themselves. Response quality still depends substantially on the selected model, its quantization, available RAM/VRAM, context capacity and the quality of evidence supplied. ASTRA does not currently perform live web research unless a research integration is connected and used, and its answers should not be treated as independently verified merely because they sound professional.
+
+
+## Intelligence evaluation benchmark
+
+ASTRA includes an offline-first benchmark with six representative tasks: multi-step planning, code-change analysis, defensive cybersecurity, evidence grounding, Hindi/Hinglish explanation and strict instruction following.
+
+Run from the `backend` directory with the virtual environment active and Ollama running:
+
+```cmd
+python scripts/evaluate_model.py
+```
+
+Run one category only:
+
+```cmd
+python scripts/evaluate_model.py --category cybersecurity
+```
+
+The runner saves prompts, model answers, criteria and an empty human-review scorecard to `evaluation-results.json` (or the path supplied with `--output`). Review each criterion independently and mark it true/false; do not treat the model's own assessment as a reliable score. Compare models only when the same benchmark cases and review criteria are used. This benchmark is a first baseline, not proof of general intelligence or a substitute for expert review.
+
+Available categories: `reasoning`, `coding`, `cybersecurity`, `grounding`, `multilingual`, `instruction_following`.
+
+The environment template is `backend/.env.example`; copy it to `.env` and set `OLLAMA_MODEL` to a model that is actually installed on the target machine. Do not change the selected model without checking available system memory first.
