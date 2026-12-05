@@ -31,8 +31,8 @@ async def list_models() -> dict:
         return {
             "models": [native_option],
             "provider": "astra_native",
-            "ready": native_ready,
-            "status": native_status,
+            "ready": native_inspection["ready"],
+            "status": native_inspection["status"],
         }
     if provider == "ollama":
         data = await ollama_list_models()
