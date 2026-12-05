@@ -262,10 +262,10 @@ def _write_byte_checkpoint(directory):
     (directory / "checkpoint_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
-def test_native_checkpoint_inspection_validates_integrity(tmp_path, monkeypatch):
+def test_native_checkpoint_inspection_validates_integrity(tmp_path):
+    pytest.importorskip("torch")
     from app import native_model
     _write_byte_checkpoint(tmp_path)
-    monkeypatch.setattr(native_model, "torch", object())
     result = native_model.inspect_native_checkpoint(tmp_path)
     assert result["ready"] is True
     assert result["status"] == "checkpoint_present"
@@ -291,7 +291,8 @@ def test_native_checkpoint_inspection_reports_missing_runtime_dependency(tmp_pat
     assert result["status"] == "runtime_dependency_missing"
 
 
-def test_native_checkpoint_inspection_validates_astra_bpe_artifact(tmp_path, monkeypatch):
+def test_native_checkpoint_inspection_validates_astra_bpe_artifact(tmp_path):
+    pytest.importorskip("torch")
     import hashlib
     import json
     from app import native_model
@@ -324,7 +325,6 @@ def test_native_checkpoint_inspection_validates_astra_bpe_artifact(tmp_path, mon
         "weights_sha256": hashlib.sha256(weights).hexdigest(),
     }
     (tmp_path / "checkpoint_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-    monkeypatch.setattr(native_model, "torch", object())
     result = native_model.inspect_native_checkpoint(tmp_path)
     assert result["ready"] is True
     assert result["status"] == "checkpoint_present"
