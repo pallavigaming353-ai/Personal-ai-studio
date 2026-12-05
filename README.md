@@ -545,3 +545,8 @@ Caption timing is estimated from script word weights across the measured audio d
 ## Documentary preview mode
 
 The Work studio offers a half-resolution preview render before final export. Preview mode preserves the selected aspect ratio and complete edit timeline while reducing output dimensions and render cost (for example, 960×540 for landscape). Final mode remains full resolution. Preview output is for editorial review, not publication.
+
+
+## Scene transitions
+
+Each scene can choose its incoming transition: hard cut, crossfade, wipe-left or dissolve. Non-cut transitions use short FFmpeg xfade overlaps and preserve the narration's total runtime by extending the final visual frame. The first scene has no incoming transition. Transition rendering is performed locally by FFmpeg.
