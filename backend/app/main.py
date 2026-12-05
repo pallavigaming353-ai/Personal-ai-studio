@@ -81,15 +81,6 @@ app = FastAPI(
     version=settings.app_version,
     lifespan=lifespan,
 )
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_allowed_origins_list,
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "X-ASTRA-KEY"],
-    max_age=600,
-)
-
-
 def _is_loopback_client(request: Request) -> bool:
     host = request.client.host if request.client else ""
     if host == "testclient":
@@ -121,6 +112,17 @@ async def protect_remote_api(request: Request, call_next):
             content={"detail": "Invalid or missing ASTRA access key"},
         )
     return await call_next(request)
+
+
+# Keep CORS outside the authentication middleware so 401/503 responses
+# also carry Access-Control-Allow-Origin for browser clients.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_allowed_origins_list,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "X-ASTRA-KEY"],
+    max_age=600,
+)
 
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
