@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import os
 import shutil
 import subprocess
 import uuid
@@ -16,7 +17,7 @@ from .scene_timeline import build_scene_timeline
 from .captions import build_animated_ass, CAPTION_STYLES
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
-VIDEO_JOBS_DIR = ROOT_DIR / "workspaces" / "video_jobs"
+VIDEO_JOBS_DIR = Path(os.environ.get("ASTRA_VIDEO_JOBS_DIR", str(ROOT_DIR / "workspaces" / "video_jobs"))).expanduser().resolve()
 MAX_AUDIO_BYTES = 100 * 1024 * 1024
 MAX_VISUAL_FILES = 20
 MAX_VISUAL_BYTES = 15 * 1024 * 1024
