@@ -379,3 +379,19 @@ ASTRA does not automatically fall back to another provider. A missing key, authe
 The target architecture, current baseline, safety requirements, cyber intelligence workflows, evidence model, audio-to-documentary pipeline, API direction, evaluation framework and phased implementation plan are documented in [ASTRA Intelligence Core & Documentary Studio Specification](docs/ASTRA_INTELLIGENCE_AND_DOCUMENTARY_SPEC.md).
 
 The specification distinguishes implemented capabilities from planned work. It is an engineering plan, not a claim that all listed modules are already available.
+
+
+## Opt-in evidence-bounded self-review
+
+The API exposes `POST /api/verification/review` for an explicit second-stage review of a draft. It runs two model calls: (1) a claim audit against only the evidence text supplied in the request, then (2) a cautious revision using that audit. The response includes the audit, revised draft, whether evidence was supplied, and the status `MODEL_ASSISTED_REVIEW_NOT_INDEPENDENT_VERIFICATION`.
+
+Example request:
+
+```json
+{
+  "draft": "Paste the draft to review (minimum 20 characters).",
+  "evidence": "Paste relevant source excerpts here. Leave empty if none is available."
+}
+```
+
+This is not live web research, source authentication, or a guarantee that the model's audit is correct. A source URL or title without relevant source content is not treated as proof. With no evidence, factual claims must remain unverified. The endpoint is opt-in; normal chat is unchanged. Each explicit review uses two completions from the currently configured provider. If a paid provider is configured, those calls may incur charges; keep the local Ollama provider selected for local inference.
