@@ -363,12 +363,13 @@ def render_documentary_video(
             f"atrim=duration={duration:.3f},asetpts=PTS-STARTPTS[music]"
         )
         if duck_music:
+            audio_filters.append("[narration]asplit=2[narration_main][narration_key]")
             audio_filters.append(
-                "[music][narration]sidechaincompress=threshold=0.025:ratio=8:"
+                "[music][narration_key]sidechaincompress=threshold=0.025:ratio=8:"
                 "attack=20:release=450[ducked_music]"
             )
             audio_filters.append(
-                "[narration][ducked_music]amix=inputs=2:duration=first:"
+                "[narration_main][ducked_music]amix=inputs=2:duration=first:"
                 "dropout_transition=0[mixed_audio]"
             )
         else:
