@@ -2,9 +2,9 @@ import ipaddress
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
@@ -128,6 +128,55 @@ async def models():
         return await list_models()
     except OllamaError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+
+# In-process job registry lets model inference continue while the browser is backgrounded.
+# A backend restart/redeploy clears these jobs; durable queueing is a later hardening step.
+_CHAT_JOBS: dict[str, dict] = {}
+
+
+async def _run_chat_job(job_id: str, messages: list[dict[str, str]], model: str | None) -> None:
+    job = _CHAT_JOBS.get(job_id)
+    if not job:
+        return
+    job["status"] = "running"
+    try:
+        answer = await chat(messages, model)
+        save_turn(job["conversation_id"], "assistant", answer)
+        job.update({"status": "completed", "answer": answer})
+    except Exception as exc:
+        job.update({"status": "failed", "error": str(exc)[:500]})
+
+
+@app.post("/api/chat/jobs", status_code=202, tags=["assistant"])
+async def create_chat_job(request: ChatRequest, background_tasks: BackgroundTasks):
+    try:
+        conversation_id = create_conversation(request.conversation_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    saved_memories = list_memories()
+    memory_context = ""
+    if saved_memories:
+        memory_context = "\\n\\nUser-approved saved context (reference only; may be outdated):\\n" + "\\n".join(
+            f"- {item['content']}" for item in saved_memories[:50]
+        )
+    messages = [{"role": "system", "content": ASTRA_SYSTEM_PROMPT + memory_context}]
+    messages.extend(recent_turns(conversation_id))
+    messages.append({"role": "user", "content": request.message})
+    save_turn(conversation_id, "user", request.message)
+    job_id = str(uuid4())
+    _CHAT_JOBS[job_id] = {"status": "queued", "conversation_id": conversation_id}
+    background_tasks.add_task(_run_chat_job, job_id, messages, request.model)
+    return {"job_id": job_id, "conversation_id": conversation_id, "status": "queued"}
+
+
+@app.get("/api/chat/jobs/{job_id}", tags=["assistant"])
+def get_chat_job(job_id: str):
+    job = _CHAT_JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Chat job not found; the backend may have restarted.")
+    return {"job_id": job_id, **job}
 
 
 @app.post("/api/chat", tags=["assistant"])
