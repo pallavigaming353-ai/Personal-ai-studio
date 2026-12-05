@@ -9,6 +9,7 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from .scene_timeline import build_scene_timeline
+from .captions import build_animated_ass, CAPTION_STYLES
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 VIDEO_JOBS_DIR = ROOT_DIR / "workspaces" / "video_jobs"
@@ -177,6 +178,7 @@ def render_documentary_video(
     aspect_ratio: str = "16:9",
     visuals: list[tuple[bytes, str]] | None = None,
     scene_timeline_json: str | None = None,
+    caption_style: str = "cinematic",
 ) -> tuple[Path, dict]:
     if not audio_bytes:
         raise HTTPException(status_code=422, detail="Upload a narration audio file.")
@@ -202,7 +204,7 @@ def render_documentary_video(
     job_dir = VIDEO_JOBS_DIR / uuid.uuid4().hex
     job_dir.mkdir(parents=True, exist_ok=False)
     audio_path = job_dir / f"narration{suffix}"
-    subtitle_path = job_dir / "captions.srt"
+    subtitle_path = job_dir / "captions.ass"
     title_path = job_dir / "title.txt"
     output_path = job_dir / f"astra_documentary_{aspect_ratio.replace(':', 'x')}.mp4"
     audio_path.write_bytes(audio_bytes)
@@ -211,7 +213,9 @@ def render_documentary_video(
     timeline = build_scene_timeline(scene_timeline_json, len(visual_assets), duration)
     silence_midpoints = _detect_silence_midpoints(audio_path, ffmpeg) if timeline else []
     timeline, aligned_cut_count = align_scene_timeline_to_silence(timeline, silence_midpoints, duration)
-    subtitle_path.write_text(build_estimated_subtitles(script, duration), encoding="utf-8")
+    if caption_style not in CAPTION_STYLES:
+        raise HTTPException(status_code=422, detail="Caption style must be cinematic, investigative, breaking_news or minimal.")
+    subtitle_path.write_text(build_animated_ass(script, duration, aspect_ratio, caption_style), encoding="utf-8")
 
     command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
     filter_parts: list[str] = []
@@ -293,9 +297,7 @@ def render_documentary_video(
     )
     filter_parts.append(
         f"[base][waves]overlay=(W-w)/2:{wave_y},"
-        f"subtitles=captions.srt:force_style='FontName=Arial,FontSize={font_size},"
-        "PrimaryColour=&H00FFFFFF,OutlineColour=&H00101828,BorderStyle=1,"
-        f"Outline=2,Shadow=0,Alignment=2,MarginV={65 if aspect_ratio == '16:9' else 100}'[v]"
+        "subtitles=captions.ass[v]"
     )
     command.extend([
         "-filter_complex", ";".join(filter_parts),
@@ -322,6 +324,7 @@ def render_documentary_video(
         "scene_timeline": timeline,
         "audio_alignment": "silence_aware" if aligned_cut_count else "estimated_timing_fallback",
         "aligned_scene_cuts": aligned_cut_count,
-        "subtitle_timing": "estimated_from_script_word_count",
-        "render_style": "timed_scene_timeline_motion_graphics_with_audio_waveform" if timeline else "navy_motion_background_with_audio_waveform",
+        "subtitle_timing": "estimated_word_weighted_karaoke",
+        "caption_style": caption_style,
+        "render_style": "timed_scene_timeline_motion_graphics_with_animated_captions" if timeline else "navy_motion_background_with_animated_captions",
     }
