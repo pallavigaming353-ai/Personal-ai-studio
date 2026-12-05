@@ -184,3 +184,32 @@ def test_settings_reject_invalid_provider_url_and_timeout():
         Settings(compatible_api_base_url="file:///tmp/key")
     with pytest.raises(ValidationError):
         Settings(request_timeout_seconds=0)
+
+
+def test_astra_native_runtime_uses_local_checkpoint_without_external_provider(monkeypatch):
+    captured = {}
+    def fake_generate(prompt, model_dir, max_new_tokens):
+        captured.update(prompt=prompt, model_dir=model_dir, max_new_tokens=max_new_tokens)
+        return "native response"
+    monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
+        model_provider="astra_native", native_model_dir="/local/astra",
+        model_max_output_tokens=321,
+    ))
+    monkeypatch.setattr(runtime, "generate_local", fake_generate)
+    result = asyncio.run(runtime.chat([
+        {"role": "system", "content": "You are ASTRA."},
+        {"role": "user", "content": "नमस्ते"},
+    ]))
+    assert result == "native response"
+    assert "<|USER|>\nनमस्ते" in captured["prompt"]
+    assert captured["model_dir"] == "/local/astra"
+    assert captured["max_new_tokens"] == 321
+
+
+def test_astra_native_rejects_other_model_override(monkeypatch):
+    monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
+        model_provider="astra_native", native_model_dir="/local/astra",
+        model_max_output_tokens=128,
+    ))
+    with pytest.raises(runtime.OllamaError, match="does not match ASTRA Native"):
+        asyncio.run(runtime.chat([{"role": "user", "content": "hello"}], model="qwen2.5:3b"))
