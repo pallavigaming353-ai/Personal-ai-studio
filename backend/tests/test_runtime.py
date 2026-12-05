@@ -1,4 +1,6 @@
 import asyncio
+import hashlib
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -234,3 +236,56 @@ def test_astra_native_status_reports_incomplete_checkpoint(tmp_path, monkeypatch
     result = asyncio.run(runtime.list_models())
     assert result["ready"] is False
     assert result["status"] == "checkpoint_incomplete"
+
+
+
+def _write_byte_checkpoint(directory):
+    from app import native_model
+    config = {
+        "vocab_size": native_model.BYTE_VOCAB_SIZE,
+        "d_model": 32,
+        "n_heads": 4,
+        "n_layers": 1,
+        "max_seq_len": 32,
+        "dropout": 0.0,
+        "n_kv_heads": 2,
+    }
+    weights = b"ASTRA test weights"
+    (directory / "config.json").write_text(json.dumps(config), encoding="utf-8")
+    (directory / "model.pt").write_bytes(weights)
+    manifest = {
+        "format_version": native_model.CHECKPOINT_FORMAT_VERSION,
+        "architecture": config,
+        "tokenizer": {"type": "byte", "vocab_size": native_model.BYTE_VOCAB_SIZE},
+        "weights_sha256": hashlib.sha256(weights).hexdigest(),
+    }
+    (directory / "checkpoint_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def test_native_checkpoint_inspection_validates_integrity(tmp_path, monkeypatch):
+    from app import native_model
+    _write_byte_checkpoint(tmp_path)
+    monkeypatch.setattr(native_model, "torch", object())
+    result = native_model.inspect_native_checkpoint(tmp_path)
+    assert result["ready"] is True
+    assert result["status"] == "checkpoint_present"
+
+
+def test_native_checkpoint_inspection_rejects_tampered_weights(tmp_path, monkeypatch):
+    from app import native_model
+    _write_byte_checkpoint(tmp_path)
+    monkeypatch.setattr(native_model, "torch", object())
+    (tmp_path / "model.pt").write_bytes(b"tampered")
+    result = native_model.inspect_native_checkpoint(tmp_path)
+    assert result["ready"] is False
+    assert result["status"] == "checkpoint_invalid"
+    assert "SHA-256" in result["detail"]
+
+
+def test_native_checkpoint_inspection_reports_missing_runtime_dependency(tmp_path, monkeypatch):
+    from app import native_model
+    _write_byte_checkpoint(tmp_path)
+    monkeypatch.setattr(native_model, "torch", None)
+    result = native_model.inspect_native_checkpoint(tmp_path)
+    assert result["ready"] is False
+    assert result["status"] == "runtime_dependency_missing"
