@@ -1,3 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -100,3 +103,22 @@ def test_api_rejects_unknown_fields_and_returns_token_only_after_approval(approv
         "estimated_cost": 0.0, "surprise": True,
     })
     assert response.status_code == 422
+
+
+
+def test_concurrent_consumption_authorizes_exactly_one_request(approval_db):
+    _, decision = create_and_approve(approval_db)
+    barrier = Barrier(2)
+
+    def attempt():
+        barrier.wait(timeout=5)
+        try:
+            return consume(approval_db, decision["token"])["authorized"]
+        except approval_db.ApprovalStoreError:
+            return False
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: attempt(), range(2)))
+
+    assert results.count(True) == 1
+    assert results.count(False) == 1
