@@ -72,6 +72,8 @@ def normalize_document(value: str) -> str:
 def stream_subset(*, dataset: str, data_dir: str, split: str, revision: str,
                   text_column: str, output: Path, max_documents: int,
                   max_characters: int, min_characters: int = 40) -> dict[str, Any]:
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError("revision must be a full 40-character immutable commit SHA")
     if max_documents < 1 or max_characters < 1 or min_characters < 1:
         raise ValueError("document/character limits must be positive")
     if max_documents > 10000 or max_characters > 5_000_000:
@@ -100,7 +102,8 @@ def stream_subset(*, dataset: str, data_dir: str, split: str, revision: str,
                 remaining = max_characters - total_chars
                 if remaining <= 0 or accepted >= max_documents:
                     break
-                if len(text) > remaining:
+                truncated = len(text) > remaining
+                if truncated:
                     text = text[:remaining].rstrip()
                 if len(text) < min_characters:
                     break
@@ -110,7 +113,7 @@ def stream_subset(*, dataset: str, data_dir: str, split: str, revision: str,
                 digest.update(encoded)
                 total_chars += len(text)
                 accepted += 1
-                if len(text) < len(row[text_column]):
+                if truncated:
                     break
             handle.flush()
             os.fsync(handle.fileno())
