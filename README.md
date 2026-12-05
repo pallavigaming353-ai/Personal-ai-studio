@@ -440,17 +440,21 @@ ASTRA now has an experimental decoder-only Transformer architecture implemented 
 
 ### Train the first local checkpoint
 
-Install the optional PyTorch dependency in the backend environment:
+Install the optional PyTorch and SentencePiece dependencies in the backend environment:
 
 ```bash
 python -m pip install -e ".[local-model]"
 ```
 
-Place licensed plain-text training documents in a local folder, then run:
+**Fast CPU bootstrap (experimental, not production quality):** put at least two legally usable plain-text files in `./training_corpus` (each must be longer than the selected sequence length). Use the byte tokenizer to avoid a separate tokenizer-training step:
 
 ```bash
-python scripts/train_astra_native.py --corpus ./training_corpus --output ../workspaces/astra-native --steps 500 --batch-size 2 --sequence-length 128 --save-every 100
+python scripts/train_astra_native.py --corpus ./training_corpus --output ../workspaces/astra-native --tokenizer byte --steps 300 --batch-size 1 --sequence-length 128 --d-model 128 --layers 2 --heads 4 --kv-heads 2 --save-every 50
 ```
+
+This reduced profile is intended to validate the complete local training → checkpoint → inference path on CPU. It is **not** a capable general-purpose assistant: a small, narrow corpus and a few hundred steps only establish a smoke-test checkpoint. For a useful model, scale the licensed and diverse corpus, tokenizer, context length, training steps and evaluation budget deliberately. Never train on private conversations or unlicensed copyrighted material.
+
+For better text efficiency, use the default SentencePiece tokenizer after confirming that the corpus is large and diverse enough; the optional dependency is installed by the command above.
 
 The checkpoint is saved locally as `config.json`, `model.pt`, `training_state.pt` and `training_manifest.json`. Training uses a deterministic file-level held-out validation split, reports validation loss, records source-file SHA-256 hashes, and saves resumable optimizer/model state at the configured interval. Continue an interrupted run with `--resume`; the `--steps` value is the number of additional steps for that run. Keep training data and checkpoints out of Git unless there is a deliberate, reviewed reason to version them. Never use private user conversations, personal data or copyrighted material without a valid legal basis and explicit authorization.
 
