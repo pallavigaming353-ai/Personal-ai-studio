@@ -155,7 +155,7 @@ async def assistant_chat(request: ChatRequest):
     save_turn(conversation_id, "assistant", answer)
     return {
         "conversation_id": conversation_id,
-        "model": request.model or settings.ollama_model,
+        "model": request.model or ("astra-native" if settings.model_provider == "astra_native" else settings.ollama_model),
         "answer": answer,
         "history_turns_in_context": len(messages) - 2,
     }
