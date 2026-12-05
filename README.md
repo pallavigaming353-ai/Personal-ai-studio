@@ -540,3 +540,8 @@ The Work studio includes a first-pass scene planner at `POST /api/documentary/sc
 The Work studio's MP4 renderer supports four selectable caption presets: Cinematic (gold active-word fill), Investigative (cyan), Breaking News (red), and Minimal (white base with a restrained cyan active-word accent). Captions are rendered as ASS subtitles with per-word karaoke timing, keyword colour emphasis, a restrained fade-in/fade-out and a small scale settle. Layout is fixed to the selected output aspect ratio with consistent centre alignment, outline, shadow and safe-area margins. Caption cues are grouped to a maximum of five words to keep the reading rhythm compact on mobile.
 
 Caption timing is estimated from script word weights across the measured audio duration. It is **not** speech recognition, forced alignment or a guarantee of word-accurate sync. The selected preset and timing method are returned in MP4 response headers. FFmpeg must include libass and the DejaVu Sans font family must be available on the host.
+
+
+## Documentary preview mode
+
+The Work studio offers a half-resolution preview render before final export. Preview mode preserves the selected aspect ratio and complete edit timeline while reducing output dimensions and render cost (for example, 960×540 for landscape). Final mode remains full resolution. Preview output is for editorial review, not publication.
