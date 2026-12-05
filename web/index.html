@@ -811,7 +811,7 @@ async function runDocumentaryRender(mode,button){
     if(!response.ok){let data={};try{data=await response.json()}catch{}throw new Error(data.detail||'Could not queue render ('+response.status+')')}
     const queued=await response.json(),jobId=queued.job_id;
     if(!jobId)throw new Error('Backend did not return a render job ID.');
-    $('cancelVideoRender').hidden=false;$('cancelVideoRender').disabled=false;$('videoStatus').textContent='Render queued. ASTRA is processing the video on the backend…';
+    $('cancelVideoRender').hidden=false;$('cancelVideoRender').disabled=false;$('cancelVideoRender').dataset.jobId=jobId;$('videoStatus').textContent='Render queued. ASTRA is processing the video on the backend…';
     let result=null;
     for(let attempt=0;attempt<3600;attempt++){
       await new Promise(resolve=>setTimeout(resolve,2000));
@@ -835,7 +835,7 @@ async function runDocumentaryRender(mode,button){
   }catch(e){$('videoStatus').textContent='Render failed: '+e.message}
   finally{$('renderVideo').disabled=false;$('previewVideo').disabled=false;$('cancelVideoRender').hidden=true;$('cancelVideoRender').disabled=false}
 }
-$('cancelVideoRender').addEventListener('click',async()=>{const match=$('videoStatus').textContent.match(/job ([0-9a-f-]{8,})/i);if(!match){$('videoStatus').textContent='Cannot identify the active render job.';return}const jobId=match[1];$('cancelVideoRender').disabled=true;$('videoStatus').textContent='Requesting render cancellation…';try{const response=await apiFetch('/api/video/jobs/'+encodeURIComponent(jobId)+'/cancel',{method:'POST'});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Cancellation request failed');$('videoStatus').textContent='Cancellation requested. Waiting for FFmpeg to stop…'}catch(error){$('videoStatus').textContent='Cancel failed: '+error.message;$('cancelVideoRender').disabled=false}});
+$('cancelVideoRender').addEventListener('click',async()=>{const jobId=$('cancelVideoRender').dataset.jobId;if(!jobId){$('videoStatus').textContent='Cannot identify the active render job.';return}$('cancelVideoRender').disabled=true;$('videoStatus').textContent='Requesting render cancellation…';try{const response=await apiFetch('/api/video/jobs/'+encodeURIComponent(jobId)+'/cancel',{method:'POST'});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Cancellation request failed');$('videoStatus').textContent='Cancellation requested. Waiting for FFmpeg to stop…'}catch(error){$('videoStatus').textContent='Cancel failed: '+error.message;$('cancelVideoRender').disabled=false}});
 $('renderVideo').addEventListener('click',()=>runDocumentaryRender('final',$('renderVideo')));
 $('previewVideo').addEventListener('click',()=>runDocumentaryRender('preview',$('previewVideo')));
 
