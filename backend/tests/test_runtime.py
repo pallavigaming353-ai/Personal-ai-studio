@@ -10,7 +10,7 @@ def test_cloud_provider_requires_api_key(monkeypatch):
     monkeypatch.setattr(
         runtime,
         "get_settings",
-        lambda: SimpleNamespace(model_provider="openai_compatible", compatible_api_key=""),
+        lambda: SimpleNamespace(model_provider="openai_compatible", compatible_api_key="", compatible_model="test-model"),
     )
     with pytest.raises(runtime.OllamaError, match="API key is not configured"):
         asyncio.run(runtime.chat([{"role": "user", "content": "hello"}]))
@@ -33,7 +33,7 @@ def test_local_provider_delegates_to_ollama(monkeypatch):
     monkeypatch.setattr(
         runtime,
         "get_settings",
-        lambda: SimpleNamespace(model_provider="ollama"),
+        lambda: SimpleNamespace(model_provider="ollama", ollama_model="qwen2.5:3b"),
     )
     monkeypatch.setattr(runtime, "ollama_chat", fake_chat)
     result = asyncio.run(runtime.chat([{"role": "user", "content": "hello"}]))
@@ -73,6 +73,7 @@ def test_openai_compatible_provider_uses_explicit_endpoint_without_fallback(monk
         lambda: SimpleNamespace(
             model_provider="openai_compatible",
             compatible_api_key="test-secret",
+            ollama_model="qwen2.5:3b",
             compatible_api_base_url="https://provider.example/v1/",
             compatible_model="test-model",
             request_timeout_seconds=12,
@@ -89,3 +90,27 @@ def test_openai_compatible_provider_uses_explicit_endpoint_without_fallback(monk
     assert captured["headers"]["Authorization"] == "Bearer test-secret"
     assert captured["payload"]["model"] == "test-model"
     assert captured["payload"]["stream"] is False
+
+
+
+def test_runtime_rejects_unconfigured_model_override_without_provider_call(monkeypatch):
+    called = {"value": False}
+
+    async def fake_chat(messages, model=None):
+        called["value"] = True
+        return "should not run"
+
+    monkeypatch.setattr(
+        runtime,
+        "get_settings",
+        lambda: SimpleNamespace(
+            model_provider="ollama",
+            ollama_model="qwen2.5:3b",
+        ),
+    )
+    monkeypatch.setattr(runtime, "ollama_chat", fake_chat)
+
+    with pytest.raises(runtime.OllamaError, match="not the configured model"):
+        asyncio.run(runtime.chat([{"role": "user", "content": "hello"}], model="unapproved-model"))
+
+    assert called["value"] is False
