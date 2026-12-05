@@ -19,7 +19,7 @@ try:
 except ImportError as exc:
     raise SystemExit("Install the local-model extra: pip install -e '.[local-model]'") from exc
 
-from app.native_model import (ASTRAConfig, ASTRAForCausalLM, ASTRABPETokenizer, ByteTokenizer, SentencePieceTokenizer, _sha256, CHECKPOINT_FORMAT_VERSION)
+from app.native_model import (ASTRAConfig, ASTRAForCausalLM, ASTRABPETokenizer, BYTE_VOCAB_SIZE, ByteTokenizer, SentencePieceTokenizer, _sha256, CHECKPOINT_FORMAT_VERSION)
 
 
 def atomic_torch_save(payload, path: Path):
