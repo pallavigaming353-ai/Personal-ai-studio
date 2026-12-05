@@ -69,7 +69,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{config['font']},{font_size},&H00FFFFFF,{config['active},&H00101828,&H88000000,1,0,0,0,{config['scale']},{config['scale']},0,0,1,3,1,2,90,90,{margin_v},1
+Style: Default,{config['font']},{font_size},&H00FFFFFF,{config['active']},&H00101828,&H88000000,1,0,0,0,{config['scale']},{config['scale']},0,0,1,3,1,2,90,90,{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
