@@ -1,0 +1,51 @@
+import uuid
+
+import pytest
+
+from app import evidence_store
+from app.research import plan_research, run_research, search_local_evidence
+
+
+@pytest.fixture()
+def ledger(tmp_path, monkeypatch):
+    monkeypatch.setattr(evidence_store, "DB_PATH", tmp_path / "evidence.sqlite3")
+    evidence_store.initialize_evidence_store()
+    return evidence_store
+
+
+def test_research_plan_is_transparent_about_local_only_retrieval():
+    plan = plan_research("How did the UPI payment fraud operate?")
+    assert plan["queries"][0] == "How did the UPI payment fraud operate?"
+    assert plan["live_web_retrieval"] is False
+    assert "primary_source_records" in plan["research_dimensions"]
+
+
+def test_local_retrieval_returns_provenance_and_keyword_matches(ledger):
+    source = ledger.add_source(
+        source_type="text", title="UPI fraud advisory",
+        content="The advisory describes UPI payment fraud and remote access applications."
+    )
+    matches = search_local_evidence("UPI payment fraud", limit=10)
+    assert matches[0]["source_id"] == source["id"]
+    assert matches[0]["inspection_status"] == "USER_SUPPLIED_CONTENT_NOT_AUTHENTICATED"
+
+
+def test_project_filter_does_not_return_other_project_sources(ledger):
+    project_a, project_b = str(uuid.uuid4()), str(uuid.uuid4())
+    ledger.add_source(source_type="text", content="UPI fraud evidence",
+                      project_id=project_a)
+    assert search_local_evidence("UPI fraud", project_b) == []
+
+
+def test_run_research_does_not_claim_completion_without_evidence(ledger):
+    result = run_research("Investigate a new malware campaign")
+    assert result["source_count"] == 0
+    assert result["research_status"] == "NO_LOCAL_EVIDENCE_RESEARCH_NOT_COMPLETED"
+    assert result["live_web_retrieval"] is False
+
+
+def test_research_rejects_invalid_limits():
+    with pytest.raises(ValueError):
+        plan_research("Question", max_queries=99)
+    with pytest.raises(ValueError):
+        search_local_evidence("Question", limit=0)
