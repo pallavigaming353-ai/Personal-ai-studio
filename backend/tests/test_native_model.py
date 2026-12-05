@@ -140,3 +140,32 @@ def test_rmsnorm_and_swiglu_preserve_shape_and_finite_values():
     y = SwiGLU(32)(x)
     assert y.shape == x.shape
     assert torch.isfinite(y).all()
+
+
+def test_grouped_query_attention_uses_compact_kv_heads_and_matches_cache():
+    try:
+        import torch
+    except ImportError:
+        pytest.skip("PyTorch optional dependency is not installed")
+    from app.native_model import ASTRAConfig, ASTRAForCausalLM
+    torch.manual_seed(31)
+    model = ASTRAForCausalLM(ASTRAConfig(vocab_size=300, d_model=32, n_heads=4,
+        n_kv_heads=2, n_layers=2, max_seq_len=32, dropout=0.0)).eval()
+    tokens = torch.tensor([[257, 9, 12, 18, 22]])
+    with torch.inference_mode():
+        full = model(tokens)["logits"][:, -1, :]
+        prefix = model(tokens[:, :-1], use_cache=True)
+        incremental = model(tokens[:, -1:], past_key_values=prefix["past_key_values"],
+                            use_cache=True)["logits"][:, -1, :]
+    assert prefix["past_key_values"][0][0].shape[1] == 2
+    assert torch.allclose(full, incremental, atol=1e-5, rtol=1e-5)
+
+
+def test_gqa_config_rejects_non_divisible_kv_heads():
+    try:
+        import torch  # noqa: F401
+    except ImportError:
+        pytest.skip("PyTorch optional dependency is not installed")
+    from app.native_model import ASTRAConfig
+    with pytest.raises(ValueError, match="divide n_heads"):
+        ASTRAConfig(d_model=32, n_heads=4, n_kv_heads=3)
