@@ -30,8 +30,20 @@ async def list_models() -> dict:
 async def chat(messages: list[dict[str, str]], model: str | None = None) -> str:
     settings = get_settings()
     provider = settings.model_provider.strip().lower()
+    configured_model = (
+        settings.ollama_model if provider == "ollama"
+        else settings.compatible_model if provider == "openai_compatible"
+        else None
+    )
+    if configured_model is None:
+        raise OllamaError("Unsupported ASTRA model provider. Use ollama or openai_compatible.")
+    if model is not None and model != configured_model:
+        raise OllamaError(
+            "Requested model is not the configured model for this provider. "
+            "Change the server-side model setting explicitly to avoid unintended provider usage."
+        )
     if provider == "ollama":
-        return await ollama_chat(messages, model)
+        return await ollama_chat(messages, configured_model)
     if provider != "openai_compatible":
         raise OllamaError("Unsupported ASTRA model provider. Use ollama or openai_compatible.")
     if not settings.compatible_api_key:
@@ -41,7 +53,7 @@ async def chat(messages: list[dict[str, str]], model: str | None = None) -> str:
 
     endpoint = settings.compatible_api_base_url.rstrip("/") + "/chat/completions"
     payload = {
-        "model": model or settings.compatible_model,
+        "model": configured_model,
         "messages": messages,
         "temperature": settings.model_temperature,
         "top_p": settings.model_top_p,
