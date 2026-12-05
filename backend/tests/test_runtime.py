@@ -289,3 +289,42 @@ def test_native_checkpoint_inspection_reports_missing_runtime_dependency(tmp_pat
     result = native_model.inspect_native_checkpoint(tmp_path)
     assert result["ready"] is False
     assert result["status"] == "runtime_dependency_missing"
+
+
+def test_native_checkpoint_inspection_validates_astra_bpe_artifact(tmp_path, monkeypatch):
+    import hashlib
+    import json
+    from app import native_model
+    tokenizer = native_model.ASTRABPETokenizer.train(
+        ["namaste ASTRA", "namaste ASTRA", "hello ASTRA"], vocab_size=300
+    )
+    tokenizer_path = tmp_path / "astra_bpe.json"
+    tokenizer.save(tokenizer_path)
+    config = {
+        "vocab_size": tokenizer.vocab_size,
+        "d_model": 32,
+        "n_heads": 4,
+        "n_layers": 1,
+        "max_seq_len": 32,
+        "dropout": 0.0,
+        "n_kv_heads": 2,
+    }
+    weights = b"ASTRA BPE checkpoint test"
+    (tmp_path / "config.json").write_text(json.dumps(config), encoding="utf-8")
+    (tmp_path / "model.pt").write_bytes(weights)
+    manifest = {
+        "format_version": native_model.CHECKPOINT_FORMAT_VERSION,
+        "architecture": config,
+        "tokenizer": {
+            "type": "astra_bpe",
+            "file": "astra_bpe.json",
+            "sha256": hashlib.sha256(tokenizer_path.read_bytes()).hexdigest(),
+            "vocab_size": tokenizer.vocab_size,
+        },
+        "weights_sha256": hashlib.sha256(weights).hexdigest(),
+    }
+    (tmp_path / "checkpoint_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setattr(native_model, "torch", object())
+    result = native_model.inspect_native_checkpoint(tmp_path)
+    assert result["ready"] is True
+    assert result["status"] == "checkpoint_present"
