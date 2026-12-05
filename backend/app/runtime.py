@@ -22,14 +22,25 @@ async def list_models() -> dict:
     provider = settings.model_provider.strip().lower()
     from pathlib import Path
     native_dir = Path(settings.native_model_dir)
-    native_ready = (native_dir / "config.json").is_file() and (native_dir / "model.pt").is_file()
-    native_option = {"name": "ASTRA Native", "model": "astra-native", "ready": native_ready}
+    has_config = (native_dir / "config.json").is_file()
+    has_weights = (native_dir / "model.pt").is_file()
+    has_manifest = (native_dir / "checkpoint_manifest.json").is_file()
+    native_ready = has_config and has_weights and has_manifest
+    native_status = (
+        "checkpoint_present" if native_ready
+        else "checkpoint_incomplete" if has_config and has_weights
+        else "checkpoint_missing"
+    )
+    native_option = {
+        "name": "ASTRA Native", "model": "astra-native",
+        "ready": native_ready, "status": native_status,
+    }
     if provider == "astra_native":
         return {
             "models": [native_option],
             "provider": "astra_native",
             "ready": native_ready,
-            "status": "trained_checkpoint_available" if native_ready else "training_required",
+            "status": native_status,
         }
     if provider == "ollama":
         data = await ollama_list_models()
