@@ -133,10 +133,15 @@ def build_plan(args) -> dict:
         args.vocab_size, args.d_model, args.layers, args.heads, args.kv_heads,
         args.sequence_length, args.batch_size, args.dtype, args.activation_factor,
     )
+    resolved_device = args.device
+    if resolved_device == "auto":
+        resolved_device = "cuda" if hardware["cuda_available"] else (
+            "mps" if hardware["mps_available"] else "cpu"
+        )
     detected_gib = None
-    if args.device == "cuda" and hardware["cuda_devices"]:
+    if resolved_device == "cuda" and hardware["cuda_devices"]:
         detected_gib = hardware["cuda_devices"][0]["total_memory_gib"]
-    elif args.device == "cpu":
+    elif resolved_device in {"cpu", "mps"}:
         detected_gib = hardware["system_memory_gib"]
     budget = args.memory_budget_gib if args.memory_budget_gib is not None else (
         detected_gib * 0.75 if detected_gib is not None else None
@@ -146,7 +151,7 @@ def build_plan(args) -> dict:
         "format": "astra-compute-plan-v1",
         "hardware": hardware,
         "requested_configuration": {
-            "device": args.device, "vocab_size": args.vocab_size,
+            "device_requested": args.device, "device_resolved": resolved_device, "vocab_size": args.vocab_size,
             "d_model": args.d_model, "layers": args.layers,
             "heads": args.heads, "kv_heads": args.kv_heads,
             "sequence_length": args.sequence_length, "batch_size": args.batch_size,
@@ -191,10 +196,11 @@ def main():
         parser.error("--grad-accumulation must be positive")
     if args.memory_budget_gib is not None and args.memory_budget_gib <= 0:
         parser.error("--memory-budget-gib must be positive")
-    if args.device == "cuda":
-        hardware = detect_hardware()
-        if not hardware["cuda_available"]:
-            parser.error("CUDA was requested but is not available in this environment")
+    hardware = detect_hardware()
+    if args.device == "cuda" and not hardware["cuda_available"]:
+        parser.error("CUDA was requested but is not available in this environment")
+    if args.device == "mps" and not hardware["mps_available"]:
+        parser.error("MPS was requested but is not available in this environment")
     report = build_plan(args)
     rendered = json.dumps(report, ensure_ascii=False, indent=2)
     if args.output:
