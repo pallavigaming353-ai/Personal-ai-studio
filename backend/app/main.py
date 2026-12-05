@@ -375,6 +375,8 @@ async def generate_documentary(request: DocumentaryRequest):
 async def render_video(
     audio: UploadFile = File(...),
     script: str = Form(..., min_length=1, max_length=100000),
+    title: str = Form(default="Decode Cyber Crime Documentary", max_length=120),
+    aspect_ratio: str = Form(default="16:9"),
 ):
     audio_name = Path(audio.filename or "narration.mp3").name
     audio_bytes = await audio.read(MAX_AUDIO_BYTES + 1)
@@ -384,6 +386,8 @@ async def render_video(
         audio_bytes,
         audio_name,
         script,
+        title,
+        aspect_ratio,
     )
     return FileResponse(
         output_path,
@@ -393,6 +397,7 @@ async def render_video(
             "X-ASTRA-Duration-Seconds": str(metadata["duration_seconds"]),
             "X-ASTRA-Subtitle-Timing": metadata["subtitle_timing"],
             "X-ASTRA-Render-Style": metadata["render_style"],
+            "X-ASTRA-Aspect-Ratio": metadata["aspect_ratio"],
         },
     )
 
