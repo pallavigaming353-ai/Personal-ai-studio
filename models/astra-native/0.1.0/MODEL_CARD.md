@@ -22,7 +22,7 @@ This repository contains the architecture, local training pipeline, inference lo
 ## Architecture
 
 - PyTorch decoder-only Transformer.
-- UTF-8 byte-level tokenizer with 259 IDs (256 byte values plus PAD/BOS/EOS).
+- SentencePiece Unigram tokenizer is the default training option, with byte fallback and ASTRA-reserved PAD/BOS/EOS/UNK IDs 256–259. A legacy UTF-8 byte tokenizer with 259 IDs remains available.
 - Learned token and position embeddings.
 - Pre-norm Transformer encoder blocks with causal attention mask and GELU feed-forward layers.
 - Final LayerNorm and tied input/output embeddings.
@@ -34,9 +34,9 @@ Role-marked JSONL conversations are converted into conversation-level train/vali
 
 The secret scan is not comprehensive PII detection. Human review and a documented legal basis for every training source remain mandatory. Do not include private chat histories, credentials, personal data or unlicensed copyrighted material.
 
-## Known limitations
+## Checkpoint compatibility\n\nFormat 2 manifests record the architecture, tokenizer metadata, model-weight SHA-256 and tokenizer SHA-256. The loader verifies these before inference. Manifest-free legacy checkpoints are interpreted as byte-tokenizer format 1.\n\n## Known limitations
 
-- Byte-level tokenization is inefficient compared with a trained subword tokenizer.
+- SentencePiece is more compact than byte-level tokenization but still requires suitable training text; byte fallback preserves coverage, not fluency.
 - No rotary embeddings, RMSNorm, SwiGLU, grouped-query attention or KV cache.
 - No supervised preference optimization.
 - No trained weights are included.
