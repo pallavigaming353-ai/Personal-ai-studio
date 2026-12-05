@@ -87,7 +87,7 @@ def test_streaming_import_error_is_actionable(tmp_path, monkeypatch):
     monkeypatch.setattr(builtins, "__import__", guarded)
     with pytest.raises(RuntimeError, match="optional corpus dependencies"):
         stream_hf_corpus.stream_subset(
-            dataset="ai4bharat/sangraha", data_dir="verified/pan", split="train",
+            dataset="ai4bharat/sangraha", config="verified", split="pan",
             revision="a" * 40, text_column="text", output=tmp_path / "out.jsonl",
             max_documents=2, max_characters=1000,
         )
@@ -101,3 +101,29 @@ def test_stream_requires_full_immutable_revision_before_import(tmp_path):
             revision="main", text_column="text", output=tmp_path / "out.jsonl",
             max_documents=2, max_characters=1000,
         )
+
+
+def test_streaming_uses_verified_config_and_language_split(tmp_path, monkeypatch):
+    import sys
+    import types
+    from scripts import stream_hf_corpus
+
+    observed = {}
+    def fake_load_dataset(dataset, **kwargs):
+        observed["dataset"] = dataset
+        observed.update(kwargs)
+        return iter([{"text": "A sufficiently long sample document for a streaming test."}])
+
+    monkeypatch.setitem(sys.modules, "datasets", types.SimpleNamespace(load_dataset=fake_load_dataset))
+    output = tmp_path / "sample.jsonl"
+    result = stream_hf_corpus.stream_subset(
+        dataset="ai4bharat/sangraha", config="verified", split="pan",
+        revision="a" * 40, text_column="text", output=output,
+        max_documents=2, max_characters=1000, min_characters=20,
+    )
+    assert observed == {
+        "dataset": "ai4bharat/sangraha", "name": "verified", "split": "pan",
+        "streaming": True, "revision": "a" * 40,
+    }
+    assert result["documents_written"] == 1
+    assert json.loads(output.read_text(encoding="utf-8"))["text"].startswith("A sufficiently")
