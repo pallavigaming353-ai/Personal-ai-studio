@@ -249,7 +249,10 @@ def load_native_model(model_dir,device="cpu"):
         tokenizer=SentencePieceTokenizer(path)
     elif kind=="byte": tokenizer=ByteTokenizer()
     else: raise NativeModelUnavailable("Unknown checkpoint tokenizer.")
-    config=ASTRAConfig(**json.loads(config_path.read_text(encoding="utf-8")))
+    config_data=json.loads(config_path.read_text(encoding="utf-8"))
+    if manifest.get("architecture") != config_data:
+        raise NativeModelUnavailable("Checkpoint architecture manifest does not match config.")
+    config=ASTRAConfig(**config_data)
     if config.vocab_size!=tokenizer.vocab_size: raise NativeModelUnavailable("Tokenizer vocabulary does not match model configuration.")
     model=ASTRAForCausalLM(config); model.load_state_dict(torch.load(weights,map_location=device,weights_only=True)); model.to(device).eval()
     return model,tokenizer
