@@ -49,3 +49,16 @@ def test_research_rejects_invalid_limits():
         plan_research("Question", max_queries=99)
     with pytest.raises(ValueError):
         search_local_evidence("Question", limit=0)
+
+
+def test_retrieval_includes_ranked_snippets_and_offsets(ledger):
+    source = ledger.add_source(
+        source_type="text", title="UPI payment fraud",
+        content="Background context. UPI payment fraud can involve remote access applications. Further notes."
+    )
+    result = search_local_evidence("UPI payment fraud remote access")
+    assert result[0]["source_id"] == source["id"]
+    assert result[0]["retrieval_score"] > 0
+    snippet = result[0]["snippets"][0]
+    assert "remote access" in snippet["text"]
+    assert snippet["start_offset"] < snippet["end_offset"]
