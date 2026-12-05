@@ -310,3 +310,9 @@ async def render_video(
             "X-ASTRA-Render-Style": metadata["render_style"],
         },
     )
+
+
+# Opt-in evidence-bounded review; normal chat remains single-pass.
+from .verification import router as verification_router
+
+app.include_router(verification_router)
