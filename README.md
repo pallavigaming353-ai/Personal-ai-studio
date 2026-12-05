@@ -30,7 +30,7 @@ The trainer records SHA-256 hashes for the exact prepared manifest, quality repo
 
 ### ASTRA compute profiler and scaling planner
 
-The profiler is an analytical, local-only planning tool. It reports host/accelerator information when detectable, estimates parameter and training memory (weights, gradients, AdamW moments, activations, logits and a 30% reserve), and indicates whether a configuration fits a user-supplied or detected memory budget. It does not allocate model weights, benchmark throughput, or start training.
+The profiler is an analytical, local-only planning tool. It reports host/accelerator information when detectable, estimates parameter and training memory (weights, gradients, AdamW moments, activations, logits and a 30% reserve), uses currently available RAM/VRAM when detectable, and recommends the largest estimated-fitting micro-batch within a configurable search range. It does not allocate model weights, benchmark throughput, or start training.
 
 Run from `backend/`:
 
@@ -38,7 +38,7 @@ Run from `backend/`:
 python scripts/profile_astra_compute.py --device auto --d-model 128 --layers 2 --heads 4 --kv-heads 2 --sequence-length 128 --batch-size 1 --dtype fp32 --output ../workspaces/astra-native/compute_plan.json
 ```
 
-For a known memory limit, pass `--memory-budget-gib 6`. The `--batch-size` is the micro-batch size; gradient accumulation affects effective batch size, not activation memory for an individual step. The trainer defaults to FP32. It now supports opt-in CUDA FP16 (with gradient scaling) and CUDA/CPU BF16 autocast; model weights and gradients remain FP32. Always run a short measured smoke test before a longer training job.
+For a known memory limit, pass `--memory-budget-gib 6`. Use `--max-recommended-batch-size 32` to widen the micro-batch search. The `--batch-size` is the micro-batch size; gradient accumulation affects effective batch size, not activation memory for an individual step. The trainer defaults to FP32. It now supports opt-in CUDA FP16 (with gradient scaling) and CUDA/CPU BF16 autocast; model weights and gradients remain FP32. Always run a short measured smoke test before a longer training job.
 
 ### ASTRA Native evaluation
 
