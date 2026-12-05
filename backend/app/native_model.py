@@ -45,17 +45,18 @@ def _sha256(path):
 
 if torch is not None:
     class ASTRAConfig:
-        def __init__(self,vocab_size=BYTE_VOCAB_SIZE,d_model=256,n_heads=4,n_layers=4,max_seq_len=512,dropout=0.1):
+        def __init__(self,vocab_size=BYTE_VOCAB_SIZE,d_model=256,n_heads=4,n_layers=4,max_seq_len=512,dropout=0.1,n_kv_heads=2):
             if vocab_size<BYTE_VOCAB_SIZE: raise ValueError("vocab_size must include ASTRA special tokens")
             if n_heads<1 or d_model<32 or d_model%n_heads: raise ValueError("d_model must be >=32 and divisible by positive n_heads")
             if n_layers<1 or max_seq_len<32: raise ValueError("n_layers must be positive and max_seq_len >=32")
             if not 0<=dropout<1: raise ValueError("dropout must be in [0, 1)")
             if (d_model//n_heads)%2: raise ValueError("head dimension must be even for rotary embeddings")
+            if n_kv_heads < 1 or n_heads % n_kv_heads: raise ValueError("n_kv_heads must be positive and divide n_heads")
             self.vocab_size,self.d_model=vocab_size,d_model
-            self.n_heads,self.n_layers=n_heads,n_layers
+            self.n_heads,self.n_layers=n_heads,n_layers; self.n_kv_heads=n_kv_heads
             self.max_seq_len,self.dropout=max_seq_len,dropout
         def to_dict(self):
-            return dict(vocab_size=self.vocab_size,d_model=self.d_model,n_heads=self.n_heads,n_layers=self.n_layers,max_seq_len=self.max_seq_len,dropout=self.dropout)
+            return dict(vocab_size=self.vocab_size,d_model=self.d_model,n_heads=self.n_heads,n_layers=self.n_layers,max_seq_len=self.max_seq_len,dropout=self.dropout,n_kv_heads=self.n_kv_heads)
 
     class RMSNorm(nn.Module):
         def __init__(self,dim,eps=1e-6):
@@ -88,17 +89,17 @@ if torch is not None:
 
     class CausalSelfAttention(nn.Module):
         def __init__(self,config):
-            super().__init__(); self.heads=config.n_heads; self.head_dim=config.d_model//config.n_heads
+            super().__init__(); self.heads=config.n_heads; self.kv_heads=config.n_kv_heads; self.groups=self.heads//self.kv_heads; self.head_dim=config.d_model//config.n_heads
             self.q_proj=nn.Linear(config.d_model,config.d_model,bias=False)
-            self.k_proj=nn.Linear(config.d_model,config.d_model,bias=False)
-            self.v_proj=nn.Linear(config.d_model,config.d_model,bias=False)
+            self.k_proj=nn.Linear(config.d_model,self.kv_heads*self.head_dim,bias=False)
+            self.v_proj=nn.Linear(config.d_model,self.kv_heads*self.head_dim,bias=False)
             self.out_proj=nn.Linear(config.d_model,config.d_model,bias=False)
             self.dropout=config.dropout
         def forward(self,x,past_key_value=None,use_cache=False):
             batch,q_len,_=x.shape
             q=self.q_proj(x).view(batch,q_len,self.heads,self.head_dim).transpose(1,2)
-            k=self.k_proj(x).view(batch,q_len,self.heads,self.head_dim).transpose(1,2)
-            v=self.v_proj(x).view(batch,q_len,self.heads,self.head_dim).transpose(1,2)
+            k=self.k_proj(x).view(batch,q_len,self.kv_heads,self.head_dim).transpose(1,2)
+            v=self.v_proj(x).view(batch,q_len,self.kv_heads,self.head_dim).transpose(1,2)
             past_len=0 if past_key_value is None else past_key_value[0].size(-2)
             positions=torch.arange(past_len,past_len+q_len,device=x.device)
             q=_apply_rope(q,positions); k=_apply_rope(k,positions)
@@ -110,11 +111,11 @@ if torch is not None:
             query_positions=torch.arange(past_len,past_len+q_len,device=x.device).unsqueeze(1)
             key_positions=torch.arange(key_len,device=x.device).unsqueeze(0)
             allowed=key_positions<=query_positions
-            scores=torch.matmul(q,k.transpose(-2,-1))/math.sqrt(self.head_dim)
+            scores=torch.matmul(q,k_attn.transpose(-2,-1))/math.sqrt(self.head_dim)
             scores=scores.masked_fill(~allowed.unsqueeze(0).unsqueeze(0),float("-inf"))
             weights=torch.softmax(scores.float(),dim=-1).to(dtype=q.dtype)
             weights=F.dropout(weights,p=self.dropout,training=self.training)
-            output=torch.matmul(weights,v).transpose(1,2).contiguous().view(batch,q_len,-1)
+            output=torch.matmul(weights,v_attn).transpose(1,2).contiguous().view(batch,q_len,-1)
             return self.out_proj(output),present
 
     class TransformerBlock(nn.Module):
