@@ -813,7 +813,7 @@ async function runDocumentaryRender(mode,button){
     if(!jobId)throw new Error('Backend did not return a render job ID.');
     $('videoStatus').textContent='Render queued. ASTRA is processing the video on the backend…';
     let result=null;
-    for(let attempt=0;attempt<360;attempt++){
+    for(let attempt=0;attempt<3600;attempt++){
       await new Promise(resolve=>setTimeout(resolve,2000));
       const statusResponse=await apiFetch('/api/video/jobs/'+encodeURIComponent(jobId));
       if(!statusResponse.ok){let data={};try{data=await statusResponse.json()}catch{}throw new Error(data.detail||'Could not retrieve render status. The backend may have restarted.')}
@@ -822,7 +822,7 @@ async function runDocumentaryRender(mode,button){
       if(result.status==='failed')throw new Error(result.error||'Render failed.');
       $('videoStatus').textContent=(result.stage||'Rendering')+' · job '+jobId.slice(0,8)+' · You can switch tabs; the backend job continues.';
     }
-    if(!result||result.status!=='completed')throw new Error('Render is still running after 12 minutes. Check job status before starting another render.');
+    if(!result||result.status!=='completed')throw new Error('Render is still running after 2 hours. Check job status before starting another render.');
     const downloadResponse=await apiFetch('/api/video/jobs/'+encodeURIComponent(jobId)+'/download');
     if(!downloadResponse.ok){let data={};try{data=await downloadResponse.json()}catch{}throw new Error(data.detail||'MP4 finished but download failed.')}
     const blob=await downloadResponse.blob(),url=URL.createObjectURL(blob),metadata=result.metadata||{},resolution=metadata.resolution||'';
