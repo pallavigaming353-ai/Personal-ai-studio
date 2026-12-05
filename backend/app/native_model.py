@@ -134,8 +134,6 @@ if torch is not None:
                     k_q,k_scale=_quantize_cache_tensor(k[:,:,-q_len:,:])
                     v_q,v_scale=_quantize_cache_tensor(v[:,:,-q_len:,:])
                     if past_key_value is not None:
-                        past_k_q,past_v_q=_quantize_cache_tensor(past_key_value[0])[0],_quantize_cache_tensor(past_key_value[1])[0]
-                        # Legacy FP32 cache is not expected in a quantized generation; reject mixed cache modes.
                         raise ValueError("Cannot switch KV-cache precision during generation")
                     present=(k_q,v_q,k_scale,v_scale)
                 else:
