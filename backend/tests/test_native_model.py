@@ -169,3 +169,40 @@ def test_gqa_config_rejects_non_divisible_kv_heads():
     from app.native_model import ASTRAConfig
     with pytest.raises(ValueError, match="divide n_heads"):
         ASTRAConfig(d_model=32, n_heads=4, n_kv_heads=3)
+
+
+def test_sdpa_and_manual_attention_paths_match(monkeypatch):
+    try:
+        import torch
+    except ImportError:
+        pytest.skip("PyTorch optional dependency is not installed")
+    import torch.nn.functional as functional
+    from app.native_model import ASTRAConfig, ASTRAForCausalLM
+    torch.manual_seed(41)
+    model = ASTRAForCausalLM(ASTRAConfig(vocab_size=300, d_model=32, n_heads=4,
+        n_kv_heads=2, n_layers=1, max_seq_len=32, dropout=0.0)).eval()
+    tokens = torch.tensor([[257, 8, 14, 19]])
+    with torch.inference_mode():
+        expected = model(tokens)["logits"]
+        monkeypatch.setattr(functional, "scaled_dot_product_attention", None)
+        actual = model(tokens)["logits"]
+    assert torch.allclose(expected, actual, atol=1e-5, rtol=1e-5)
+
+
+def test_dynamic_int8_linear_model_runs_on_cpu():
+    try:
+        import torch
+    except ImportError:
+        pytest.skip("PyTorch optional dependency is not installed")
+    if not hasattr(torch, "ao") or not hasattr(torch.ao, "quantization"):
+        pytest.skip("Dynamic quantization is unavailable")
+    from app.native_model import ASTRAConfig, ASTRAForCausalLM
+    model = ASTRAForCausalLM(ASTRAConfig(vocab_size=300, d_model=32, n_heads=4,
+        n_kv_heads=2, n_layers=1, max_seq_len=32, dropout=0.0)).eval()
+    quantized = torch.ao.quantization.quantize_dynamic(
+        model, {torch.nn.Linear}, dtype=torch.qint8
+    ).eval()
+    with torch.inference_mode():
+        logits = quantized(torch.tensor([[257, 10, 11]]))["logits"]
+    assert logits.shape == (1, 3, 300)
+    assert torch.isfinite(logits).all()
