@@ -128,6 +128,51 @@ def evaluate(model, stream: torch.Tensor, targets: torch.Tensor, sequence_length
     return sum(losses) / len(losses)
 
 
+def verify_prepared_manifest(corpus_dir: Path) -> dict:
+    """Verify the deterministic prepared-corpus manifest before training."""
+    manifest_path = corpus_dir / "prepared_manifest.json"
+    if not manifest_path.is_file():
+        raise ValueError("Prepared corpus is missing prepared_manifest.json; rerun prepare_astra_corpus.py")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Cannot read prepared corpus manifest: {exc}") from exc
+    if manifest.get("format") != "astra-prepared-corpus-v1":
+        raise ValueError("Unsupported prepared corpus manifest format")
+    entries = manifest.get("prepared_files")
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("Prepared corpus manifest has no file hashes")
+    expected = {}
+    for item in entries:
+        if not isinstance(item, dict) or not isinstance(item.get("path"), str):
+            raise ValueError("Prepared corpus manifest contains an invalid file entry")
+        relative = Path(item["path"])
+        if relative.is_absolute() or ".." in relative.parts or relative.parts[0] not in {"train", "validation"}:
+            raise ValueError("Prepared corpus manifest contains an unsafe file path")
+        if relative in expected or not isinstance(item.get("sha256"), str):
+            raise ValueError("Prepared corpus manifest contains duplicate or invalid file metadata")
+        expected[relative] = item["sha256"]
+    actual = {
+        path.relative_to(corpus_dir)
+        for split in ("train", "validation")
+        for path in (corpus_dir / split).rglob("*.txt")
+        if path.is_file()
+    }
+    if actual != set(expected):
+        raise ValueError("Prepared corpus files differ from the manifest; rerun corpus preparation")
+    document_hashes = set()
+    for relative, expected_hash in expected.items():
+        path = corpus_dir / relative
+        actual_hash = sha256_file(path)
+        if actual_hash != expected_hash:
+            raise ValueError(f"Prepared corpus SHA-256 mismatch: {relative.as_posix()}")
+        content_hash = hashlib.sha256(path.read_bytes().rstrip(b"\\r\\n")).hexdigest()
+        if content_hash in document_hashes:
+            raise ValueError("Duplicate document detected across prepared corpus files")
+        document_hashes.add(content_hash)
+    return manifest
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corpus", required=True, help="Folder containing licensed .txt files")
@@ -167,6 +212,10 @@ def main():
     train_dir, validation_dir = corpus_dir / "train", corpus_dir / "validation"
     prepared_layout = train_dir.is_dir() and validation_dir.is_dir()
     if prepared_layout:
+        try:
+            prepared_manifest = verify_prepared_manifest(corpus_dir)
+        except ValueError as exc:
+            parser.error(str(exc))
         train_files = sorted(path for path in train_dir.rglob("*.txt") if path.is_file())
         validation_files = sorted(path for path in validation_dir.rglob("*.txt") if path.is_file())
         training_docs = [(path, path.read_text(encoding="utf-8", errors="replace").strip())
