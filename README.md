@@ -200,7 +200,7 @@ GitHub Actions also runs the backend test suite on pushes and pull requests to t
 The website is a responsive, mobile-accessible workspace with a simplified ChatGPT-style layout:
 - A persistent, text-labelled top navigation: **Chat**, **Work** and **Settings**.
 - Chat is the default landing view, with conversation history, project folders and a focused message composer.
-- The history sidebar can be collapsed or reopened with the toggle beside the conversation title. Its collapsed preference is remembered in this browser.
+- The history sidebar can be collapsed or reopened with the toggle beside the conversation title. Its collapsed preference is remembered in this browser, and **New chat** stays available even while history is hidden.
 - The message log and composer are centred with a readable maximum width.
 - Model selection and connection status are tucked into a collapsed **Model settings** disclosure, keeping the composer uncluttered while retaining model choice.
 - Work opens the Decode Cyber Crime Documentary Studio.
