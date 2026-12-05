@@ -68,7 +68,7 @@ def test_script_targets_are_reported_without_claiming_language_identification(tm
 
 
 def test_near_duplicate_across_splits_blocks_approval(tmp_path):
-    shared = " ".join(["model training quality evaluation corpus preparation"] * 20)
+    shared = " ".join(f"sharedtoken{index}" for index in range(50))
     corpus = make_corpus(tmp_path, [
         shared + " unique train ending alpha",
         shared + " unique validation ending beta",
