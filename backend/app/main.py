@@ -415,6 +415,12 @@ async def render_video(
     scene_timeline: str | None = Form(default=None, max_length=12000),
     caption_style: str = Form(default="cinematic", pattern="^(cinematic|investigative|breaking_news|minimal)$"),
     visual_files: list[UploadFile] = File(default=[]),
+    background_music: UploadFile | None = File(default=None),
+    sound_effect: UploadFile | None = File(default=None),
+    music_volume: float = Form(default=0.18),
+    sfx_volume: float = Form(default=0.65),
+    sfx_start_seconds: float = Form(default=0.0),
+    duck_music: bool = Form(default=True),
 ):
     audio_name = Path(audio.filename or "narration.mp3").name
     audio_bytes = await audio.read(MAX_AUDIO_BYTES + 1)
@@ -431,6 +437,18 @@ async def render_video(
         if total_visual_bytes > 100 * 1024 * 1024:
             raise HTTPException(status_code=413, detail="Visual assets exceed the 100 MB combined upload limit.")
         visuals.append((visual_bytes, visual_name))
+    music_track = None
+    if background_music is not None:
+        music_name = Path(background_music.filename or "background.mp3").name
+        music_bytes = await background_music.read(MAX_AUDIO_BYTES + 1)
+        await background_music.close()
+        music_track = (music_bytes, music_name)
+    sfx_track = None
+    if sound_effect is not None:
+        sfx_name = Path(sound_effect.filename or "effect.mp3").name
+        sfx_bytes = await sound_effect.read(MAX_AUDIO_BYTES + 1)
+        await sound_effect.close()
+        sfx_track = (sfx_bytes, sfx_name)
     output_path, metadata = await run_in_threadpool(
         render_documentary_video,
         audio_bytes,
@@ -441,6 +459,12 @@ async def render_video(
         visuals,
         scene_timeline,
         caption_style,
+        music_track,
+        sfx_track,
+        music_volume,
+        sfx_volume,
+        sfx_start_seconds,
+        duck_music,
     )
     return FileResponse(
         output_path,
@@ -456,6 +480,9 @@ async def render_video(
             "X-ASTRA-Scene-Count": str(metadata["scene_count"]),
             "X-ASTRA-Audio-Alignment": metadata.get("audio_alignment", "estimated_timing_fallback"),
             "X-ASTRA-Aligned-Cuts": str(metadata.get("aligned_scene_cuts", 0)),
+            "X-ASTRA-Background-Music": str(metadata.get("background_music", False)).lower(),
+            "X-ASTRA-Music-Ducking": str(metadata.get("music_ducking", False)).lower(),
+            "X-ASTRA-Sound-Effect": str(metadata.get("sound_effect", False)).lower(),
         },
     )
 
