@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     native_model_dir: str = "../workspaces/astra-native"
     astra_access_key: str = ""
     astra_connector_encryption_key: str = ""
+    astra_connector_allowed_hosts: str = ""
     cors_allowed_origins: str = "https://astra-ai-vxvy.onrender.com"
 
     @field_validator("model_provider")
