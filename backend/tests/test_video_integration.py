@@ -112,7 +112,7 @@ def test_scene_visual_render_creates_video_from_uploaded_images(tmp_path, monkey
     assert output_path.exists()
     assert output_path.stat().st_size > 0
     assert metadata["visual_assets"] == 2
-    assert metadata["render_style"] == "scene_image_motion_graphics_with_audio_waveform"
+    assert metadata["render_style"] == "timed_scene_timeline_motion_graphics_with_audio_waveform"
 
 
 @pytest.mark.skipif(
