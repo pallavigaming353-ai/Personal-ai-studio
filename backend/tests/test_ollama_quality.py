@@ -38,6 +38,7 @@ def test_chat_uses_configured_quality_parameters(monkeypatch):
 
     assert answer == "A precise answer."
     assert FakeAsyncClient.last_payload["options"] == {
+        "num_predict": ollama.get_settings().model_max_output_tokens,
         "temperature": ollama.get_settings().model_temperature,
         "top_p": ollama.get_settings().model_top_p,
         "repeat_penalty": ollama.get_settings().model_repeat_penalty,
