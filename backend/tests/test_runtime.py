@@ -79,6 +79,7 @@ def test_openai_compatible_provider_uses_explicit_endpoint_without_fallback(monk
             request_timeout_seconds=12,
             model_temperature=0.2,
             model_top_p=0.8,
+            model_max_output_tokens=1536,
         ),
     )
     monkeypatch.setattr(runtime.httpx, "AsyncClient", FakeClient)
@@ -90,6 +91,7 @@ def test_openai_compatible_provider_uses_explicit_endpoint_without_fallback(monk
     assert captured["headers"]["Authorization"] == "Bearer test-secret"
     assert captured["payload"]["model"] == "test-model"
     assert captured["payload"]["stream"] is False
+    assert captured["payload"]["max_tokens"] == 1536
 
 
 
