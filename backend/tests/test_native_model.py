@@ -73,9 +73,23 @@ def test_role_marked_training_masks_user_and_system_tokens():
     except ImportError:
         pytest.skip("Training script dependencies unavailable")
     from app.native_model import ByteTokenizer, EOS_ID
-    text = "<|user|>\\nQuestion\\n\\n<|assistant|>\\nAnswer"
+    text = "<|user|>\nQuestion\n\n<|assistant|>\nAnswer"
     ids, labels = encode_document(text, ByteTokenizer())
     decoded = ByteTokenizer().decode([token for token, label in zip(ids, labels) if label != -100 and token < 256])
     assert decoded == "Answer"
     assert labels[-1] == EOS_ID
     assert all(label == -100 for token, label in zip(ids, labels) if token < 256 and token not in ByteTokenizer().encode("Answer", False))
+
+
+def test_checkpoint_loader_rejects_unknown_format(tmp_path):
+    import json
+    from app.native_model import load_native_model, NativeModelUnavailable
+    (tmp_path / "config.json").write_text(json.dumps({"vocab_size":259,"d_model":32,"n_heads":4,"n_layers":1,"max_seq_len":32,"dropout":0.0}))
+    (tmp_path / "model.pt").write_bytes(b"placeholder")
+    (tmp_path / "checkpoint_manifest.json").write_text(json.dumps({"format_version":999}))
+    try:
+        import torch  # noqa: F401
+    except ImportError:
+        pytest.skip("PyTorch optional dependency is not installed")
+    with pytest.raises(NativeModelUnavailable, match="format version"):
+        load_native_model(tmp_path)
