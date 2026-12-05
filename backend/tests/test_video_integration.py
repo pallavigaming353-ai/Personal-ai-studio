@@ -45,7 +45,7 @@ def test_real_ffmpeg_render_creates_1080p_mp4(tmp_path, monkeypatch):
     assert output_path.stat().st_size > 0
     assert metadata["resolution"] == "1920x1080"
     assert metadata["frame_rate"] == 30
-    assert metadata["subtitle_timing"] == "estimated_from_script_word_count"
+    assert metadata["subtitle_timing"] == "estimated_word_weighted_karaoke"
 
     probe = subprocess.run(
         [
@@ -112,7 +112,7 @@ def test_scene_visual_render_creates_video_from_uploaded_images(tmp_path, monkey
     assert output_path.exists()
     assert output_path.stat().st_size > 0
     assert metadata["visual_assets"] == 2
-    assert metadata["render_style"] == "timed_scene_timeline_motion_graphics_with_audio_waveform"
+    assert metadata["render_style"] == "timed_scene_timeline_motion_graphics_with_animated_captions"
 
 
 @pytest.mark.skipif(
@@ -165,4 +165,4 @@ def test_manual_scene_timeline_renders_different_scene_durations_and_headings(tm
     assert metadata["scene_timeline"][0]["start_seconds"] == 0.0
     assert metadata["scene_timeline"][0]["end_seconds"] == 0.7
     assert metadata["scene_timeline"][1]["end_seconds"] == metadata["duration_seconds"]
-    assert metadata["render_style"] == "timed_scene_timeline_motion_graphics_with_audio_waveform"
+    assert metadata["render_style"] == "timed_scene_timeline_motion_graphics_with_animated_captions"
