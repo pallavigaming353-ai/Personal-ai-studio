@@ -147,7 +147,7 @@ def test_manual_scene_timeline_renders_different_scene_durations_and_headings(tm
 
     raw_timeline = json.dumps([
         {"asset_index": 0, "duration_seconds": 0.7, "title": "Opening scene", "motion": "static", "graphic": "notification"},
-        {"asset_index": 1, "duration_seconds": None, "title": "Investigation", "motion": "pan_left"},
+        {"asset_index": 1, "duration_seconds": None, "title": "Investigation", "motion": "pan_left", "transition": "dissolve"},
     ])
     monkeypatch.setattr(video, "VIDEO_JOBS_DIR", tmp_path / "timeline-jobs")
     output_path, metadata = video.render_documentary_video(
@@ -163,6 +163,7 @@ def test_manual_scene_timeline_renders_different_scene_durations_and_headings(tm
     assert output_path.exists()
     assert metadata["scene_count"] == 2
     assert metadata["motion_graphics"] == ["notification"]
+    assert metadata["transitions"] == ["dissolve"]
     assert metadata["scene_timeline"][0]["start_seconds"] == 0.0
     assert metadata["scene_timeline"][0]["end_seconds"] == 0.7
     assert metadata["scene_timeline"][1]["end_seconds"] == metadata["duration_seconds"]
