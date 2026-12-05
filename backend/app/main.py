@@ -377,6 +377,7 @@ async def render_video(
     script: str = Form(..., min_length=1, max_length=100000),
     title: str = Form(default="Decode Cyber Crime Documentary", max_length=120),
     aspect_ratio: str = Form(default="16:9"),
+    scene_timeline: str | None = Form(default=None, max_length=12000),
     visual_files: list[UploadFile] = File(default=[]),
 ):
     audio_name = Path(audio.filename or "narration.mp3").name
@@ -402,17 +403,19 @@ async def render_video(
         title,
         aspect_ratio,
         visuals,
+        scene_timeline,
     )
     return FileResponse(
         output_path,
         media_type="video/mp4",
-        filename="ASTRA_Documentary_1080p.mp4",
+        filename=f"ASTRA_Documentary_{metadata['aspect_ratio'].replace(':', 'x')}.mp4",
         headers={
             "X-ASTRA-Duration-Seconds": str(metadata["duration_seconds"]),
             "X-ASTRA-Subtitle-Timing": metadata["subtitle_timing"],
             "X-ASTRA-Render-Style": metadata["render_style"],
             "X-ASTRA-Aspect-Ratio": metadata["aspect_ratio"],
             "X-ASTRA-Visual-Assets": str(metadata["visual_assets"]),
+            "X-ASTRA-Scene-Count": str(metadata["scene_count"]),
         },
     )
 
