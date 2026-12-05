@@ -67,3 +67,17 @@ def test_evidence_api_creates_and_lists_claims(ledger):
     assert claim.status_code == 200
     assert claim.json()["status"] == "UNVERIFIED"
     assert client.get("/api/evidence/claims").json()["items"][0]["id"] == claim.json()["id"]
+
+
+def test_claim_status_can_be_updated_by_explicit_review(ledger):
+    claim = ledger.add_claim(text="Claim requiring review", source_ids=[])
+    reviewed = ledger.update_claim(claim["id"], status="CONTEXT_REQUIRED",
+                                   rationale="The excerpt lacks date and jurisdiction.")
+    assert reviewed["status"] == "CONTEXT_REQUIRED"
+    assert reviewed["rationale"] == "The excerpt lacks date and jurisdiction."
+
+
+def test_claim_status_update_rejects_unknown_status(ledger):
+    claim = ledger.add_claim(text="Claim", source_ids=[])
+    with pytest.raises(ledger.EvidenceLedgerError, match="Invalid evidence status"):
+        ledger.update_claim(claim["id"], status="CONFIRMED")
