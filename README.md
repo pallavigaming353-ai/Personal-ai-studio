@@ -426,13 +426,23 @@ python scripts/prepare_astra_corpus.py --input ./training_sources --output ./tra
 
 The preparation stage normalizes Unicode text, removes exact and case-normalized duplicate documents, rejects short records, counts Unicode script blocks (not language labels), and creates a deterministic document-level train/validation split. It writes `train/`, `validation/` and `prepared_manifest.json`. The manifest records source hashes, output-file hashes, split membership, script counts, duplicate/rejection counts and the seed. The corpus itself stays local and is never uploaded.
 
+Run the independent quality and approval audit before training:
+
+```bash
+python scripts/audit_astra_corpus.py --corpus ./training_prepared --rights-attested
+```
+
+The audit verifies the manifest and file hashes, measures document-length and script distributions, checks optional script-share targets, scans for likely email addresses, Indian phone numbers, exposed API credentials and corrupt control characters, and looks for high-overlap train/validation near-duplicates. It writes `quality_report.json`. Rights attestation is an explicit operator assertion; it is not legal verification. Sensitive-data and train/validation contamination findings block approval. Script targets are configurable with a JSON file, for example `--script-targets ./script_targets.json`, whose values are minimum shares of detected script characters. Script-block counts do not identify languages or prove language proficiency.
+
+Only a report with status `APPROVED`, bound to the exact current prepared-manifest hash, is accepted by the trainer. If a source file changes, rerun preparation and audit. Resolve blockers before attesting and training.
+
 Train only from the prepared output:
 
 ```bash
 python scripts/train_astra_native.py --corpus ./training_prepared --output ../workspaces/astra-native --tokenizer bpe --tokenizer-vocab-size 1024 --steps 300 --batch-size 1 --sequence-length 128 --d-model 128 --layers 2 --heads 4 --kv-heads 2 --save-every 50
 ```
 
-Before training, the trainer verifies the prepared manifest, every file SHA-256, the exact file set and duplicate-free split contents. ASTRA learns BPE merges from the training documents only; validation documents are not used to build the tokenizer. The output directory contains `astra_bpe.json`, `config.json`, `model.pt`, `training_state.pt`, `training_manifest.json` and `checkpoint_manifest.json`. Use `--resume` to continue from the saved optimizer/model state and exact tokenizer artifact.
+Before training, the trainer verifies the prepared manifest, every file SHA-256, the exact file set, duplicate-free split contents, and the approved quality report's binding to the current manifest. ASTRA learns BPE merges from the training documents only; validation documents are not used to build the tokenizer. The output directory contains `astra_bpe.json`, `config.json`, `model.pt`, `training_state.pt`, `training_manifest.json` and `checkpoint_manifest.json`. Use `--resume` to continue from the saved optimizer/model state and exact tokenizer artifact.
 
 The tokenizer's byte fallback preserves text not seen during tokenizer training, including Hindi, English, mixed-script text and emoji. Token compression and model quality still depend on corpus size and composition. A byte-fallback tokenizer guarantees representation, not language understanding.
 
