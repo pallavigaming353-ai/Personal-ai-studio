@@ -43,6 +43,7 @@ from .evidence_store import initialize_evidence_store
 from .evidence import router as evidence_router
 from .research_api import router as research_router
 from .intelligence import router as intelligence_router
+from .connectors import router as connectors_router, initialize_connector_store
 
 settings = get_settings()
 
@@ -52,6 +53,7 @@ async def lifespan(_: FastAPI):
     initialize_store()
     initialize_approval_store()
     initialize_evidence_store()
+    initialize_connector_store()
     yield
 
 
@@ -387,3 +389,4 @@ app.include_router(approvals_router)
 app.include_router(evidence_router)
 app.include_router(research_router)
 app.include_router(intelligence_router)
+app.include_router(connectors_router)
