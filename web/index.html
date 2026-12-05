@@ -207,7 +207,8 @@ function storageGet(key){try{return window.localStorage.getItem(key)||''}catch(e
 function storageSet(key,value){try{window.localStorage.setItem(key,value);return true}catch(error){return false}}
 function storageRemove(key){try{window.localStorage.removeItem(key)}catch(error){}}
 let models=[],apiOnline=false,ollamaOnline=false,busy=false,lastGeneratedDraft='',currentConversationId=storageGet('astraConversationId')||null,projects=[],conversations=[],activeProjectFilter=null;
-let apiBaseUrl=storageGet('astraApiBaseUrl'),apiAccessKey=storageGet('astraApiAccessKey');
+const DEFAULT_API_BASE_URL='https://astra-ai-api-0x2e.onrender.com';
+let apiBaseUrl=storageGet('astraApiBaseUrl')||DEFAULT_API_BASE_URL,apiAccessKey=storageGet('astraApiAccessKey');
 window.addEventListener('error',event=>{const status=$('connectionStatus');if(status)status.textContent='Interface error: '+(event.message||'JavaScript error')});
 window.addEventListener('unhandledrejection',event=>{const status=$('connectionStatus');if(status)status.textContent='Interface error: '+(event.reason?.message||String(event.reason||'Unknown error'))});
 function apiUrl(path){const base=apiBaseUrl?(apiBaseUrl.endsWith('/')?apiBaseUrl.slice(0,-1):apiBaseUrl):window.location.origin;return base+path}
