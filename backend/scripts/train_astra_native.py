@@ -79,18 +79,34 @@ def main():
     corpus_dir = Path(args.corpus).expanduser().resolve()
     if not corpus_dir.is_dir():
         parser.error("Corpus directory does not exist")
-    files = sorted(path for path in corpus_dir.rglob("*.txt") if path.is_file())
-    usable = [(path, path.read_text(encoding="utf-8", errors="replace").strip())
-              for path in files]
-    usable = [(path, text) for path, text in usable
-              if len(text.encode("utf-8")) >= args.sequence_length + 2]
-    if len(usable) < 2:
-        parser.error("At least two usable .txt files are required for a file-level validation split")
-
-    random.Random(args.seed).shuffle(usable)
-    validation_count = max(1, round(len(usable) * args.validation_ratio))
-    validation_docs = usable[:validation_count]
-    training_docs = usable[validation_count:]
+    train_dir, validation_dir = corpus_dir / "train", corpus_dir / "validation"
+    prepared_layout = train_dir.is_dir() and validation_dir.is_dir()
+    if prepared_layout:
+        train_files = sorted(path for path in train_dir.rglob("*.txt") if path.is_file())
+        validation_files = sorted(path for path in validation_dir.rglob("*.txt") if path.is_file())
+        training_docs = [(path, path.read_text(encoding="utf-8", errors="replace").strip())
+                         for path in train_files]
+        validation_docs = [(path, path.read_text(encoding="utf-8", errors="replace").strip())
+                           for path in validation_files]
+        training_docs = [(path, text) for path, text in training_docs
+                         if len(text.encode("utf-8")) >= args.sequence_length + 2]
+        validation_docs = [(path, text) for path, text in validation_docs
+                           if len(text.encode("utf-8")) >= args.sequence_length + 2]
+        if not training_docs or not validation_docs:
+            parser.error("Prepared dataset needs usable .txt files in both train/ and validation/")
+        usable = training_docs + validation_docs
+    else:
+        files = sorted(path for path in corpus_dir.rglob("*.txt") if path.is_file())
+        usable = [(path, path.read_text(encoding="utf-8", errors="replace").strip())
+                  for path in files]
+        usable = [(path, text) for path, text in usable
+                  if len(text.encode("utf-8")) >= args.sequence_length + 2]
+        if len(usable) < 2:
+            parser.error("At least two usable .txt files are required for a file-level validation split")
+        random.Random(args.seed).shuffle(usable)
+        validation_count = max(1, round(len(usable) * args.validation_ratio))
+        validation_docs = usable[:validation_count]
+        training_docs = usable[validation_count:]
     tokenizer = ByteTokenizer()
 
     def make_stream(documents):
