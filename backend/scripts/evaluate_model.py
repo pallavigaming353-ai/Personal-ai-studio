@@ -16,7 +16,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.evaluation import CASES
-from app.ollama import OllamaError, chat
+from app.runtime import chat, OllamaError
 
 
 async def run(category: str | None, output: Path) -> int:
@@ -54,9 +54,13 @@ async def run(category: str | None, output: Path) -> int:
         if error:
             print(f"  ERROR: {error}", file=sys.stderr)
 
+    settings = __import__("app.config", fromlist=["get_settings"]).get_settings()
     payload = {
-        "benchmark_version": "1.0",
-        "model": __import__("app.config", fromlist=["get_settings"]).get_settings().ollama_model,
+        "benchmark_version": "1.1",
+        "provider": settings.model_provider,
+        "model": "ASTRA Native" if settings.model_provider == "astra_native" else (
+            settings.ollama_model if settings.model_provider == "ollama" else settings.compatible_model
+        ),
         "created_at": datetime.now(timezone.utc).isoformat(),
         "scoring_policy": "Human review only; ASTRA does not grade its own output.",
         "results": results,
