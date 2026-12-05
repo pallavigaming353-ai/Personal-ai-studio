@@ -16,7 +16,7 @@ def test_conversation_can_be_renamed_and_title_is_persisted(tmp_path, monkeypatc
             json={"title": "  ASTRA   Plugin Work  "},
         )
         assert renamed.status_code == 200
-        assert renamed.json()["title"] == "ASTRA   Plugin Work"
+        assert renamed.json()["title"] == "ASTRA Plugin Work"
 
         detail = client.get(f"/api/conversations/{conversation_id}")
         assert detail.status_code == 200
