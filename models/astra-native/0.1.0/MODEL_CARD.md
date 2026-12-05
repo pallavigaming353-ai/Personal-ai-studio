@@ -34,7 +34,7 @@ Role-marked JSONL conversations are converted into conversation-level train/vali
 
 The secret scan is not comprehensive PII detection. Human review and a documented legal basis for every training source remain mandatory. Do not include private chat histories, credentials, personal data or unlicensed copyrighted material.
 
-## Checkpoint compatibility\n\nFormat 2 manifests record the architecture, tokenizer metadata, model-weight SHA-256 and tokenizer SHA-256. The loader verifies these before inference. Manifest-free legacy checkpoints are interpreted as byte-tokenizer format 1.\n\n## Known limitations
+## Architecture (format 3)\n\nThe decoder uses RoPE, RMSNorm, SwiGLU and per-layer KV caching for incremental generation. These components are implemented but have not yet been performance-benchmarked. Format 3 checkpoints are required; format 2 weights are not automatically migrated.\n\n## Checkpoint compatibility\n\nFormat 2 manifests record the architecture, tokenizer metadata, model-weight SHA-256 and tokenizer SHA-256. The loader verifies these before inference. Manifest-free legacy checkpoints are interpreted as byte-tokenizer format 1.\n\n## Known limitations
 
 - SentencePiece is more compact than byte-level tokenization but still requires suitable training text; byte fallback preserves coverage, not fluency.
 - No rotary embeddings, RMSNorm, SwiGLU, grouped-query attention or KV cache.
