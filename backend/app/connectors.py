@@ -132,6 +132,13 @@ def _validate_base_url(value: str) -> str:
         raise ConnectorStoreError("Connector base URL must use a public DNS hostname, not an IP address.")
     if len(value) > 2048:
         raise ConnectorStoreError("Connector base URL is too long.")
+    allowed_hosts = {
+        item.strip().rstrip(".").lower()
+        for item in get_settings().astra_connector_allowed_hosts.split(",")
+        if item.strip()
+    }
+    if host not in allowed_hosts:
+        raise ConnectorStoreError("Connector hostname is not in ASTRA_CONNECTOR_ALLOWED_HOSTS.")
     return value.strip().rstrip("/")
 
 
@@ -176,8 +183,11 @@ def create_connector(*, name: str, base_url: str, auth_type: str,
         raise ConnectorStoreError("Do not provide a secret for an unauthenticated connector.")
     if auth_type != "none" and (not secret or len(secret) > 8192):
         raise ConnectorStoreError("A credential of 1–8192 characters is required.")
-    if not _HEADER.fullmatch(auth_header):
-        raise ConnectorStoreError("API key header name is invalid.")
+    if (not _HEADER.fullmatch(auth_header)
+            or auth_header.lower() in {"host", "content-length", "connection", "transfer-encoding",
+                                       "proxy-authorization", "cookie", "set-cookie", "accept",
+                                       "content-type"}):
+        raise ConnectorStoreError("API key header name is invalid or reserved.")
     encrypted = _cipher().encrypt(secret.encode("utf-8")) if secret else None
     now, identifier = _now(), str(uuid.uuid4())
     with _db() as db:
