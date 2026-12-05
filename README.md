@@ -271,3 +271,9 @@ For Groq, configure these values in the hosting provider's environment settings:
 - `COMPATIBLE_MODEL=openai/gpt-oss-20b`
 
 ASTRA does not automatically fall back to another provider. A missing key, authentication failure, rate limit or provider outage returns an actionable error rather than silently consuming another service. Free-tier access and quotas are controlled by the provider and can change; check the account's live limits before relying on it. No paid upgrade is required or enabled by this code.
+
+## Architecture specification
+
+The target architecture, current baseline, safety requirements, cyber intelligence workflows, evidence model, audio-to-documentary pipeline, API direction, evaluation framework and phased implementation plan are documented in [ASTRA Intelligence Core & Documentary Studio Specification](docs/ASTRA_INTELLIGENCE_AND_DOCUMENTARY_SPEC.md).
+
+The specification distinguishes implemented capabilities from planned work. It is an engineering plan, not a claim that all listed modules are already available.
