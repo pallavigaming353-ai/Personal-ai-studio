@@ -209,6 +209,7 @@ function storageRemove(key){try{window.localStorage.removeItem(key)}catch(error)
 let models=[],apiOnline=false,ollamaOnline=false,busy=false,lastGeneratedDraft='',currentConversationId=storageGet('astraConversationId')||null,projects=[],conversations=[],activeProjectFilter=null;
 const DEFAULT_API_BASE_URL='https://astra-ai-api-0x2e.onrender.com';
 let apiBaseUrl=storageGet('astraApiBaseUrl')||DEFAULT_API_BASE_URL,apiAccessKey=storageGet('astraApiAccessKey');
+$('apiBaseInput').value=apiBaseUrl;$('apiKeyInput').value=apiAccessKey;
 window.addEventListener('error',event=>{const status=$('connectionStatus');if(status)status.textContent='Interface error: '+(event.message||'JavaScript error')});
 window.addEventListener('unhandledrejection',event=>{const status=$('connectionStatus');if(status)status.textContent='Interface error: '+(event.reason?.message||String(event.reason||'Unknown error'))});
 function apiUrl(path){const base=apiBaseUrl?(apiBaseUrl.endsWith('/')?apiBaseUrl.slice(0,-1):apiBaseUrl):window.location.origin;return base+path}
@@ -234,10 +235,37 @@ async function request(path,body,method){const headers=body?{'Content-Type':'app
 function setDot(id,state){$(id).className='dot '+(state?'ok':'bad')}
 async function refreshStatus(){
   $('appState').textContent='Checking…';$('modelState').textContent='Checking…';
-  try{const h=await request('/health');apiOnline=h.status==='ok';$('appState').textContent=apiOnline?'Online':'Unavailable';$('apiDetail').textContent='Healthy · version '+h.version;setDot('apiDot',apiOnline)}catch(e){apiOnline=false;$('appState').textContent='Offline';$('apiDetail').textContent=e.message;setDot('apiDot',false)}
-  try{const d=await request('/api/models');models=d.models||[];ollamaOnline=true;$('modelState').textContent=models.length+' available';$('modelNote').textContent='Ollama connected';$('ollamaDetail').textContent=models.length?models.map(m=>m.name).join(', '):'Ollama connected; no models installed';$('sideModel').textContent=models.length?models.length+' model(s) available':'Connected · no models installed';$('sideRuntime').textContent='Connected';if($('assistantModelStatus'))$('assistantModelStatus').textContent=models.length?models.map(m=>m.name).join(', '):'Ollama is running, but no models are installed.';setDot('ollamaDot',true);setDot('sideDot',true);$('chatStatus').textContent=models.length?'Ready · '+models.length+' model(s) detected':'Install a model in Ollama to begin.';const select=$('modelSelect');const previous=select.value;select.innerHTML='<option value="">Default configured model</option>';models.forEach(m=>{const o=document.createElement('option');o.value=m.name;o.textContent=m.name;select.append(o)});if(models.some(m=>m.name===previous))select.value=previous;
-  }catch(e){ollamaOnline=false;$('modelState').textContent='Not connected';$('modelNote').textContent='Inference unavailable';$('ollamaDetail').textContent=e.message;$('sideModel').textContent='Ollama not reachable from this runtime';$('sideRuntime').textContent='Offline';if($('assistantModelStatus'))$('assistantModelStatus').textContent='No Ollama service is reachable from the backend. Check the configured endpoint.';$('chatStatus').textContent='Model connection unavailable.';setDot('ollamaDot',false);setDot('sideDot',false)}
-  $('defaultModel').textContent='Configured by server environment (OLLAMA_MODEL).';
+  try{
+    const h=await request('/health');apiOnline=h.status==='ok';
+    $('appState').textContent=apiOnline?'Online':'Unavailable';
+    $('apiDetail').textContent='Healthy · version '+(h.version||'unknown');setDot('apiDot',apiOnline);
+  }catch(e){
+    apiOnline=false;$('appState').textContent='Offline';$('apiDetail').textContent=e.message;setDot('apiDot',false);
+  }
+  try{
+    const d=await request('/api/models');models=d.models||[];ollamaOnline=true;
+    const provider=d.provider||'configured';const providerLabel=provider==='openai_compatible'?'OpenAI-compatible provider':provider==='astra_native'?'ASTRA Native':provider==='ollama'?'Ollama':provider;
+    const ready=d.ready!==false;const modelNames=models.map(m=>m.name||m.model).filter(Boolean);
+    const modelSummary=modelNames.length?modelNames.join(', '):'No model listed';
+    $('modelState').textContent=ready?modelNames.length+' available':'Training required';
+    $('modelNote').textContent=providerLabel+(ready?' connected':' checkpoint missing');
+    $('ollamaDetail').textContent=providerLabel+' · '+modelSummary;
+    $('sideModel').textContent=ready?modelSummary:'ASTRA Native needs a trained checkpoint';
+    $('sideRuntime').textContent=ready?'Connected':'Not ready';
+    if($('assistantModelStatus'))$('assistantModelStatus').textContent=ready?providerLabel+' · '+modelSummary:(d.status||'Model is not ready.');
+    setDot('ollamaDot',ready);setDot('sideDot',ready);
+    $('chatStatus').textContent=ready?'Ready · '+providerLabel+' · '+modelSummary:(d.status==='training_required'?'ASTRA Native checkpoint is not trained yet. Select a configured cloud/local provider on the backend to test chat.':'Model provider is not ready.');
+    const select=$('modelSelect');const previous=select.value;select.innerHTML='<option value="">Default configured model</option>';
+    models.forEach(m=>{const o=document.createElement('option');o.value=m.model||m.name;o.textContent=m.name||m.model;select.append(o)});
+    if(models.some(m=>(m.model||m.name)===previous))select.value=previous;
+    $('defaultModel').textContent='Provider: '+providerLabel+' · '+(d.status||'ready');
+  }catch(e){
+    ollamaOnline=false;$('modelState').textContent='Not connected';$('modelNote').textContent='Model discovery unavailable';
+    $('ollamaDetail').textContent=e.message;$('sideModel').textContent='Model provider unavailable';$('sideRuntime').textContent='Offline';
+    if($('assistantModelStatus'))$('assistantModelStatus').textContent=e.message;
+    $('chatStatus').textContent='Model connection unavailable: '+e.message;setDot('ollamaDot',false);setDot('sideDot',false);
+    $('defaultModel').textContent='Unable to read provider configuration.';
+  }
 }
 async function copyText(text){if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(text);return}const area=document.createElement('textarea');area.value=text;area.style.position='fixed';area.style.opacity='0';document.body.append(area);area.select();const ok=document.execCommand('copy');area.remove();if(!ok)throw new Error('Clipboard unavailable')}
 function addBubble(role,text){const log=$('chatLog');const empty=log.querySelector('.empty-state');if(empty)empty.remove();const bubble=document.createElement('div');bubble.className='bubble '+role;const label=document.createElement('div');label.className='bubble-label';label.textContent=role==='user'?'YOU':'ASTRA';const body=document.createElement('div');body.textContent=text;bubble.append(label,body);if(role==='assistant'){const copy=document.createElement('button');copy.type='button';copy.className='copy-btn';copy.textContent='⧉ Copy';copy.addEventListener('click',async()=>{try{await copyText(body.textContent);copy.textContent='✓ Copied';setTimeout(()=>copy.textContent='⧉ Copy',1600)}catch(e){copy.textContent='Copy failed'}});bubble.append(copy)}log.append(bubble);log.scrollTop=log.scrollHeight;return body}
