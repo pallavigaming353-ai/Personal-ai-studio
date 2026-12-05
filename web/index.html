@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#090d16">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <meta name="description" content="ASTRA AI 6.2 — your personal AI workspace and documentary production studio.">
   <title>ASTRA AI 6.2 — Personal AI Workspace</title>
   <style>
@@ -227,6 +229,7 @@ $('renderVideo').addEventListener('click',async()=>{
   finally{button.disabled=false}
 });
 $('refreshStatus').addEventListener('click',refreshStatus);refreshStatus();
+if('serviceWorker' in navigator && location.protocol==='https:'){navigator.serviceWorker.register('./sw.js').catch(()=>{});}
 </script>
 </body>
 </html>
