@@ -198,6 +198,31 @@
         <div class="eyebrow">Integrations & extensions</div>
         <div class="page-heading"><div><h1>Connectors & Plugins</h1><p>Connect ASTRA to the tools you use. Each service requires its own authorization; nothing is connected until its secure setup is completed.</p></div></div>
         <div class="notice">Security: never paste access tokens or API secrets into chat or commit them to GitHub. Connector credentials must be stored and used by the backend, not exposed in browser code.</div>
+        <div class="section-title"><h3>Custom REST connectors</h3><span>Live backend integration</span></div>
+        <div class="workspace" style="grid-template-columns:minmax(0,1fr) minmax(260px,.8fr)">
+          <div class="card">
+            <h3 style="margin:0 0 8px">Add a connector</h3>
+            <p class="muted" style="font-size:12px">Register an HTTPS API endpoint. Credentials are encrypted by the backend and never returned to this page.</p>
+            <label for="connectorName">CONNECTOR NAME</label><input id="connectorName" maxlength="64" placeholder="e.g. my_service">
+            <label for="connectorBaseUrl">HTTPS BASE URL</label><input id="connectorBaseUrl" type="url" placeholder="https://api.example.com/v1">
+            <div class="field-row"><div><label for="connectorAuthType">AUTHENTICATION</label><select id="connectorAuthType"><option value="none">No authentication</option><option value="bearer">Bearer token</option><option value="api_key">API key header</option></select></div><div><label for="connectorAuthHeader">API KEY HEADER</label><input id="connectorAuthHeader" value="X-API-Key" maxlength="64"></div></div>
+            <label for="connectorSecret">SECRET / TOKEN</label><input id="connectorSecret" type="password" autocomplete="off" placeholder="Stored encrypted on the backend">
+            <div class="form-actions"><button class="btn primary" id="addConnector">Save connector</button><span class="form-note" id="connectorStatus">Requires ASTRA_ACCESS_KEY and ASTRA_CONNECTOR_ENCRYPTION_KEY on the backend.</span></div>
+          </div>
+          <div class="card"><h3 style="margin:0 0 8px">Registered connectors</h3><div id="connectorList" class="side-list" style="max-height:420px">Loading connector registry…</div><button class="btn small" id="refreshConnectors" style="margin-top:12px">Refresh list</button></div>
+        </div>
+        <div class="section-title"><h3>Register a tool</h3><span>Explicit API operation definition</span></div>
+        <div class="card">
+          <p class="muted" style="font-size:12px">Define the API method, relative path and strict JSON input schema. GET tools are read-only. POST, PUT, PATCH and DELETE require an approved one-time ASTRA token before execution.</p>
+          <div class="field-row"><div><label for="connectorToolTarget">CONNECTOR</label><select id="connectorToolTarget"><option value="">Select connector</option></select></div><div><label for="connectorToolName">TOOL NAME</label><input id="connectorToolName" placeholder="list_items"></div></div>
+          <div class="field-row"><div><label for="connectorToolMethod">HTTP METHOD</label><select id="connectorToolMethod"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select></div><div><label for="connectorToolPath">RELATIVE PATH</label><input id="connectorToolPath" placeholder="/items/{item_id}"></div></div>
+          <label for="connectorToolDescription">DESCRIPTION</label><input id="connectorToolDescription" placeholder="Search items by status">
+          <label for="connectorToolSchema">INPUT SCHEMA (JSON)</label><textarea id="connectorToolSchema" style="min-height:120px;font-family:ui-monospace,monospace" spellcheck="false">{"type":"object","properties":{},"required":[],"additionalProperties":false}</textarea>
+          <div class="form-actions"><button class="btn primary" id="registerConnectorTool">Register tool</button><span class="form-note" id="connectorToolStatus">Tool schemas accept string, integer, number and boolean properties.</span></div>
+          <div id="connectorToolsList" class="status-line" aria-live="polite">Select a connector to view its tools.</div>
+        </div>
+        <div class="section-title"><h3>How write approvals work</h3></div>
+        <div class="notice">Before invoking a write tool, create an approval request at POST /api/approvals using action_type external.account.modify, target connector:{connector_id}:{tool_name}, parameters containing the exact method, path and arguments, and scope connector:{connector_id}. Approve it, then supply the returned one-time token to the invoke endpoint. The token is consumed once and bound to that exact payload.</div>
         <div class="section-title"><h3>Developer tools</h3><span>Connect your workspaces</span></div>
         <div class="connector-grid">
           <article class="connector-card"><div class="connector-icon">⌘</div><div class="connector-copy"><h3>GitHub</h3><p>Repositories, branches, commits, issues and pull requests. Future ASTRA actions will require explicit permission.</p><span class="connector-status">Not connected · OAuth setup required</span></div><a class="btn primary connector-link" href="https://github.com/settings/developers" target="_blank" rel="noopener noreferrer">Set up GitHub OAuth ↗</a></article>
