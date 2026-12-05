@@ -529,3 +529,10 @@ The benchmark performs actual forward/backward/optimizer steps on ASTRA Native, 
 ### Automatic script-to-scene planning
 
 The Work studio includes a first-pass scene planner at `POST /api/documentary/scene-plan`. It groups narration into editable scene cards, suggests a short heading, an estimated duration, a motion preset and a visual direction. The v1 planner is deterministic sentence grouping plus transparent keyword rules; it does not call an external LLM, does not claim semantic understanding, does not generate footage, and does not verify visual evidence. When scene images are selected, the planner maps scene suggestions to their upload order. Review and edit every suggestion before rendering.
+
+
+### Documentary caption engine v1
+
+The Work studio's MP4 renderer supports four selectable caption presets: Cinematic (gold active-word fill), Investigative (cyan), Breaking News (red), and Minimal (white). Captions are rendered as ASS subtitles with per-word karaoke timing, keyword colour emphasis, a restrained fade-in/fade-out and a small scale settle. Layout is fixed to the selected output aspect ratio with consistent centre alignment, outline, shadow and safe-area margins. Caption cues are grouped to a maximum of five words to keep the reading rhythm compact on mobile.
+
+Caption timing is estimated from script word weights across the measured audio duration. It is **not** speech recognition, forced alignment or a guarantee of word-accurate sync. The selected preset and timing method are returned in MP4 response headers. FFmpeg must include libass and the DejaVu Sans font family must be available on the host.
