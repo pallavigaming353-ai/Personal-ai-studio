@@ -143,7 +143,7 @@ def main():
     parser.add_argument("--dropout", type=float, default=0.1)
     parser.add_argument("--warmup-steps", type=int, default=25)
     parser.add_argument("--grad-accumulation", type=int, default=1)
-    parser.add_argument("--tokenizer", choices=("sentencepiece", "byte"), default="sentencepiece")
+    parser.add_argument("--tokenizer", choices=("byte", "sentencepiece"), default="byte", help="ASTRA-owned UTF-8 byte tokenizer by default; SentencePiece is legacy compatibility only")
     parser.add_argument("--tokenizer-vocab-size", type=int, default=1024)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--validation-ratio", type=float, default=0.1)
