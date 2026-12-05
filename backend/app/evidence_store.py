@@ -115,7 +115,7 @@ def add_source(*, source_type: str, content: str, canonical_url: str | None = No
     record = {"id": identifier, "project_id": project, "source_type": source_type,
               "canonical_url": canonical_url, "publisher": publisher, "title": title,
               "content": clean, "content_sha256": digest, "published_at": published_at,
-              "accessed_at": now if source_type == "url" else None,
+              "accessed_at": None,
               "provenance_note": provenance_note, "created_at": now,
               "inspection_status": "USER_SUPPLIED_CONTENT_NOT_AUTHENTICATED"}
     with _db() as db:
