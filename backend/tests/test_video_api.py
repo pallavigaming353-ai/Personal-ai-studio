@@ -63,9 +63,10 @@ def test_video_render_accepts_scene_timeline_form_field(tmp_path, monkeypatch):
     output = tmp_path / "timeline-render.mp4"
     output.write_bytes(b"timeline-mp4")
 
-    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json):
+    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style):
         assert scene_timeline_json == '[{"asset_index":0,"duration_seconds":null,"title":"Opening","motion":"slow_zoom"}]'
         assert len(visuals) == 1
+        assert caption_style == "cinematic"
         return output, {
             "duration_seconds": 3.0,
             "resolution": "1920x1080",
