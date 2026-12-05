@@ -256,6 +256,41 @@ def render_documentary_video(
                     f"x='{pan_x}':y='ih/2-(ih/zoom/2)':d=1:"
                     f"s={width}x{height}:fps=30,setsar=1,setpts=PTS-STARTPTS"
                 )
+            graphic = scene.get("graphic", "none")
+            graphic_start = 0.35
+            graphic_end = max(graphic_start + 0.2, min(scene_duration, 4.5))
+            graphic_enable = f"between(t,{graphic_start:.2f},{graphic_end:.2f})"
+            if graphic != "none":
+                label_path = job_dir / f"graphic_{scene_number:02d}.txt"
+                label_text = {
+                    "notification": "SECURITY ALERT  |  NEW MESSAGE\nVerify the sender before you act",
+                    "message_reveal": "INCOMING MESSAGE\nYour account will be blocked. Verify now.",
+                    "evidence_highlight": "DIGITAL EVIDENCE  /  REVIEW REQUIRED",
+                    "data_chart": "INCIDENT ANALYSIS  /  ILLUSTRATIVE DATA",
+                }[graphic]
+                label_path.write_text(label_text, encoding="utf-8")
+                if graphic == "evidence_highlight":
+                    visual_filter += (
+                        f",drawbox=x=w*0.09:y=h*0.28:w=w*0.82:h=h*0.34:"
+                        f"color=0xFF3B4E@0.95:t=6:enable='{graphic_enable}'"
+                    )
+                elif graphic == "data_chart":
+                    visual_filter += (
+                        f",drawbox=x=w*0.14:y=h*0.60:w=w*0.18:h=h*0.19:color=0xD9B66F@0.90:t=fill:enable='{graphic_enable}'"
+                        f",drawbox=x=w*0.40:y=h*0.48:w=w*0.18:h=h*0.31:color=0x35C5D8@0.90:t=fill:enable='{graphic_enable}'"
+                        f",drawbox=x=w*0.66:y=h*0.34:w=w*0.18:h=h*0.45:color=0xFF5364@0.90:t=fill:enable='{graphic_enable}'"
+                    )
+                else:
+                    visual_filter += (
+                        f",drawbox=x=w*0.06:y=h*0.12:w=w*0.88:h=h*0.25:"
+                        f"color=0x101827@0.94:t=fill:enable='{graphic_enable}'"
+                    )
+                visual_filter += (
+                    f",drawtext=textfile={label_path.name}:fontcolor=white:"
+                    f"fontsize={max(20, int(width * 0.022))}:line_spacing=12:"
+                    f"x=w*0.10:y=h*0.17:expansion=none:"
+                    f"enable='{graphic_enable}'"
+                )
             if scene["title"]:
                 scene_title_path = job_dir / f"scene_{scene_number:02d}.txt"
                 scene_title_path.write_text(scene["title"], encoding="utf-8")
@@ -326,5 +361,5 @@ def render_documentary_video(
         "aligned_scene_cuts": aligned_cut_count,
         "subtitle_timing": "estimated_word_weighted_karaoke",
         "caption_style": caption_style,
-        "render_style": "timed_scene_timeline_motion_graphics_with_animated_captions" if timeline else "navy_motion_background_with_animated_captions",
+        "render_style": "timed_scene_timeline_with_selectable_motion_graphics_and_animated_captions" if timeline else "navy_motion_background_with_animated_captions",
     }
