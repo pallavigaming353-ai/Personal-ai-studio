@@ -389,3 +389,38 @@ def test_gradient_checkpointing_matches_regular_forward_and_gradients():
     for first, second in zip(baseline.parameters(), checkpointed.parameters()):
         assert first.grad is not None and second.grad is not None
         assert torch.allclose(first.grad, second.grad, atol=1e-5, rtol=1e-5)
+
+
+def test_native_inference_cache_reuses_verified_model_and_invalidates_changed_checkpoint(tmp_path, monkeypatch):
+    from app import native_model
+
+    for name, content in (
+        ("config.json", b"{}"),
+        ("model.pt", b"checkpoint-one"),
+        ("checkpoint_manifest.json", b"{}"),
+    ):
+        (tmp_path / name).write_bytes(content)
+
+    calls = []
+
+    def fake_loader(model_dir, device="cpu"):
+        calls.append((model_dir, device))
+        return object(), object()
+
+    monkeypatch.setattr(native_model, "load_native_model", fake_loader)
+    native_model.clear_native_model_cache()
+    try:
+        directory = str(tmp_path.resolve())
+        first_signature = native_model._checkpoint_file_signature(directory)
+        first = native_model._load_native_model_cached(directory, "cpu", first_signature)
+        second = native_model._load_native_model_cached(directory, "cpu", first_signature)
+        assert first is second
+        assert len(calls) == 1
+
+        (tmp_path / "model.pt").write_bytes(b"checkpoint-two-is-different")
+        second_signature = native_model._checkpoint_file_signature(directory)
+        assert second_signature != first_signature
+        native_model._load_native_model_cached(directory, "cpu", second_signature)
+        assert len(calls) == 2
+    finally:
+        native_model.clear_native_model_cache()
