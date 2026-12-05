@@ -216,14 +216,16 @@ def main():
     model.train()
     final_step = start_step + args.steps
     for step in range(start_step + 1, final_step + 1):
+        group_start = ((step - start_step - 1) // args.grad_accumulation) * args.grad_accumulation + start_step + 1
+        group_size = min(args.grad_accumulation, final_step - group_start + 1)
         batch, labels = sample_batch(train_stream, train_targets, args.batch_size, args.sequence_length)
         if (step - 1) % args.grad_accumulation == 0:
             optimizer.zero_grad(set_to_none=True)
         loss = model(batch, labels=labels)["loss"]
         if not torch.isfinite(loss):
             raise RuntimeError(f"Non-finite training loss at step {step}; checkpoint not advanced")
-        (loss / args.grad_accumulation).backward()
-        if step % args.grad_accumulation == 0 or step == final_step:
+        (loss / group_size).backward()
+        if (step - start_step) % args.grad_accumulation == 0 or step == final_step:
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             if args.warmup_steps and step <= args.warmup_steps:
                 for group in optimizer.param_groups:
@@ -246,6 +248,7 @@ def main():
             )
             print(f"checkpoint step={step} validation_loss={validation_loss:.4f}")
 
+    tokenizer_manifest = ({"type": "sentencepiece", "file": "tokenizer.model", "sha256": _sha256(tokenizer_path), "vocab_size": tokenizer.vocab_size} if args.tokenizer == "sentencepiece" else {"type": "byte", "vocab_size": tokenizer.vocab_size})
     manifest = {
         "architecture": "ASTRAForCausalLM",
         "tokenizer": tokenizer_manifest,
@@ -275,7 +278,6 @@ def main():
         "checkpoint_format_version": CHECKPOINT_FORMAT_VERSION,
         "warning": "Experimental first base-model release candidate; validation loss is not proof of assistant quality. Evaluate and safety-test before use.",
     }
-    tokenizer_manifest = ({"type": "sentencepiece", "file": "tokenizer.model", "sha256": _sha256(tokenizer_path), "vocab_size": tokenizer.vocab_size} if args.tokenizer == "sentencepiece" else {"type": "byte", "vocab_size": tokenizer.vocab_size})
     checkpoint_manifest = {"format_version": CHECKPOINT_FORMAT_VERSION, "architecture": config.to_dict(), "tokenizer": tokenizer_manifest, "weights_sha256": _sha256(output / "model.pt"), "training_step": final_step}
     (output / "checkpoint_manifest.json").write_text(json.dumps(checkpoint_manifest, indent=2), encoding="utf-8")
     (output / "training_manifest.json").write_text(
