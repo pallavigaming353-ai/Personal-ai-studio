@@ -81,7 +81,7 @@ def stream_subset(*, dataset: str, config: str, split: str, revision: str,
     try:
         from datasets import load_dataset
     except ImportError as exc:
-        raise RuntimeError("Install optional corpus dependencies with: pip install -e .[corpus]") from exc
+        raise RuntimeError("Install optional corpus dependencies with: pip install -e '.[corpus]'") from exc
 
     stream = load_dataset(dataset, name=config, split=split,
                           streaming=True, revision=revision)
