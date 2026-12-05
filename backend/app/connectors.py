@@ -272,7 +272,7 @@ def _validate_tool_schema(schema: dict) -> dict:
 
 def _validate_path(path: str) -> str:
     if (not path.startswith("/") or path.startswith("//") or len(path) > 1024
-            or "?" in path or "#" in path or "\\" in path
+            or "?" in path or "#" in path or "%" in path or "\\" in path
             or any(part in {".", ".."} for part in path.split("/"))):
         raise ConnectorStoreError("Tool path must be a safe relative API path beginning with '/'.")
     placeholders = re.findall(r"\{([a-zA-Z][a-zA-Z0-9_-]{0,63})\}", path)
@@ -355,8 +355,16 @@ def _validate_arguments(schema: dict, arguments: dict) -> None:
         )
         if not valid:
             raise ConnectorStoreError(f"Tool argument '{key}' must be {kind}.")
+        if kind == "number" and not __import__("math").isfinite(value):
+            raise ConnectorStoreError(f"Tool argument '{key}' must be a finite number.")
         if "enum" in spec and value not in spec["enum"]:
             raise ConnectorStoreError(f"Tool argument '{key}' is not an allowed value.")
+    try:
+        encoded_arguments = json.dumps(arguments, ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ConnectorStoreError("Tool arguments must be finite JSON-compatible values.") from exc
+    if len(encoded_arguments.encode("utf-8")) > 65536:
+        raise ConnectorStoreError("Tool arguments exceed the 64 KB limit.")
 
 
 def _audit(connector_id: str, tool_name: str, method: str, outcome: str, details: dict) -> None:
@@ -422,21 +430,26 @@ async def invoke_tool(connector_id: str, tool_name: str, arguments: dict,
     body = remaining_arguments if method != "GET" else None
     try:
         async with httpx.AsyncClient(timeout=20, follow_redirects=False, trust_env=False) as client:
-            response = await client.request(method, url, headers=headers, params=params, json=body)
-        if 300 <= response.status_code < 400:
-            raise ConnectorStoreError("Connector redirects are blocked for security.")
-        if len(response.content) > 1_000_000:
-            raise ConnectorStoreError("Connector response exceeded the 1 MB limit.")
-        if response.status_code >= 400:
-            _audit(connector_id, tool_name, method, "HTTP_ERROR", {"status": response.status_code})
-            raise ConnectorStoreError(f"Connector request failed with HTTP {response.status_code}.")
+            async with client.stream(method, url, headers=headers, params=params, json=body) as response:
+                status_code = response.status_code
+                if 300 <= status_code < 400:
+                    raise ConnectorStoreError("Connector redirects are blocked for security.")
+                if status_code >= 400:
+                    _audit(connector_id, tool_name, method, "HTTP_ERROR", {"status": status_code})
+                    raise ConnectorStoreError(f"Connector request failed with HTTP {status_code}.")
+                content = bytearray()
+                async for chunk in response.aiter_bytes():
+                    content.extend(chunk)
+                    if len(content) > 1_000_000:
+                        raise ConnectorStoreError("Connector response exceeded the 1 MB limit.")
+                response_type = response.headers.get("content-type", "")
         try:
-            payload = response.json()
-        except ValueError:
-            payload = response.text[:64000]
-        _audit(connector_id, tool_name, method, "SUCCESS", {"status": response.status_code})
+            payload = json.loads(bytes(content)) if "json" in response_type.lower() else bytes(content).decode("utf-8", errors="replace")[:64000]
+        except (ValueError, UnicodeDecodeError):
+            payload = bytes(content).decode("utf-8", errors="replace")[:64000]
+        _audit(connector_id, tool_name, method, "SUCCESS", {"status": status_code})
         return {"connector_id": connector_id, "tool": tool_name,
-                "status_code": response.status_code, "result": payload}
+                "status_code": status_code, "result": payload}
     except (httpx.HTTPError, OSError) as exc:
         _audit(connector_id, tool_name, method, "NETWORK_ERROR", {})
         raise ConnectorStoreError("Connector request failed. Check its public HTTPS endpoint and availability.") from exc
