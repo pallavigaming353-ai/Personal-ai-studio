@@ -267,6 +267,24 @@
 .scene-timeline-card label{display:block;margin:8px 0 5px;font-size:10px;letter-spacing:.08em}
 .scene-timeline-card input,.scene-timeline-card select{width:100%;min-width:0}
 @media(max-width:620px){.scene-timeline-heading{align-items:flex-start;flex-direction:column;gap:4px}.scene-timeline-card .field-row{grid-template-columns:1fr}}
+
+    /* Unified Chat and Work composer */
+    .composer-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 2px 9px}
+    .composer-left-tools{display:flex;align-items:center;gap:12px}
+    .composer-tools select{width:auto;max-width:240px;padding:6px 9px;font-size:11px;border:0;background:transparent}
+    .plus-menu{position:relative}.plus-menu>summary{list-style:none;cursor:pointer;width:31px;height:31px;border:1px solid var(--line);border-radius:9px;display:grid;place-items:center;color:var(--gold);font-size:20px}
+    .plus-menu>summary::-webkit-details-marker{display:none}.plus-menu-panel{position:absolute;bottom:40px;left:0;z-index:8;width:min(310px,80vw);padding:12px;background:#111b2a;border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);display:grid;gap:10px}
+    .tool-upload{display:block;margin:0;padding:10px;border:1px solid var(--line);border-radius:9px;color:var(--text);cursor:pointer}.tool-upload input{display:none}
+    .tool-menu-button{border:1px solid var(--line);background:#0a111e;color:var(--text);padding:10px;border-radius:9px;text-align:left}
+    .think-toggle{display:flex;align-items:center;gap:6px;margin:0;color:var(--muted);font-size:11px;cursor:pointer}.think-toggle input{width:auto;accent-color:var(--gold)}
+    .attachment-list{display:flex;gap:7px;flex-wrap:wrap;padding:0 2px 8px}.attachment-chip{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:8px;padding:5px 8px;color:var(--muted);font-size:10px;max-width:220px}
+    .attachment-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.attachment-chip button{border:0;background:transparent;color:var(--red);padding:0 2px}
+    .work-chat-panel{background:var(--surface);border:1px solid var(--line);border-radius:17px;padding:18px;margin-bottom:20px}.work-chat-heading{display:flex;align-items:center;justify-content:space-between;gap:15px}
+    .work-chat-heading h2{font-size:17px;margin:4px 0}.work-chat-heading p{font-size:11px;color:var(--muted);margin:0}
+    .work-chat-log{min-height:180px;max-height:360px;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:12px 2px}.work-chat-log .bubble{max-width:min(780px,92%)}
+    .work-composer{border:1px solid #35445a;border-radius:13px;padding:9px;background:#111b2a}.work-composer .composer-input textarea{min-height:48px}
+    @media(max-width:650px){.composer-tools{align-items:flex-start}.composer-tools select{max-width:48%}.work-chat-heading{align-items:flex-start;flex-direction:column}.work-chat-panel{padding:12px}}
+
 </style>
 </head>
 <body>
@@ -329,15 +347,37 @@
             </div>
             <div class="chat-log" id="chatLog" aria-live="polite"><div class="empty-state"><div class="empty-symbol">✳</div><h3>What are we working on?</h3><p>Ask ASTRA anything. Start a new chat or open a previous conversation from the sidebar.</p></div></div>
             <div class="composer chat-composer">
-              <details class="model-options"><summary>Model settings</summary><div class="model-options-inner"><select id="modelSelect" aria-label="Model"><option value="">Default configured model</option></select><span class="form-note" id="chatStatus">Connect a local model to start chatting.</span></div></details>
+              <div class="composer-tools"><div class="composer-left-tools">
+                <details class="plus-menu"><summary aria-label="Add files and tools">＋</summary><div class="plus-menu-panel">
+                  <label class="tool-upload">📎 Add files, photos or videos<input id="chatAttachments" type="file" multiple accept=".txt,.md,.csv,.json,.pdf,.doc,.docx,.py,.js,.ts,.html,.css,.log,image/*,video/*"></label>
+                  <button type="button" class="tool-menu-button" id="chatResearch">⌕ Search saved workspace research</button>
+                  <div class="form-note">Plain-text files can be included. Image, PDF, Office and video understanding is not yet enabled on the current model connection.</div>
+                </div></details>
+                <label class="think-toggle"><input type="checkbox" id="thinkMode"> <span>✧ Think</span></label>
+              </div><select id="modelSelect" aria-label="Model"><option value="">Default configured model</option></select></div>
+              <div id="chatAttachmentList" class="attachment-list" aria-live="polite"></div>
               <div class="composer-input"><textarea id="chatInput" placeholder="Message ASTRA…" aria-label="Message ASTRA"></textarea><button class="btn primary send-button" id="sendChat" aria-label="Send message">↑</button></div>
-              <div class="composer-hint">Enter to send · Shift + Enter for a new line</div>
+              <div class="composer-hint" id="chatStatus">Enter to send · Shift + Enter for a new line</div>
             </div>
             <details class="memory-drawer"><summary>Saved memory and preferences</summary><div class="memory-inner"><p class="muted">Only save facts or preferences you choose to provide.</p><div class="memory-entry"><input id="memoryInput" maxlength="2000" placeholder="Add a memory note…"><button class="btn small" id="saveMemory">Save</button></div><div id="memoryList" class="status-line" aria-live="polite">Loading saved memories…</div></div></details>
           </div>
         </div>
       </section>
       <section class="page" id="page-studio">
+        <div class="work-chat-panel">
+          <div class="work-chat-heading"><div><div class="eyebrow">WORK ASSISTANT</div><h2>Same ASTRA models and conversation tools</h2><p>Continue your chat here, then hand the approved script into documentary production.</p></div><button class="btn small" id="sendLatestToScript" type="button">Use latest answer as script ↓</button></div>
+          <div class="work-chat-log" id="workChatLog" aria-live="polite"><div class="empty-state"><div class="empty-symbol">✧</div><h3>What should we work on?</h3><p>Chat and Work share model access and conversation history.</p></div></div>
+          <div class="composer work-composer"><div class="composer-tools"><div class="composer-left-tools">
+            <details class="plus-menu"><summary aria-label="Add files and tools">＋</summary><div class="plus-menu-panel">
+              <label class="tool-upload">📎 Add files, photos or videos<input id="workAttachments" type="file" multiple accept=".txt,.md,.csv,.json,.pdf,.doc,.docx,.py,.js,.ts,.html,.css,.log,image/*,video/*"></label>
+              <button type="button" class="tool-menu-button" id="workResearch">⌕ Search saved workspace research</button>
+              <div class="form-note">Plain-text files can be included. Visual and document parsing requires a connected model/tool.</div>
+            </div></details><label class="think-toggle"><input type="checkbox" id="workThinkMode"> <span>✧ Think</span></label>
+          </div><select id="workModelSelect" aria-label="Work model"><option value="">Default configured model</option></select></div>
+          <div id="workAttachmentList" class="attachment-list" aria-live="polite"></div>
+          <div class="composer-input"><textarea id="workChatInput" placeholder="Message ASTRA in Work…" aria-label="Message ASTRA in Work"></textarea><button class="btn primary send-button" id="sendWorkChat" aria-label="Send Work message">↑</button></div>
+          <div class="composer-hint">Shared conversation history · Shift + Enter for a new line</div></div>
+        </div>
         <div class="eyebrow">Decode Cyber Crime</div><div class="page-heading"><div><h1>Documentary Studio</h1><p>Turn a cybercrime topic into structured production drafts. Build with evidence, technical clarity and human review.</p></div></div>
         <div class="workspace"><div class="work-card"><div class="work-head"><h2>Production workspace</h2><span class="version">DRAFT MODE</span></div><div class="work-body">
           <label for="topic">DOCUMENTARY TOPIC</label><input id="topic" maxlength="500" placeholder="e.g. AI voice-cloning fraud in India">
@@ -974,6 +1014,46 @@ $('applyScenePlan').addEventListener('click',()=>{
   });
   $('videoStatus').textContent='Scene headings and motion presets applied. Final scene duration remains automatic; adjust timings to match the narration.';
 });
+
+
+/* Chat and Work parity: shared model selector, Think mode, attachments and script handoff. */
+let astraLatestAssistantAnswer='';
+const workspaceAttachments={chat:[],work:[]};
+function addBubbleTo(logId,role,text){
+ const log=$(logId);if(!log)return document.createElement('div');const empty=log.querySelector('.empty-state');if(empty)empty.remove();
+ const bubble=document.createElement('div');bubble.className='bubble '+role;const label=document.createElement('div');label.className='bubble-label';label.textContent=role==='user'?'YOU':'ASTRA';
+ const body=document.createElement('div');body.textContent=text;bubble.append(label,body);
+ if(role==='assistant'){const copy=document.createElement('button');copy.type='button';copy.className='copy-btn';copy.textContent='⧉ Copy';copy.addEventListener('click',async()=>{try{await copyText(body.textContent);copy.textContent='✓ Copied';setTimeout(()=>copy.textContent='⧉ Copy',1500)}catch{copy.textContent='Copy failed'}});bubble.append(copy)}
+ log.append(bubble);log.scrollTop=log.scrollHeight;return body;
+}
+function renderAttachmentChips(kind){const root=$(kind==='chat'?'chatAttachmentList':'workAttachmentList');if(!root)return;root.replaceChildren();workspaceAttachments[kind].forEach((item,index)=>{const chip=document.createElement('div');chip.className='attachment-chip';const name=document.createElement('span');name.textContent=item.file.name;name.title=item.file.name;const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','Remove '+item.file.name);remove.addEventListener('click',()=>{workspaceAttachments[kind].splice(index,1);renderAttachmentChips(kind)});chip.append(name,remove);root.append(chip)})}
+async function readTextAttachment(file){if(!/\.(txt|md|csv|json|py|js|ts|tsx|jsx|html|css|xml|yaml|yml|log|sql|sh|toml)$/i.test(file.name))return '';if(file.size>500000)return '[Text attachment '+file.name+' omitted: larger than 500 KB.]';return await file.text()}
+function bindAttachmentInput(kind){const input=$(kind==='chat'?'chatAttachments':'workAttachments');if(!input)return;input.addEventListener('change',()=>{for(const file of Array.from(input.files||[])){if(workspaceAttachments[kind].length>=8)break;if(file.size<=25*1024*1024)workspaceAttachments[kind].push({file})}input.value='';renderAttachmentChips(kind)})}
+async function composeWithAttachments(message,kind){const items=workspaceAttachments[kind];if(!items.length)return message;const sections=[message,'\n\nUSER ATTACHMENTS (only supported plain-text file contents are included):'];for(const item of items){const f=item.file;sections.push('\n[File: '+f.name+' | '+(f.type||'unknown type')+' | '+f.size+' bytes]');const content=await readTextAttachment(f);if(content)sections.push(content);else if(f.type.startsWith('image/'))sections.push('[Image selected; image understanding is not enabled for this model connection.]');else if(f.type.startsWith('video/'))sections.push('[Video selected; video understanding is not enabled.]');else sections.push('[File selected; parsing for this format is not enabled.]')}return sections.join('\n').slice(0,30000)}
+function syncWorkModels(){const source=$('modelSelect'),target=$('workModelSelect');if(!source||!target)return;const selected=target.value;target.innerHTML=source.innerHTML;target.value=Array.from(target.options).some(o=>o.value===selected)?selected:source.value}
+async function sendWorkspaceMessage(kind){
+ if(busy)return;const work=kind==='work',input=$(work?'workChatInput':'chatInput'),logId=work?'workChatLog':'chatLog',send=$(work?'sendWorkChat':'sendChat'),model=$(work?'workModelSelect':'modelSelect'),think=$(work?'workThinkMode':'thinkMode');const raw=input.value.trim();if(!raw&&!workspaceAttachments[kind].length)return;
+ busy=true;send.disabled=true;input.disabled=true;let message=raw;
+ try{message=await composeWithAttachments(raw,kind)}catch(error){busy=false;send.disabled=false;input.disabled=false;addBubbleTo(logId,'assistant','Could not read attachment: '+error.message);return}
+ addBubbleTo(logId,'user',raw||'Please review the attached files.');workspaceAttachments[kind]=[];renderAttachmentChips(kind);input.value='';
+ const responseBody=addBubbleTo(logId,'assistant','Sending request to ASTRA…');
+ try{if(!currentConversationId){const created=await request('/api/conversations',{title:'New chat',project_id:activeProjectFilter||null});currentConversationId=created.id;storageSet('astraConversationId',currentConversationId)}
+  cacheChatTurn(currentConversationId,'user',raw||'[Attachments]',(raw||'Attachments').replace(/\s+/g,' ').slice(0,72));
+  const accepted=await request('/api/chat/jobs',{message,model:model?.value||null,conversation_id:currentConversationId,reasoning_mode:think?.checked?'think':'normal'});storageSet('astraPendingChatJob',accepted.job_id);
+  await waitForChatJob(accepted.job_id,responseBody,raw||'Attachments');astraLatestAssistantAnswer=responseBody.textContent;
+ }catch(error){responseBody.textContent='Unable to get a model response. '+error.message}
+ finally{busy=false;send.disabled=false;input.disabled=false;input.focus()}
+}
+const oldSend=$('sendChat');if(oldSend){const replacement=oldSend.cloneNode(true);oldSend.replaceWith(replacement);replacement.addEventListener('click',()=>sendWorkspaceMessage('chat'))}
+const oldInput=$('chatInput');if(oldInput){const replacement=oldInput.cloneNode(true);oldInput.replaceWith(replacement);replacement.addEventListener('input',resizeChatInput);replacement.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendWorkspaceMessage('chat')}})}
+$('sendWorkChat')?.addEventListener('click',()=>sendWorkspaceMessage('work'));
+$('workChatInput')?.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendWorkspaceMessage('work')}});
+bindAttachmentInput('chat');bindAttachmentInput('work');$('modelSelect')?.addEventListener('change',syncWorkModels);syncWorkModels();
+$('sendLatestToScript')?.addEventListener('click',()=>{if(!astraLatestAssistantAnswer.trim()){$('videoStatus').textContent='No assistant answer is available yet.';return}$('videoScript').value=astraLatestAssistantAnswer;$('videoStatus').textContent='Latest assistant answer inserted into the documentary script. Review it before rendering.';$('videoScript').scrollIntoView({behavior:'smooth',block:'center'})});
+async function runWorkspaceResearch(kind){const input=$(kind==='work'?'workChatInput':'chatInput'),query=input.value.trim();if(!query){input.focus();return}try{const result=await request('/api/research/run',{question:query,project_id:activeProjectFilter,max_queries:6,limit:10});const summary='Saved workspace research only · '+result.research_status+'\nQueries:\n- '+result.queries.join('\n- ')+'\nSources found: '+result.source_count+'\n'+(result.sources||[]).map(s=>'\n• '+(s.title||'Untitled')+' — '+(s.canonical_url||'No URL')+'\n'+(s.snippets||[]).map(x=>x.text).join('\n')).join('\n')+'\n\nLimitations: '+result.limitations.join(' ');addBubbleTo(kind==='work'?'workChatLog':'chatLog','assistant',summary)}catch(error){addBubbleTo(kind==='work'?'workChatLog':'chatLog','assistant','Workspace research failed: '+error.message)}}
+$('chatResearch')?.addEventListener('click',()=>runWorkspaceResearch('chat'));$('workResearch')?.addEventListener('click',()=>runWorkspaceResearch('work'));
+const previousOpenConversation=openConversation;openConversation=async function(id){await previousOpenConversation(id);const log=$('workChatLog');if(log){log.replaceChildren();const detail=await request('/api/conversations/'+encodeURIComponent(id));if(!detail.turns.length){const empty=document.createElement('div');empty.className='empty-state';empty.textContent='This conversation is empty.';log.append(empty)}else detail.turns.forEach(turn=>addBubbleTo('workChatLog',turn.role,turn.content))}};
+const previousStartNewChat=startNewChat;startNewChat=async function(){await previousStartNewChat();$('workChatLog')?.replaceChildren();const empty=document.createElement('div');empty.className='empty-state';empty.textContent='A new shared conversation is ready.';$('workChatLog')?.append(empty)};
 
 </script>
 </body>
