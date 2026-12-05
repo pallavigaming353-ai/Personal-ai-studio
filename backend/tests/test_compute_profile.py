@@ -58,7 +58,7 @@ def test_auto_device_uses_detected_accelerator_and_memory_budget(monkeypatch):
         device="auto", vocab_size=1024, d_model=128, layers=2,
         heads=4, kv_heads=2, sequence_length=128, batch_size=1,
         dtype="fp32", activation_factor=12.0, memory_budget_gib=None,
-        grad_accumulation=1,
+        grad_accumulation=1, max_recommended_batch_size=8,
     )
     plan = profiler.build_plan(args)
     assert plan["requested_configuration"]["device_resolved"] == "cuda"
