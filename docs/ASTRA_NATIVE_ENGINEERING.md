@@ -12,6 +12,8 @@ ASTRA Native is an original, locally trainable decoder-only language model. It i
 - Role-marked conversation training masks system/user tokens and learns assistant content plus assistant EOS. Plain text remains supported for base-model pretraining.
 - Versioned checkpoint manifest (format 4) records architecture, tokenizer type/file/vocabulary, training step and SHA-256 hashes for weights and tokenizer. Model, optimizer/RNG training state and JSON manifests are written through temporary files and atomically replaced; the integrity manifest is published last.
 - Loader verifies manifest version, model weights and tokenizer integrity. Checkpoints without a manifest are rejected; automatic migration is not supported.
+- Loader also verifies that the architecture stored in the checkpoint manifest exactly matches config.json before constructing the model.
+- Gradient-accumulation windows are anchored to the resume step; the final partial window is normalized by its actual number of microbatches.
 - Runtime formats role markers in lowercase to match training serialization.
 - Local CPU inference and sampled/greedy decoding. Attention uses PyTorch scaled-dot-product attention when available, with a manual correctness fallback and an offset-aware mask for cached decoding. Optional per-token/per-KV-head symmetric INT8 cache quantization stores int8 K/V tensors plus FP32 scales; it dequantizes cached values for attention and is opt-in.
 
@@ -55,7 +57,7 @@ Run regression tests in a supported Python/PyTorch environment before release. R
 ## Next phases
 
 1. Architecture optimization: run reproducible FP32-vs-INT8 Linear and KV-cache benchmarks on target CPUs; evaluate output deviation, latency, cache bytes and process peak RSS before enabling either optimization by default.
-2. Training: correct partial gradient accumulation, deterministic loaders, scheduler, periodic validation and atomic checkpoint writes.
+2. Training: deterministic loaders, scheduler, periodic validation and atomic checkpoint writes.
 3. Assistant tuning: licensed instruction data, multilingual balance and adversarial safety tests.
 4. Evaluation: held-out contamination-resistant benchmark, per-language metrics, latency/RAM and regression gates.
 5. Packaging: local CLI, model card, reproducible release manifest and downloadable checkpoint.
