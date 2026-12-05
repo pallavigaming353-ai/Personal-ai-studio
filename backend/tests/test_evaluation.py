@@ -31,3 +31,72 @@ def test_score_review_is_transparent():
 def test_score_review_rejects_empty_review():
     with pytest.raises(ValueError):
         score_review([])
+
+
+torch = pytest.importorskip("torch")
+from types import SimpleNamespace
+from app.native_model import ASTRAConfig, ASTRAForCausalLM, ByteTokenizer
+from scripts.evaluate_astra_native import evaluate_document, run_prompt_cases
+
+
+def test_held_out_evaluation_counts_only_supervised_targets():
+    torch.manual_seed(101)
+    model = ASTRAForCausalLM(ASTRAConfig(
+        vocab_size=259, d_model=32, n_heads=4, n_layers=1,
+        max_seq_len=32, dropout=0.0,
+    )).eval()
+    from scripts.train_astra_native import encode_document
+    ids, targets = encode_document(
+        "<|user|>\nWhat is 2 + 2?\n\n<|assistant|>\n4", ByteTokenizer()
+    )
+    nll, count = evaluate_document(model, ids, targets, sequence_length=16)
+    assert count == sum(label != -100 for label in targets[1:])
+    assert count > 0
+    assert nll > 0
+
+
+def test_held_out_evaluation_uses_overlapping_context_without_document_join():
+    torch.manual_seed(102)
+    model = ASTRAForCausalLM(ASTRAConfig(
+        vocab_size=259, d_model=32, n_heads=4, n_layers=1,
+        max_seq_len=4, dropout=0.0,
+    )).eval()
+    from scripts.train_astra_native import encode_document
+    tokenizer = ByteTokenizer()
+    ids_a, targets_a = encode_document("alpha", tokenizer)
+    ids_b, targets_b = encode_document("beta", tokenizer)
+    loss_a, count_a = evaluate_document(model, ids_a, targets_a, 4)
+    loss_b, count_b = evaluate_document(model, ids_b, targets_b, 4)
+    assert count_a == len(ids_a) - 1
+    assert count_b == len(ids_b) - 1
+    assert loss_a > 0 and loss_b > 0
+
+
+def test_prompt_checks_report_operator_authored_phrase_matches(tmp_path):
+    class FixedModel:
+        config = SimpleNamespace(max_seq_len=64)
+
+        def generate(self, input_ids, max_new_tokens, temperature):
+            suffix = torch.tensor([[ord(c) for c in "answer verified"]], dtype=torch.long)
+            return torch.cat((input_ids, suffix), dim=1)
+
+    cases = tmp_path / "cases.jsonl"
+    cases.write_text(
+        '{"id":"basic","prompt":"Question","expected_contains":["answer"],"forbidden_contains":["secret"]}\n',
+        encoding="utf-8",
+    )
+    report = run_prompt_cases(FixedModel(), ByteTokenizer(), cases, 16)
+    assert report["case_count"] == 1
+    assert report["expected_phrase_recall"] == 1.0
+    assert report["forbidden_phrase_rate"] == 0.0
+    assert "not a validated" in report["limitation"]
+
+
+def test_prompt_checks_reject_malformed_case_file(tmp_path):
+    cases = tmp_path / "bad.jsonl"
+    cases.write_text('{"prompt": 12}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="non-empty prompt"):
+        run_prompt_cases(
+            SimpleNamespace(config=SimpleNamespace(max_seq_len=16)),
+            ByteTokenizer(), cases, 8
+        )
