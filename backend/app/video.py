@@ -8,6 +8,8 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
+from .scene_timeline import build_scene_timeline
+
 ROOT_DIR = Path(__file__).resolve().parents[2]
 VIDEO_JOBS_DIR = ROOT_DIR / "workspaces" / "video_jobs"
 MAX_AUDIO_BYTES = 100 * 1024 * 1024
@@ -112,6 +114,7 @@ def render_documentary_video(
     title: str = "Decode Cyber Crime Documentary",
     aspect_ratio: str = "16:9",
     visuals: list[tuple[bytes, str]] | None = None,
+    scene_timeline_json: str | None = None,
 ) -> tuple[Path, dict]:
     if not audio_bytes:
         raise HTTPException(status_code=422, detail="Upload a narration audio file.")
@@ -143,31 +146,64 @@ def render_documentary_video(
     audio_path.write_bytes(audio_bytes)
     title_path.write_text(title, encoding="utf-8")
     duration = _probe_duration(audio_path, ffprobe)
+    timeline = build_scene_timeline(scene_timeline_json, len(visual_assets), duration)
     subtitle_path.write_text(build_estimated_subtitles(script, duration), encoding="utf-8")
 
     command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
     filter_parts: list[str] = []
-    if visual_assets:
-        segment_duration = duration / len(visual_assets)
+    if timeline:
         scene_labels = []
-        for index, (data, name) in enumerate(visual_assets):
-            image_path = job_dir / f"visual_{index:02d}{Path(name).suffix.lower()}"
+        for scene_number, scene in enumerate(timeline):
+            asset_index = scene["asset_index"]
+            data, name = visual_assets[asset_index]
+            image_path = job_dir / f"visual_{scene_number:02d}{Path(name).suffix.lower()}"
             image_path.write_bytes(data)
-            current_duration = duration - segment_duration * index if index == len(visual_assets) - 1 else segment_duration
-            command.extend(["-loop", "1", "-framerate", "30", "-t", f"{current_duration:.3f}", "-i", str(image_path)])
-            label = f"scene{index}"
-            filter_parts.append(
-                f"[{index}:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
-                f"crop={width}:{height},zoompan=z='min(zoom+0.00035,1.08)':"
-                f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:"
-                f"s={width}x{height}:fps=30,setsar=1,setpts=PTS-STARTPTS[{label}]"
-            )
+            scene_duration = scene["end_seconds"] - scene["start_seconds"]
+            command.extend([
+                "-loop", "1", "-framerate", "30", "-t",
+                f"{scene_duration:.3f}", "-i", str(image_path),
+            ])
+            label = f"scene{scene_number}"
+            if scene["motion"] == "static":
+                visual_filter = (
+                    f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+                    f"crop={width}:{height},fps=30,setsar=1,setpts=PTS-STARTPTS"
+                )
+            else:
+                zoom = "min(zoom+0.00035,1.08)" if scene["motion"] == "slow_zoom" else "1.06"
+                if scene["motion"] == "pan_left":
+                    pan_x = "iw-iw/zoom-iw/4"
+                elif scene["motion"] == "pan_right":
+                    pan_x = "iw/4"
+                else:
+                    pan_x = "iw/2-(iw/zoom/2)"
+                visual_filter = (
+                    f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+                    f"crop={width}:{height},zoompan=z='{zoom}':"
+                    f"x='{pan_x}':y='ih/2-(ih/zoom/2)':d=1:"
+                    f"s={width}x{height}:fps=30,setsar=1,setpts=PTS-STARTPTS"
+                )
+            if scene["title"]:
+                scene_title_path = job_dir / f"scene_{scene_number:02d}.txt"
+                scene_title_path.write_text(scene["title"], encoding="utf-8")
+                visual_filter += (
+                    f",drawtext=textfile={scene_title_path.name}:fontcolor=white:"
+                    f"fontsize={30 if aspect_ratio == '16:9' else 38}:"
+                    "x=70:y=h*0.78:box=1:boxcolor=0x101827@0.78:"
+                    "boxborderw=18:shadowcolor=black@0.5:shadowx=2:shadowy=2"
+                )
+            filter_parts.append(f"[{scene_number}:v]{visual_filter}[{label}]")
             scene_labels.append(f"[{label}]")
-        filter_parts.append("".join(scene_labels) + f"concat=n={len(visual_assets)}:v=1:a=0[rawbase]")
+        filter_parts.append(
+            "".join(scene_labels) + f"concat=n={len(timeline)}:v=1:a=0[rawbase]"
+        )
         base_label = "[rawbase]"
-        audio_index = len(visual_assets)
+        audio_index = len(timeline)
     else:
-        command.extend(["-f", "lavfi", "-i", f"color=c=0x0B1422:s={width}x{height}:r=30:d={duration:.3f}"])
+        command.extend([
+            "-f", "lavfi", "-i",
+            f"color=c=0x0B1422:s={width}x{height}:r=30:d={duration:.3f}",
+        ])
         base_label = "[0:v]"
         audio_index = 1
 
@@ -213,6 +249,8 @@ def render_documentary_video(
         "title": title,
         "frame_rate": 30,
         "visual_assets": len(visual_assets),
+        "scene_count": len(timeline),
+        "scene_timeline": timeline,
         "subtitle_timing": "estimated_from_script_word_count",
-        "render_style": "scene_image_motion_graphics_with_audio_waveform" if visual_assets else "navy_motion_background_with_audio_waveform",
+        "render_style": "timed_scene_timeline_motion_graphics_with_audio_waveform" if timeline else "navy_motion_background_with_audio_waveform",
     }
