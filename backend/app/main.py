@@ -10,16 +10,22 @@ from .config import get_settings
 from .memory import (
     add_memory,
     create_conversation,
+    create_project,
     delete_conversation,
     delete_memory,
+    delete_project,
+    get_conversation,
     initialize_store,
+    list_conversations,
     list_memories,
+    list_projects,
+    move_conversation,
     recent_turns,
     save_turn,
 )
 from .ollama import chat, list_models, OllamaError
 from .prompts import ASTRA_SYSTEM_PROMPT, STUDIO_PROMPTS
-from .schemas import ChatRequest, DocumentaryRequest, MemoryCreateRequest
+from .schemas import (ChatRequest, ConversationCreateRequest, ConversationMoveRequest, DocumentaryRequest, MemoryCreateRequest, ProjectCreateRequest)
 from .video import MAX_AUDIO_BYTES, render_documentary_video
 
 settings = get_settings()
@@ -96,6 +102,74 @@ async def assistant_chat(request: ChatRequest):
         "answer": answer,
         "history_turns_in_context": len(messages) - 2,
     }
+
+
+@app.post("/api/conversations", tags=["assistant"])
+def new_conversation(request: ConversationCreateRequest):
+    try:
+        identifier = create_conversation(title=request.title, project_id=request.project_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"id": identifier, "title": request.title, "project_id": request.project_id}
+
+
+@app.get("/api/conversations", tags=["assistant"])
+def conversations(project_id: str | None = None):
+    if project_id:
+        try:
+            UUID(project_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="project_id must be a valid UUID") from exc
+    return {"items": list_conversations(project_id)}
+
+
+@app.get("/api/conversations/{conversation_id}", tags=["assistant"])
+def conversation_detail(conversation_id: str):
+    try:
+        UUID(conversation_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="conversation_id must be a valid UUID") from exc
+    item = get_conversation(conversation_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return item
+
+
+@app.patch("/api/conversations/{conversation_id}/project", tags=["assistant"])
+def assign_conversation_project(conversation_id: str, request: ConversationMoveRequest):
+    try:
+        UUID(conversation_id)
+        if request.project_id:
+            UUID(request.project_id)
+        if not move_conversation(conversation_id, request.project_id):
+            raise HTTPException(status_code=404, detail="Conversation not found")
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"updated": True, "id": conversation_id, "project_id": request.project_id}
+
+
+@app.get("/api/projects", tags=["projects"])
+def projects():
+    return {"items": list_projects()}
+
+
+@app.post("/api/projects", tags=["projects"])
+def new_project(request: ProjectCreateRequest):
+    try:
+        return create_project(request.name)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.delete("/api/projects/{project_id}", tags=["projects"])
+def remove_project(project_id: str):
+    try:
+        UUID(project_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="project_id must be a valid UUID") from exc
+    if not delete_project(project_id):
+        raise HTTPException(status_code=404, detail="Project not found")
+    return {"deleted": True, "id": project_id}
 
 
 @app.get("/api/memory", tags=["memory"])
