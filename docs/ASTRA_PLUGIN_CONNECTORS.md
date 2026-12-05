@@ -18,6 +18,8 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 
 The key must remain stable across restarts and deployments. If it is lost or changed, previously stored credentials cannot be decrypted; delete and recreate those connectors with new credentials.
 
+The connector registry and encrypted credentials are stored in `WORKSPACE_DIR/astra_connectors.sqlite3`. Configure `WORKSPACE_DIR` on persistent storage in hosted deployments and back up the database securely; otherwise connector records may be lost when the service is recreated.
+
 ## Register a connector
 
 ```http
