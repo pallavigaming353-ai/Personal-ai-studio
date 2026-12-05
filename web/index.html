@@ -357,7 +357,7 @@
             <div class="form-actions"><button class="btn" id="createScenePlan" type="button">Build scene plan from script</button><button class="btn small" id="applyScenePlan" type="button" disabled>Apply plan to timeline</button><button class="btn small" id="generateSceneAssets" type="button" disabled>Generate illustrative visuals</button></div>
             <div id="scenePlanPreview" class="scene-timeline-editor" aria-live="polite"><div class="form-note">Scene planning is local-rule based. Add narration, then build a first-pass scene breakdown.</div></div>
             <label for="videoScript">DOCUMENTARY SCRIPT</label><textarea id="videoScript" maxlength="100000" placeholder="Paste the exact narration script here…"></textarea>
-            <div class="form-actions"><button class="btn" id="useDraft">Use generated narration</button><button class="btn small" id="copyNarration">Copy narration</button><button class="btn small" id="exportSrt">Export estimated SRT</button><button class="btn" id="previewVideo">Render low-res preview</button><button class="btn primary" id="renderVideo">Render final MP4 ↗</button></div><div class="form-note" id="srtStatus" aria-live="polite">SRT timing is estimated from script length and narration duration; review sync before publishing.</div>
+            <div class="form-actions"><button class="btn" id="useDraft">Use generated narration</button><button class="btn small" id="copyNarration">Copy narration</button><button class="btn small" id="exportSrt">Export estimated SRT</button><button class="btn" id="previewVideo">Render low-res preview</button><button class="btn primary" id="renderVideo">Render final MP4 ↗</button></div><div class="form-note" id="srtStatus" aria-live="polite">SRT timing is estimated from script length and narration duration; review sync before publishing.</div><button class="btn small" id="cancelVideoRender" type="button" hidden>Cancel render</button>
             <video id="videoPreview" controls playsinline hidden style="width:100%;max-height:420px;border-radius:12px;background:#05080d;margin-top:12px"></video>
             <div class="status-line" id="videoStatus" aria-live="polite">Render jobs continue on the backend if you switch tabs. Keep this page open to receive the MP4 automatically.</div>
             <a id="videoDownload" class="btn small" hidden download="ASTRA_Documentary_1080p.mp4">Download rendered MP4</a>
@@ -811,7 +811,7 @@ async function runDocumentaryRender(mode,button){
     if(!response.ok){let data={};try{data=await response.json()}catch{}throw new Error(data.detail||'Could not queue render ('+response.status+')')}
     const queued=await response.json(),jobId=queued.job_id;
     if(!jobId)throw new Error('Backend did not return a render job ID.');
-    $('videoStatus').textContent='Render queued. ASTRA is processing the video on the backend…';
+    $('cancelVideoRender').hidden=false;$('cancelVideoRender').disabled=false;$('videoStatus').textContent='Render queued. ASTRA is processing the video on the backend…';
     let result=null;
     for(let attempt=0;attempt<3600;attempt++){
       await new Promise(resolve=>setTimeout(resolve,2000));
@@ -819,8 +819,8 @@ async function runDocumentaryRender(mode,button){
       if(!statusResponse.ok){let data={};try{data=await statusResponse.json()}catch{}throw new Error(data.detail||'Could not retrieve render status. The backend may have restarted.')}
       result=await statusResponse.json();
       if(result.status==='completed')break;
-      if(result.status==='failed')throw new Error(result.error||'Render failed.');
-      $('videoStatus').textContent=(result.stage||'Rendering')+' · job '+jobId.slice(0,8)+' · You can switch tabs; the backend job continues.';
+      if(result.status==='failed'||result.status==='cancelled'||result.status==='interrupted')throw new Error(result.error||('Render '+result.status+'.'));
+      $('videoStatus').textContent=(result.stage||'Rendering')+' · '+(result.progress||0)+'% · job '+jobId.slice(0,8)+' · You can switch tabs; the backend job continues.';
     }
     if(!result||result.status!=='completed')throw new Error('Render is still running after 2 hours. Check job status before starting another render.');
     const downloadResponse=await apiFetch('/api/video/jobs/'+encodeURIComponent(jobId)+'/download');
@@ -833,8 +833,9 @@ async function runDocumentaryRender(mode,button){
     }
     $('videoStatus').textContent=(mode==='preview'?'Preview ready':'Final render complete')+' · '+(metadata.duration_seconds?metadata.duration_seconds+' seconds · ':'')+resolution+' MP4 · '+(metadata.visual_assets||0)+' scene images across '+(metadata.scene_count||0)+' timed scenes · '+(metadata.audio_alignment==='silence_aware'?'silence-aware scene cuts':'estimated scene cuts')+' · '+($('captionStyle').selectedOptions[0]?.textContent||'Animated captions')+' captions · word-timed, not speech-recognized.'+(metadata.background_music?' · background music mixed':'')+(metadata.music_ducking?' with narration ducking':'')+(metadata.sound_effect?' · SFX mixed':'');
   }catch(e){$('videoStatus').textContent='Render failed: '+e.message}
-  finally{$('renderVideo').disabled=false;$('previewVideo').disabled=false}
+  finally{$('renderVideo').disabled=false;$('previewVideo').disabled=false;$('cancelVideoRender').hidden=true;$('cancelVideoRender').disabled=false}
 }
+$('cancelVideoRender').addEventListener('click',async()=>{const match=$('videoStatus').textContent.match(/job ([0-9a-f-]{8,})/i);if(!match){$('videoStatus').textContent='Cannot identify the active render job.';return}const jobId=match[1];$('cancelVideoRender').disabled=true;$('videoStatus').textContent='Requesting render cancellation…';try{const response=await apiFetch('/api/video/jobs/'+encodeURIComponent(jobId)+'/cancel',{method:'POST'});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Cancellation request failed');$('videoStatus').textContent='Cancellation requested. Waiting for FFmpeg to stop…'}catch(error){$('videoStatus').textContent='Cancel failed: '+error.message;$('cancelVideoRender').disabled=false}});
 $('renderVideo').addEventListener('click',()=>runDocumentaryRender('final',$('renderVideo')));
 $('previewVideo').addEventListener('click',()=>runDocumentaryRender('preview',$('previewVideo')));
 
