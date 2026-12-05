@@ -103,7 +103,7 @@ def render_documentary_video(
         raise HTTPException(status_code=415, detail="Supported audio formats: MP3, WAV, M4A, AAC, OGG and FLAC.")
     if not script.strip():
         raise HTTPException(status_code=422, detail="Paste the documentary narration to generate subtitles.")
-    title = re.sub(r"\\s+", " ", title).strip()[:120]
+    title = re.sub(r"\s+", " ", title).strip()[:120]
     if not title:
         raise HTTPException(status_code=422, detail="Enter a documentary title.")
     width, height, wave_width, wave_height, wave_y = _canvas_for_aspect_ratio(aspect_ratio)
