@@ -405,6 +405,7 @@ The local SQLite evidence ledger stores source material, provenance metadata, co
 - `GET /api/evidence/sources`: list source metadata and content hashes.
 - `GET /api/evidence/sources/{source_id}`: retrieve a source record and stored content.
 - `POST /api/evidence/claims`: create an atomic claim with source IDs. Status defaults to `UNVERIFIED`; a claim and its linked sources must share the same project scope.
+- `PATCH /api/evidence/claims/{claim_id}`: explicitly update a claim's review status and rationale. This is a manual label, not an automatic model verdict.
 - `GET /api/evidence/claims`: list claim records and source links.
 
 Each stored source includes a SHA-256 hash of the exact normalized content. The response explicitly labels supplied material `USER_SUPPLIED_CONTENT_NOT_AUTHENTICATED`. A hash proves content identity relative to the stored record; it does not prove publisher identity, publication date or truth. Status values are review labels and are not automatically inferred by the model.
