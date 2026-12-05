@@ -452,6 +452,10 @@ def main():
         training_docs = usable[validation_count:]
     output = Path(args.output).expanduser().resolve()
     output.mkdir(parents=True, exist_ok=True)
+    if not args.resume:
+        # A fresh run must never accidentally promote a stale checkpoint from an older run.
+        for stale_path in (output / "best_model.pt", output / "best_model_manifest.json"):
+            stale_path.unlink(missing_ok=True)
     bpe_tokenizer_path = output / "astra_bpe.json"
     if args.tokenizer == "bpe":
         if args.tokenizer_vocab_size < BYTE_VOCAB_SIZE:
