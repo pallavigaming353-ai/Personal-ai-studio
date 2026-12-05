@@ -102,3 +102,25 @@ def test_prompt_checks_reject_malformed_case_file(tmp_path):
             SimpleNamespace(config=SimpleNamespace(max_seq_len=16)),
             ByteTokenizer(), cases, 8
         )
+
+
+def test_human_review_benchmark_captures_answers_without_self_grading():
+    torch = pytest.importorskip("torch")
+    from scripts.evaluate_astra_native import run_human_review_benchmark
+
+    class FixedModel:
+        config = SimpleNamespace(max_seq_len=512)
+
+        def parameters(self):
+            return iter([torch.nn.Parameter(torch.zeros(1))])
+
+        def generate(self, input_ids, max_new_tokens, temperature):
+            suffix = torch.tensor([[ord(c) for c in "Draft response"]], dtype=torch.long)
+            return torch.cat((input_ids, suffix.to(input_ids.device)), dim=1)
+
+    report = run_human_review_benchmark(FixedModel(), ByteTokenizer(), 16)
+    assert report["scoring_method"] == "human_review"
+    assert report["self_grading"] is False
+    assert report["case_count"] >= 5
+    assert all(case["review"]["status"] == "NOT_REVIEWED" for case in report["cases"])
+    assert all(case["human_review_criteria"] for case in report["cases"])
