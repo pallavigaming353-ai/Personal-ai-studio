@@ -65,6 +65,7 @@ def load_approved_source(registry: Path, source_id: str, dataset: str,
 def normalize_document(value: str) -> str:
     value = unicodedata.normalize("NFC", value.replace("\r\n", "\n").replace("\r", "\n"))
     value = re.sub(r"[ \t]+", " ", value)
+    value = re.sub(r"[ \t]+\n", "\n", value)
     value = re.sub(r"\n{3,}", "\n\n", value)
     return value.strip()
 
