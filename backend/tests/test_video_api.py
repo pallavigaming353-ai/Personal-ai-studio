@@ -9,7 +9,7 @@ def test_video_render_returns_mp4_and_metadata_headers(tmp_path, monkeypatch):
     output = tmp_path / "rendered.mp4"
     output.write_bytes(b"fake-mp4-content")
 
-    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style, background_music=None, sound_effect=None, music_volume=0.18, sfx_volume=0.65, sfx_start_seconds=0.0, duck_music=True, render_mode="final"):
+    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style, background_music=None, sound_effect=None, music_volume=0.18, sfx_volume=0.65, sfx_start_seconds=0.0, duck_music=True, render_mode="final", **kwargs):
         assert audio_bytes == b"fake-audio"
         assert audio_name == "voice.mp3"
         assert script == "A verified test script."
@@ -39,15 +39,22 @@ def test_video_render_returns_mp4_and_metadata_headers(tmp_path, monkeypatch):
         data={"script": "A verified test script."},
     )
 
-    assert response.status_code == 200
-    assert response.headers["content-type"] == "video/mp4"
-    assert response.headers["x-astra-duration-seconds"] == "3.25"
-    assert response.headers["x-astra-subtitle-timing"] == "estimated_word_weighted_karaoke"
-    assert response.headers["x-astra-caption-style"] == "cinematic"
-    assert response.headers["x-astra-aspect-ratio"] == "16:9"
-    assert response.headers["x-astra-visual-assets"] == "0"
-    assert response.headers["x-astra-scene-count"] == "0"
-    assert response.content == b"fake-mp4-content"
+    assert response.status_code == 202
+    job_id = response.json()["job_id"]
+    status = client.get(f"/api/video/jobs/{job_id}")
+    assert status.status_code == 200
+    assert status.json()["status"] == "completed"
+    assert status.json()["progress"] == 100
+    assert status.json()["metadata"]["duration_seconds"] == 3.25
+    assert status.json()["metadata"]["subtitle_timing"] == "estimated_word_weighted_karaoke"
+    assert status.json()["metadata"]["caption_style"] == "cinematic"
+    assert status.json()["metadata"]["aspect_ratio"] == "16:9"
+    assert status.json()["metadata"]["visual_assets"] == 0
+    assert status.json()["metadata"]["scene_count"] == 0
+    download = client.get(f"/api/video/jobs/{job_id}/download")
+    assert download.status_code == 200
+    assert download.headers["content-type"] == "video/mp4"
+    assert download.content == b"fake-mp4-content"
 
 
 def test_video_render_rejects_missing_script():
@@ -94,9 +101,11 @@ def test_video_render_accepts_scene_timeline_form_field(tmp_path, monkeypatch):
         },
     )
 
-    assert response.status_code == 200
-    assert response.headers["x-astra-scene-count"] == "1"
-    assert response.content == b"timeline-mp4"
+    assert response.status_code == 202
+    job = client.get(f"/api/video/jobs/{response.json()['job_id']}").json()
+    assert job["status"] == "completed"
+    assert job["metadata"]["scene_count"] == 1
+    assert client.get(f"/api/video/jobs/{response.json()['job_id']}/download").content == b"timeline-mp4"
 
 
 def test_video_render_accepts_optional_music_and_sfx_tracks(tmp_path, monkeypatch):
@@ -146,7 +155,9 @@ def test_video_render_accepts_optional_music_and_sfx_tracks(tmp_path, monkeypatc
         },
     )
 
-    assert response.status_code == 200
+    assert response.status_code == 202
+    job = client.get(f"/api/video/jobs/{response.json()['job_id']}").json()
+    assert job["status"] == "completed"
     assert captured["background_music"] == (b"music-bytes", "music.mp3")
     assert captured["sound_effect"] == (b"effect-bytes", "alert.wav")
     assert captured["music_volume"] == 0.22
@@ -154,9 +165,9 @@ def test_video_render_accepts_optional_music_and_sfx_tracks(tmp_path, monkeypatc
     assert captured["sfx_start_seconds"] == 1.2
     assert captured["duck_music"] is True
     assert captured["render_mode"] == "final"
-    assert response.headers["x-astra-background-music"] == "true"
-    assert response.headers["x-astra-music-ducking"] == "true"
-    assert response.headers["x-astra-sound-effect"] == "true"
+    assert job["metadata"]["background_music"] is True
+    assert job["metadata"]["music_ducking"] is True
+    assert job["metadata"]["sound_effect"] is True
 
 
 def test_video_render_accepts_preview_mode(tmp_path, monkeypatch):
@@ -183,6 +194,8 @@ def test_video_render_accepts_preview_mode(tmp_path, monkeypatch):
         files={"audio": ("voice.mp3", b"voice", "audio/mpeg")},
         data={"script": "Preview this documentary.", "render_mode": "preview"},
     )
-    assert response.status_code == 200
-    assert response.headers["x-astra-render-mode"] == "preview"
-    assert response.headers["x-astra-resolution"] == "960x540"
+    assert response.status_code == 202
+    job = client.get(f"/api/video/jobs/{response.json()['job_id']}").json()
+    assert job["status"] == "completed"
+    assert job["metadata"]["render_mode"] == "preview"
+    assert job["metadata"]["resolution"] == "960x540"
