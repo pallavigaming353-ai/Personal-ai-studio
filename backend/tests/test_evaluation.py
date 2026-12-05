@@ -33,13 +33,13 @@ def test_score_review_rejects_empty_review():
         score_review([])
 
 
-torch = pytest.importorskip("torch")
 from types import SimpleNamespace
 from app.native_model import ASTRAConfig, ASTRAForCausalLM, ByteTokenizer
 from scripts.evaluate_astra_native import evaluate_document, run_prompt_cases
 
 
 def test_held_out_evaluation_counts_only_supervised_targets():
+    torch = pytest.importorskip("torch")
     torch.manual_seed(101)
     model = ASTRAForCausalLM(ASTRAConfig(
         vocab_size=259, d_model=32, n_heads=4, n_layers=1,
@@ -56,6 +56,7 @@ def test_held_out_evaluation_counts_only_supervised_targets():
 
 
 def test_held_out_evaluation_uses_overlapping_context_without_document_join():
+    torch = pytest.importorskip("torch")
     torch.manual_seed(102)
     model = ASTRAForCausalLM(ASTRAConfig(
         vocab_size=259, d_model=32, n_heads=4, n_layers=1,
@@ -73,6 +74,7 @@ def test_held_out_evaluation_uses_overlapping_context_without_document_join():
 
 
 def test_prompt_checks_report_operator_authored_phrase_matches(tmp_path):
+    torch = pytest.importorskip("torch")
     class FixedModel:
         config = SimpleNamespace(max_seq_len=64)
 
