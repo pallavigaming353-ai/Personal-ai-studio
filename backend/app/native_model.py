@@ -33,6 +33,8 @@ class ASTRABPETokenizer:
 
     @classmethod
     def train(cls, texts, vocab_size=1024, min_pair_frequency=2):
+        if min_pair_frequency < 1:
+            raise ValueError("min_pair_frequency must be positive")
         if vocab_size < BYTE_VOCAB_SIZE:
             raise ValueError("BPE vocabulary size must be at least 259")
         sequences = [list(text.encode("utf-8")) for text in texts if text]
@@ -358,6 +360,8 @@ def inspect_native_checkpoint(model_dir):
             raise ValueError("Unsupported checkpoint format version.")
         if manifest.get("architecture") != config_data:
             raise ValueError("Checkpoint architecture manifest does not match config.")
+        if required["weights"].stat().st_size == 0:
+            raise ValueError("Checkpoint weights file is empty.")
         if manifest.get("weights_sha256") != _sha256(required["weights"]):
             raise ValueError("Checkpoint weights failed SHA-256 verification.")
         tokenizer = manifest.get("tokenizer")
@@ -383,6 +387,9 @@ def inspect_native_checkpoint(model_dir):
             raise ValueError("Tokenizer manifest vocabulary does not match model configuration.")
         if torch is None:
             return {"ready": False, "status": "runtime_dependency_missing", "detail": "Install the ASTRA local-model runtime dependency (PyTorch) to load this checkpoint."}
+        validated_config = ASTRAConfig(**config_data)
+        if validated_config.to_dict() != config_data:
+            raise ValueError("Checkpoint architecture config is not canonical.")
     except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError, KeyError) as exc:
         return {"ready": False, "status": "checkpoint_invalid", "detail": str(exc)}
     return {"ready": True, "status": "checkpoint_present", "detail": "Checkpoint files and integrity metadata are valid."}
