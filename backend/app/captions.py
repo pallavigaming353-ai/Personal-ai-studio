@@ -48,7 +48,7 @@ def build_animated_ass(script: str, duration: float, aspect_ratio: str = "16:9",
     current: list[str] = []
     for word in words:
         current.append(word)
-        if len(current) >= 6 or re.search(r"[.!?।,:;]$", word):
+        if len(current) >= 5 or re.search(r"[.!?।,:;]$", word):
             groups.append(current)
             current = []
     if current:
@@ -86,7 +86,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         for word, word_weight in zip(group, word_weights):
             centiseconds = max(1, round(cue_span * word_weight / total_word_weight * 100))
             colour = _word_colour(word)
-            karaoke.append("{\\kf" + str(centiseconds) + "\\1c" + colour + "}" + _escape_ass(word))
+            karaoke.append("{\\kf" + str(centiseconds) + "\\1c" + colour + "&}" + _escape_ass(word))
         text = "{\\an2\\fad(110,100)\\fscx96\\fscy96\\t(0,140,\\fscx100\\fscy100)}" + " ".join(karaoke)
         events.append(f"Dialogue: 0,{_ass_time(cue_start)},{_ass_time(cue_end)},Default,,0,0,0,,{text}")
         cursor = cue_end
