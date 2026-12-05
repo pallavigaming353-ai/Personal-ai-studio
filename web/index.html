@@ -263,7 +263,7 @@
 .scene-timeline-editor{display:grid;gap:10px;margin:12px 0 18px}
 .scene-timeline-card{border:1px solid var(--border,rgba(255,255,255,.12));border-radius:12px;padding:12px;background:rgba(255,255,255,.025)}
 .scene-timeline-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px;font-size:12px;letter-spacing:.06em}
-.scene-timeline-card .field-row{margin:0 0 8px}
+.scene-timeline-card .field-row{margin:0 0 8px}.scene-asset-preview{display:block;width:100%;max-height:180px;object-fit:cover;border-radius:9px;margin:0 0 10px;border:1px solid var(--line)}
 .scene-timeline-card label{display:block;margin:8px 0 5px;font-size:10px;letter-spacing:.08em}
 .scene-timeline-card input,.scene-timeline-card select{width:100%;min-width:0}
 @media(max-width:620px){.scene-timeline-heading{align-items:flex-start;flex-direction:column;gap:4px}.scene-timeline-card .field-row{grid-template-columns:1fr}}
@@ -353,14 +353,14 @@
             <div class="field-row"><div><label for="videoTitle">DOCUMENTARY TITLE</label><input id="videoTitle" maxlength="120" value="Decode Cyber Crime Documentary" placeholder="Enter documentary title"></div><div><label for="videoAspect">VIDEO FORMAT</label><select id="videoAspect"><option value="16:9" selected>16:9 · YouTube landscape</option><option value="9:16">9:16 · Shorts / Reels</option><option value="1:1">1:1 · Square</option></select></div></div>
             <label for="visualAssets">SCENE VISUALS <span class="muted">(OPTIONAL · UP TO 20 IMAGES)</span></label><input id="visualAssets" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple><div class="form-note" id="visualAssetStatus">Upload images in the order you want them to appear. ASTRA will distribute them across the narration.</div>
             <div id="sceneTimelineEditor" class="scene-timeline-editor" aria-live="polite"><div class="form-note">Select scene images to create a timed scene list. The final scene can automatically fill the remaining narration.</div></div>
-            <div class="form-actions"><button class="btn" id="createScenePlan" type="button">Build scene plan from script</button><button class="btn small" id="applyScenePlan" type="button" disabled>Apply plan to timeline</button></div>
+            <div class="form-actions"><button class="btn" id="createScenePlan" type="button">Build scene plan from script</button><button class="btn small" id="applyScenePlan" type="button" disabled>Apply plan to timeline</button><button class="btn small" id="generateSceneAssets" type="button" disabled>Generate illustrative visuals</button></div>
             <div id="scenePlanPreview" class="scene-timeline-editor" aria-live="polite"><div class="form-note">Scene planning is local-rule based. Add narration, then build a first-pass scene breakdown.</div></div>
             <label for="videoScript">DOCUMENTARY SCRIPT</label><textarea id="videoScript" maxlength="100000" placeholder="Paste the exact narration script here…"></textarea>
             <div class="form-actions"><button class="btn" id="useDraft">Use generated narration</button><button class="btn small" id="copyNarration">Copy narration</button><button class="btn primary" id="renderVideo">Render 1080p MP4 ↗</button></div>
             <div class="status-line" id="videoStatus" aria-live="polite">Requires FFmpeg and FFprobe on the connected ASTRA backend. The browser does not render the video.</div>
             <a id="videoDownload" class="btn small" hidden download="ASTRA_Documentary_1080p.mp4">Download rendered MP4</a>
           </div>
-          <div class="notice">Renderer: branded title treatment, slow-motion scene stills (when uploaded), animated audio waveform and estimated subtitles. Subtitle timing is based on word count, not speech recognition. ASTRA does not yet generate original AI footage or auto-select evidence visuals; verify every asset and claim before publication.</div>
+          <div class="notice">Renderer: branded title treatment, editable scene timeline, procedural illustrative graphics, audio-pause-aware scene cuts when clear pauses are detected, animated waveform and estimated subtitles. Scene graphics are not photographs or evidence. Subtitle timing remains word-count estimated, not speech-aligned. Verify every visual and claim before publication.</div>
         </div></div><aside class="workspace-aside"><div class="side-card"><h3>PRODUCTION PIPELINE</h3><ul><li>Research brief</li><li>Investigative script</li><li>Motion-graphics scene plan</li><li>Shorts concepts</li><li>YouTube SEO</li></ul></div><div class="side-card"><h3>EDITORIAL STANDARD</h3><p>Direct opening. Explain the technical mechanism. Separate evidence from allegations. Mark claims requiring verification. Human approval before publication.</p></div></aside></div>
       </section>
       <section class="page" id="page-scheduled">
@@ -714,6 +714,7 @@ $('downloadDraft').addEventListener('click',()=>{
 $('generate').addEventListener('click',async()=>{const topic=$('topic').value.trim();if(topic.length<3){$('studioStatus').textContent='Enter a topic of at least 3 characters.';$('topic').focus();return}const button=$('generate');button.disabled=true;$('studioOutput').classList.remove('placeholder');$('studioOutput').textContent='Generating your draft…';$('studioStatus').textContent='Working…';try{const data=await request('/api/documentary/generate',{topic,stage:$('stage').value,language:$('language').value,context:$('context').value});lastGeneratedDraft=data.draft||'';$('studioOutput').textContent=lastGeneratedDraft+'\n\nSTATUS: '+data.publication_status;$('copyDraft').disabled=!lastGeneratedDraft;$('downloadDraft').disabled=!lastGeneratedDraft;$('draftCopyStatus').textContent=lastGeneratedDraft?'Copy or download this draft.':'No draft was returned.';if($('stage').value==='script'&&lastGeneratedDraft){$('videoScript').value=extractNarrationDraft(lastGeneratedDraft);$('videoStatus').textContent='Narration inserted into the renderer. Confirm it matches your recorded audio.'}$('studioStatus').textContent='Draft generated · Model: '+data.model}catch(e){$('studioOutput').textContent='Draft generation failed. '+e.message;$('studioStatus').textContent='Check model connection and try again.'}finally{button.disabled=false}});
 $('useDraft').addEventListener('click',()=>{if(!lastGeneratedDraft){$('videoStatus').textContent='Generate a script draft first, or paste your script manually.';return}$('videoScript').value=extractNarrationDraft(lastGeneratedDraft);$('videoStatus').textContent='Generated narration inserted. Confirm it matches your recorded audio before rendering.'});
 let sceneFiles=[];
+let scenePreviewDataUrls=[];
 function renderSceneTimelineEditor(){
   const editor=$('sceneTimelineEditor');
   editor.replaceChildren();
@@ -723,6 +724,7 @@ function renderSceneTimelineEditor(){
   sceneFiles.forEach((file,index)=>{
     const card=document.createElement('div');card.className='scene-timeline-card';
     const heading=document.createElement('div');heading.className='scene-timeline-heading';
+    if(scenePreviewDataUrls[index]){const preview=document.createElement('img');preview.className='scene-asset-preview';preview.src=scenePreviewDataUrls[index];preview.alt='ASTRA generated illustrative scene '+(index+1);card.append(preview)}
     const name=document.createElement('strong');name.textContent='SCENE '+String(index+1).padStart(2,'0');
     const filename=document.createElement('span');filename.className='muted';filename.textContent=file.name;
     heading.append(name,filename);card.append(heading);
@@ -743,7 +745,7 @@ function renderSceneTimelineEditor(){
   const note=document.createElement('div');note.className='form-note';note.textContent='Scene order follows the image upload order. Set each scene duration; leave the final duration blank to extend that scene to the end of the narration.';editor.append(note);
 }
 $('visualAssets').addEventListener('change',()=>{
-  sceneFiles=Array.from($('visualAssets').files||[]);
+  sceneFiles=Array.from($('visualAssets').files||[]);scenePreviewDataUrls=[];
   if(sceneFiles.length>20){$('visualAssets').value='';sceneFiles=[];$('visualAssetStatus').textContent='Maximum 20 scene images. Please select fewer files.';renderSceneTimelineEditor();return}
   $('visualAssetStatus').textContent=sceneFiles.length?sceneFiles.length+' scene image(s) selected · configure each scene below.':'No scene images selected.';
   renderSceneTimelineEditor();
@@ -761,6 +763,20 @@ function buildSceneTimelinePayload(){
     motion:motions[index].value
   })));
 }
+$('generateSceneAssets').addEventListener('click',async()=>{
+  if(!latestScenePlan?.scenes?.length){$('videoStatus').textContent='Build a scene plan first.';return}
+  const button=$('generateSceneAssets');button.disabled=true;$('videoStatus').textContent='Creating original illustrative scene graphics…';
+  try{
+    const result=await request('/api/documentary/scene-assets',{scenes:latestScenePlan.scenes.map(scene=>({title:scene.title,visual_direction:scene.visual_direction}))});
+    sceneFiles=result.assets.map((asset)=>{const binary=atob(asset.base64),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return new File([bytes],asset.filename,{type:asset.mime_type})});
+    scenePreviewDataUrls=result.assets.map(asset=>'data:'+asset.mime_type+';base64,'+asset.base64);
+    $('visualAssetStatus').textContent=result.assets.length+' original ASTRA illustrative graphics generated. They are labelled as illustrations, not evidence.';
+    renderSceneTimelineEditor();
+    $('applyScenePlan').click();
+    $('videoStatus').textContent=result.note+' Review the scene cards and render when ready.';
+  }catch(error){$('videoStatus').textContent='Visual generation failed: '+error.message}
+  finally{button.disabled=false}
+});
 $('copyNarration').addEventListener('click',async()=>{
   try{await copyStudioText($('videoScript').value.trim());$('videoStatus').textContent='Narration copied to clipboard.'}
   catch(error){$('videoStatus').textContent=error.message}
@@ -778,7 +794,7 @@ $('renderVideo').addEventListener('click',async()=>{
     if(link.dataset.url)URL.revokeObjectURL(link.dataset.url);
     link.href=url;link.dataset.url=url;link.download='ASTRA_Documentary_'+$('videoAspect').value.replace(':','x')+'.mp4';link.hidden=false;
     const duration=response.headers.get('X-ASTRA-Duration-Seconds');
-    $('videoStatus').textContent='Render complete · '+(duration?duration+' seconds · ':'')+($('videoAspect').value==='9:16'?'1080×1920':$('videoAspect').value==='1:1'?'1080×1080':'1920×1080')+' MP4 · '+(response.headers.get('X-ASTRA-Visual-Assets')||'0')+' scene images across '+(response.headers.get('X-ASTRA-Scene-Count')||'0')+' timed scenes · estimated subtitles.';
+    $('videoStatus').textContent='Render complete · '+(duration?duration+' seconds · ':'')+($('videoAspect').value==='9:16'?'1080×1920':$('videoAspect').value==='1:1'?'1080×1080':'1920×1080')+' MP4 · '+(response.headers.get('X-ASTRA-Visual-Assets')||'0')+' scene images across '+(response.headers.get('X-ASTRA-Scene-Count')||'0')+' timed scenes · '+(response.headers.get('X-ASTRA-Audio-Alignment')==='silence_aware'?'silence-aware scene cuts':'estimated scene cuts')+' · estimated subtitles.';
   }catch(e){$('videoStatus').textContent='Render failed: '+e.message}
   finally{button.disabled=false}
 });
@@ -885,7 +901,7 @@ $('createScenePlan').addEventListener('click',async()=>{
   button.disabled=true;$('scenePlanPreview').textContent='Building a first-pass scene plan…';
   try{
     const plan=await request('/api/documentary/scene-plan',{script,visual_count:sceneFiles.length});
-    latestScenePlan=plan;$('applyScenePlan').disabled=false;
+    latestScenePlan=plan;$('applyScenePlan').disabled=false;$('generateSceneAssets').disabled=false;
     const preview=$('scenePlanPreview');preview.replaceChildren();
     const note=document.createElement('div');note.className='notice';note.textContent=plan.planning_note+' Estimated narration: '+plan.estimated_narration_seconds+' seconds · '+plan.word_count+' words.';preview.append(note);
     plan.scenes.forEach(scene=>{
