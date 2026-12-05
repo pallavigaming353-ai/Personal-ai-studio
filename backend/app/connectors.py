@@ -124,6 +124,8 @@ def _validate_base_url(value: str) -> str:
     host = parsed.hostname.rstrip(".").lower()
     if host in {"localhost", "localhost.localdomain"} or host.endswith((".local", ".internal", ".localhost")):
         raise ConnectorStoreError("Local and internal connector hosts are not allowed.")
+    if any(part in {".", ".."} for part in parsed.path.split("/")):
+        raise ConnectorStoreError("Connector base URL cannot contain dot-segment paths.")
     try:
         ipaddress.ip_address(host)
     except ValueError:
@@ -181,8 +183,8 @@ def create_connector(*, name: str, base_url: str, auth_type: str,
         raise ConnectorStoreError("auth_type must be none, bearer or api_key.")
     if auth_type == "none" and secret:
         raise ConnectorStoreError("Do not provide a secret for an unauthenticated connector.")
-    if auth_type != "none" and (not secret or len(secret) > 8192):
-        raise ConnectorStoreError("A credential of 1–8192 characters is required.")
+    if auth_type != "none" and (not secret or len(secret) > 8192 or any(ord(ch) < 32 for ch in secret)):
+        raise ConnectorStoreError("A credential of 1–8192 characters without control characters is required.")
     if (not _HEADER.fullmatch(auth_header)
             or auth_header.lower() in {"host", "content-length", "connection", "transfer-encoding",
                                        "proxy-authorization", "cookie", "set-cookie", "accept",
@@ -289,8 +291,8 @@ def create_tool(connector_id: str, *, name: str, description: str,
     clean_path = _validate_path(path)
     schema = _validate_tool_schema(input_schema)
     placeholders = set(re.findall(r"\{([a-zA-Z][a-zA-Z0-9_-]{0,63})\}", clean_path))
-    if not placeholders.issubset(schema["properties"]):
-        raise ConnectorStoreError("Every path parameter must be declared in input_schema.")
+    if not placeholders.issubset(set(schema["required"])):
+        raise ConnectorStoreError("Every path parameter must be declared as a required input_schema property.")
     if not isinstance(description, str) or not description.strip() or len(description) > 1000:
         raise ConnectorStoreError("Tool description must contain 1–1000 characters.")
     identifier, now = str(uuid.uuid4()), _now()
