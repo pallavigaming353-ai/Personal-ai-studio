@@ -201,7 +201,7 @@ def test_astra_native_runtime_uses_local_checkpoint_without_external_provider(mo
         {"role": "user", "content": "नमस्ते"},
     ]))
     assert result == "native response"
-    assert "<|USER|>\nनमस्ते" in captured["prompt"]
+    assert "<|user|>\nनमस्ते" in captured["prompt"]
     assert captured["model_dir"] == "/local/astra"
     assert captured["max_new_tokens"] == 321
 
