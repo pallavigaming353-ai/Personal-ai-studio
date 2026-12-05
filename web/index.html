@@ -285,6 +285,7 @@
     .work-composer{border:1px solid #35445a;border-radius:13px;padding:9px;background:#111b2a}.work-composer .composer-input textarea{min-height:48px}
     @media(max-width:650px){.composer-tools{align-items:flex-start}.composer-tools select{max-width:48%}.work-chat-heading{align-items:flex-start;flex-direction:column}.work-chat-panel{padding:12px}}
 
+    .work-heading-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 </style>
 </head>
 <body>
@@ -365,7 +366,7 @@
       </section>
       <section class="page" id="page-studio">
         <div class="work-chat-panel">
-          <div class="work-chat-heading"><div><div class="eyebrow">WORK ASSISTANT</div><h2>Same ASTRA models and conversation tools</h2><p>Continue your chat here, then hand the approved script into documentary production.</p></div><button class="btn small" id="sendLatestToScript" type="button">Use latest answer as script ↓</button></div>
+          <div class="work-chat-heading"><div><div class="eyebrow">WORK ASSISTANT</div><h2>Same ASTRA models and conversation tools</h2><p>Continue your chat here, then hand the approved script into documentary production.</p></div><div class="work-heading-actions"><button class="btn small" id="workPluginsButton" type="button">⌘ Plugins & tools</button><button class="btn small" id="sendLatestToScript" type="button">Use latest answer as script ↓</button></div></div>
           <div class="work-chat-log" id="workChatLog" aria-live="polite"><div class="empty-state"><div class="empty-symbol">✧</div><h3>What should we work on?</h3><p>Chat and Work share model access and conversation history.</p></div></div>
           <div class="composer work-composer"><div class="composer-tools"><div class="composer-left-tools">
             <details class="plus-menu"><summary aria-label="Add files and tools">＋</summary><div class="plus-menu-panel">
@@ -1056,6 +1057,7 @@ $('chatResearch')?.addEventListener('click',()=>runWorkspaceResearch('chat'));$(
 const previousOpenConversation=openConversation;openConversation=async function(id){await previousOpenConversation(id);const log=$('workChatLog');if(log){log.replaceChildren();const detail=await request('/api/conversations/'+encodeURIComponent(id));if(!detail.turns.length){const empty=document.createElement('div');empty.className='empty-state';empty.textContent='This conversation is empty.';log.append(empty)}else detail.turns.forEach(turn=>addBubbleTo('workChatLog',turn.role,turn.content))}};
 const previousStartNewChat=startNewChat;startNewChat=async function(){await previousStartNewChat();$('workChatLog')?.replaceChildren();const empty=document.createElement('div');empty.className='empty-state';empty.textContent='A new shared conversation is ready.';$('workChatLog')?.append(empty)};
 
+$('workPluginsButton')?.addEventListener('click',()=>showPage('connectors'));
 </script>
 </body>
 </html>
