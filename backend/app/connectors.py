@@ -387,16 +387,16 @@ async def invoke_tool(connector_id: str, tool_name: str, arguments: dict,
         path = path.replace("{" + key + "}", quote(str(arguments[key]), safe=""))
     base = connector["base_url"].rstrip("/")
     url = base + path
-    query_keys = {key for key in arguments if key not in re.findall(
-        r"\{([a-zA-Z][a-zA-Z0-9_-]{0,63})\}", tool["path"])}
+    path_keys = set(re.findall(r"\{([a-zA-Z][a-zA-Z0-9_-]{0,63})\}", tool["path"]))
+    remaining_arguments = {key: value for key, value in arguments.items() if key not in path_keys}
     headers = {"Accept": "application/json"}
     secret = connector.get("secret")
     if connector["auth_type"] == "bearer":
         headers["Authorization"] = "Bearer " + secret
     elif connector["auth_type"] == "api_key":
         headers[connector["auth_header"]] = secret
-    params = arguments if method == "GET" else None
-    body = arguments if method != "GET" else None
+    params = remaining_arguments if method == "GET" else None
+    body = remaining_arguments if method != "GET" else None
     try:
         async with httpx.AsyncClient(timeout=20, follow_redirects=False, trust_env=False) as client:
             response = await client.request(method, url, headers=headers, params=params, json=body)
