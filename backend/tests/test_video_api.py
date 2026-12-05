@@ -9,7 +9,7 @@ def test_video_render_returns_mp4_and_metadata_headers(tmp_path, monkeypatch):
     output = tmp_path / "rendered.mp4"
     output.write_bytes(b"fake-mp4-content")
 
-    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json):
+    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style):
         assert audio_bytes == b"fake-audio"
         assert audio_name == "voice.mp3"
         assert script == "A verified test script."
@@ -17,6 +17,7 @@ def test_video_render_returns_mp4_and_metadata_headers(tmp_path, monkeypatch):
         assert aspect_ratio == "16:9"
         assert visuals == []
         assert scene_timeline_json is None
+        assert caption_style == "cinematic"
         return output, {
             "duration_seconds": 3.25,
             "resolution": "1920x1080",
@@ -26,7 +27,8 @@ def test_video_render_returns_mp4_and_metadata_headers(tmp_path, monkeypatch):
             "scene_count": 0,
             "scene_timeline": [],
             "frame_rate": 30,
-            "subtitle_timing": "estimated_from_script_word_count",
+            "subtitle_timing": "estimated_word_weighted_karaoke",
+            "caption_style": "cinematic",
             "render_style": "navy_background_animated_audio_waveform",
         }
 
@@ -40,7 +42,8 @@ def test_video_render_returns_mp4_and_metadata_headers(tmp_path, monkeypatch):
     assert response.status_code == 200
     assert response.headers["content-type"] == "video/mp4"
     assert response.headers["x-astra-duration-seconds"] == "3.25"
-    assert response.headers["x-astra-subtitle-timing"] == "estimated_from_script_word_count"
+    assert response.headers["x-astra-subtitle-timing"] == "estimated_word_weighted_karaoke"
+    assert response.headers["x-astra-caption-style"] == "cinematic"
     assert response.headers["x-astra-aspect-ratio"] == "16:9"
     assert response.headers["x-astra-visual-assets"] == "0"
     assert response.headers["x-astra-scene-count"] == "0"
@@ -72,7 +75,8 @@ def test_video_render_accepts_scene_timeline_form_field(tmp_path, monkeypatch):
             "scene_count": 1,
             "scene_timeline": [{"asset_index": 0, "start_seconds": 0.0, "end_seconds": 3.0}],
             "frame_rate": 30,
-            "subtitle_timing": "estimated_from_script_word_count",
+            "subtitle_timing": "estimated_word_weighted_karaoke",
+            "caption_style": "cinematic",
             "render_style": "timed_scene_timeline_motion_graphics_with_audio_waveform",
         }
 
