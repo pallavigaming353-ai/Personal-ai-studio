@@ -115,11 +115,13 @@ def audit(corpus_dir: Path, rights_attested: bool = False,
     if not 0.5 <= contamination_threshold <= 1.0:
         raise ValueError("contamination threshold must be between 0.5 and 1.0")
     script_targets = script_targets or {}
+    supported_scripts = {
+        "latin", "devanagari", "bengali", "gurmukhi", "gujarati", "odia",
+        "tamil", "telugu", "kannada", "malayalam", "arabic_urdu_script",
+        "meitei_mayek", "ol_chiki",
+    }
     for script, minimum in script_targets.items():
-        if script not in {
-            "latin", "devanagari", "bengali", "gurmukhi", "gujarati", "odia",
-            "tamil", "telugu", "kannada", "malayalam", "arabic_urdu_script"
-        } or not isinstance(minimum, (int, float)) or not 0 <= minimum <= 1:
+        if script not in supported_scripts or not isinstance(minimum, (int, float)) or not 0 <= minimum <= 1:
             raise ValueError(f"Invalid script target: {script}={minimum!r}")
 
     blockers, warnings = [], []
