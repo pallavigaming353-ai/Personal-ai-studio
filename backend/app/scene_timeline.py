@@ -8,6 +8,7 @@ from fastapi import HTTPException
 
 ALLOWED_MOTIONS = {"slow_zoom", "pan_left", "pan_right", "static"}
 ALLOWED_GRAPHICS = {"none", "notification", "message_reveal", "evidence_highlight", "data_chart"}
+ALLOWED_TRANSITIONS = {"cut", "fade", "wipeleft", "dissolve"}
 MAX_SCENES = 20
 
 
@@ -55,6 +56,9 @@ def build_scene_timeline(
         graphic = entry.get("graphic", "none")
         if not isinstance(graphic, str) or graphic not in ALLOWED_GRAPHICS:
             raise HTTPException(status_code=422, detail=f"Scene {index + 1} has an unsupported motion-graphic preset.")
+        transition = entry.get("transition", "cut")
+        if not isinstance(transition, str) or transition not in ALLOWED_TRANSITIONS:
+            raise HTTPException(status_code=422, detail=f"Scene {index + 1} has an unsupported transition preset.")
         title = entry.get("title", "")
         if not isinstance(title, str) or len(title) > 100:
             raise HTTPException(status_code=422, detail=f"Scene {index + 1} heading must be 100 characters or fewer.")
@@ -71,8 +75,7 @@ def build_scene_timeline(
         end = cursor + scene_duration
         if end > audio_duration + 0.25:
             raise HTTPException(status_code=422, detail="Scene durations exceed the narration duration.")
-        resolved.append(
-            {
+        resolved_scene = {
                 "asset_index": asset_index,
                 "start_seconds": round(cursor, 3),
                 "end_seconds": round(min(end, audio_duration), 3),
@@ -80,7 +83,9 @@ def build_scene_timeline(
                 "motion": motion,
                 "graphic": graphic,
             }
-        )
+        if transition != "cut":
+            resolved_scene["transition"] = transition
+        resolved.append(resolved_scene)
         cursor = end
 
     if abs(cursor - audio_duration) > 0.25:
