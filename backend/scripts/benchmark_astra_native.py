@@ -3,7 +3,11 @@
 Run from backend: python scripts/benchmark_astra_native.py --model-dir ../workspaces/astra-native
 """
 from __future__ import annotations
-import argparse, json, platform, resource, statistics, sys, time
+import argparse, json, platform, statistics, sys, time
+try:
+    import resource
+except ImportError:
+    resource = None
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 try:
@@ -37,9 +41,17 @@ def main():
     for _ in range(args.runs):
         elapsed,count=run(); durations.append(elapsed); generated=count
     average=statistics.mean(durations)
-    peak_rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    # Linux reports KiB; macOS reports bytes.
-    peak_rss_mb=peak_rss/1024 if sys.platform.startswith("linux") else peak_rss/(1024*1024)
+    peak_rss_mb=None
+    if resource is not None:
+        peak_rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        # Linux reports KiB; macOS reports bytes.
+        peak_rss_mb=peak_rss/1024 if sys.platform.startswith("linux") else peak_rss/(1024*1024)
+    else:
+        try:
+            import psutil
+            peak_rss_mb=psutil.Process().memory_info().rss/(1024*1024)
+        except ImportError:
+            pass
     payload={
       "benchmark":"ASTRA Native CPU inference",
       "created_at_utc":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()),
