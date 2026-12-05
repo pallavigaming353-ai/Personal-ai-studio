@@ -13,7 +13,7 @@
 | Chat | Implemented with persistent SQLite conversations |
 | Memory | User-created/listed/deleted notes; not automatic learning |
 | Documentary writing | Research brief, script, scene plan, Shorts and SEO drafts |
-| Video | Local FFmpeg 1080p/30fps waveform-background renderer |
+| Video | FFmpeg 1080p/30fps renderer with editable scenes, animated captions and selectable notification/message/evidence/chart overlays |
 | Evidence research | Live web research, source retrieval and claim ledger are not implemented yet |
 | Audio intelligence | No ASR or forced alignment yet; subtitle timing is estimated |
 | Visual generation | No scene-aware AI footage generation yet |
@@ -62,7 +62,7 @@ A low perplexity does not establish factual accuracy, reasoning ability, safe be
 
 No pretrained third-party model weights or external LLM API are required by the ASTRA Native runtime. Legacy Ollama and OpenAI-compatible adapter code remains in the repository for compatibility, but the default `MODEL_PROVIDER=astra_native` path does not call those services or fall back to them.
 
-## Model and application flow
+## Documentary video compositor\n\nThe Work studio supports a reviewed scene timeline with per-scene motion (slow zoom, pan left/right or static) and optional animated overlays: security notification, message reveal, evidence highlight and illustrative data chart. These are composited with FFmpeg over uploaded or ASTRA-generated illustrative scene graphics. They are visual storytelling devices, not verified evidence or screenshots. The renderer also detects clear audio pauses to adjust scene cuts when possible; subtitle timing remains estimated from script text and is not speech recognition or forced alignment. FFmpeg must be installed on the backend with `libx264`, `libass`, `drawtext`, `drawbox`, `zoompan` and `showwaves` support.\n\n## Model and application flow
 
 ```text
 Browser / iPhone PWA
