@@ -187,7 +187,7 @@ async function sendChat(){
  finally{busy=false;$('sendChat').disabled=false;$('chatInput').disabled=false;$('chatInput').focus()}
 }
 $('sendChat').addEventListener('click',sendChat);$('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendChat()}});
-$('clearChat').addEventListener('click',startNewChat);
+if($('clearChat'))$('clearChat').addEventListener('click',startNewChat);
 loadWorkspace().then(()=>{if(currentConversationId)openConversation(currentConversationId)});
 async function loadMemories(){
   const target=$('memoryList');if(!target)return;
