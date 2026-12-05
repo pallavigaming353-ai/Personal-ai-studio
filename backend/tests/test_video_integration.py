@@ -146,7 +146,7 @@ def test_manual_scene_timeline_renders_different_scene_durations_and_headings(tm
         assert result.returncode == 0, result.stderr
 
     raw_timeline = json.dumps([
-        {"asset_index": 0, "duration_seconds": 0.7, "title": "Opening scene", "motion": "static"},
+        {"asset_index": 0, "duration_seconds": 0.7, "title": "Opening scene", "motion": "static", "graphic": "notification"},
         {"asset_index": 1, "duration_seconds": None, "title": "Investigation", "motion": "pan_left"},
     ])
     monkeypatch.setattr(video, "VIDEO_JOBS_DIR", tmp_path / "timeline-jobs")
