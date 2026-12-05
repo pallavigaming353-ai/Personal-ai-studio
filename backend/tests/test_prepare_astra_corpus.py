@@ -72,7 +72,7 @@ def test_invalid_jsonl_is_reported_without_aborting_other_sources(tmp_path):
 
 
 def test_unicode_script_counts_are_not_language_labels():
-    counts = script_counts("नमस्ते বাংলা தமிழ் తెలుగు ગુજરાતી اردو English")
+    counts = script_counts("नमस्ते বাংলা தமிழ் తెలుగు ગુજરાતી اردو English ꯃ ᱚ")
     assert counts["devanagari"] > 0
     assert counts["bengali"] > 0
     assert counts["tamil"] > 0
@@ -80,6 +80,8 @@ def test_unicode_script_counts_are_not_language_labels():
     assert counts["gujarati"] > 0
     assert counts["arabic_urdu_script"] > 0
     assert counts["latin"] > 0
+    assert counts["meitei_mayek"] > 0
+    assert counts["ol_chiki"] > 0
 
 
 def test_empty_or_single_document_corpus_fails_clearly(tmp_path):
