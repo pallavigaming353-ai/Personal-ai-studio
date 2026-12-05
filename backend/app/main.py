@@ -115,7 +115,7 @@ def new_conversation(request: ConversationCreateRequest):
 
 @app.get("/api/conversations", tags=["assistant"])
 def conversations(project_id: str | None = None):
-    if project_id:
+    if project_id and project_id != "none":
         try:
             UUID(project_id)
         except ValueError as exc:
