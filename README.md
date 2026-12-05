@@ -38,7 +38,7 @@ Run from `backend/`:
 python scripts/profile_astra_compute.py --device auto --d-model 128 --layers 2 --heads 4 --kv-heads 2 --sequence-length 128 --batch-size 1 --dtype fp32 --output ../workspaces/astra-native/compute_plan.json
 ```
 
-For a known memory limit, pass `--memory-budget-gib 6`. The `--batch-size` is the micro-batch size; gradient accumulation affects effective batch size, not activation memory for an individual step. The current trainer is FP32: FP16/BF16 figures are planning scenarios only until mixed-precision training is implemented and tested. Always run a short measured smoke test before a longer training job.
+For a known memory limit, pass `--memory-budget-gib 6`. The `--batch-size` is the micro-batch size; gradient accumulation affects effective batch size, not activation memory for an individual step. The trainer defaults to FP32. It now supports opt-in CUDA FP16 (with gradient scaling) and CUDA/CPU BF16 autocast; model weights and gradients remain FP32. Always run a short measured smoke test before a longer training job.
 
 ### ASTRA Native evaluation
 
@@ -475,6 +475,14 @@ Train only from the prepared output:
 ```bash
 python scripts/train_astra_native.py --corpus ./training_prepared --output ../workspaces/astra-native --tokenizer bpe --tokenizer-vocab-size 1024 --steps 300 --batch-size 1 --sequence-length 128 --d-model 128 --layers 2 --heads 4 --kv-heads 2 --grad-accumulation 1 --warmup-steps 25 --min-lr-ratio 0.1 --eval-every 25 --eval-batches 8 --save-every 50 --script-balanced-sampling
 ```
+
+The trainer automatically selects CUDA, Apple MPS or CPU with `--device auto` (or choose one explicitly). FP32 remains the safe default. Optional memory-saving and mixed-precision modes:
+
+```bash
+python scripts/train_astra_native.py --corpus ./training_prepared --output ../workspaces/astra-native --device auto --precision bf16 --gradient-checkpointing --steps 300 --batch-size 1 --sequence-length 128 --d-model 128 --layers 2 --heads 4 --kv-heads 2
+```
+
+Use `--precision fp16` only on CUDA; it enables gradient scaling. `--precision bf16` is accepted on CUDA devices reporting BF16 support and on CPU. MPS currently uses FP32. Gradient checkpointing trades extra compute for lower activation memory and is applied only to training forwards. Training logs include measured tokens/second; the training manifest records device, precision, elapsed time and CUDA peak allocated memory when applicable. Resume requires the same precision mode as the saved training state. These options are not enabled by default; benchmark short runs on the actual machine before increasing model size.
 
 Before training, the trainer verifies the prepared manifest, every file SHA-256, the exact file set, duplicate-free split contents, and the approved quality report's binding to the current manifest. ASTRA learns BPE merges from the training documents only; validation documents are not used to build the tokenizer. Token IDs and loss masks are written to local int64 disk caches and memory-mapped for sampling, avoiding a second full in-RAM token copy. Sampling stays within document boundaries; `--script-balanced-sampling` samples dominant Unicode-script buckets evenly (this is not language identification). The optimizer uses linear warmup followed by cosine decay, configurable gradient clipping and weight decay, periodic validation, and a best-validation-loss snapshot. Outputs include `astra_bpe.json`, `config.json`, `model.pt`, `best_model.pt`, `best_model_manifest.json`, `training_state.pt`, `training_manifest.json` and `checkpoint_manifest.json`. Use `--resume` to continue from the saved optimizer/model state and exact tokenizer artifact. Best validation loss is only a training metric, not proof of assistant quality or safety.
 
