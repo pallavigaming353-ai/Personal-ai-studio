@@ -19,7 +19,7 @@ try:
 except ImportError as exc:
     raise SystemExit("Install the local-model extra: pip install -e '.[local-model]'") from exc
 
-from app.native_model import (ASTRAConfig, ASTRAForCausalLM, ASTRABPETokenizer, BYTE_VOCAB_SIZE, ByteTokenizer, SentencePieceTokenizer, _sha256, CHECKPOINT_FORMAT_VERSION)
+from app.native_model import (ASTRAConfig, ASTRAForCausalLM, ASTRABPETokenizer, BYTE_VOCAB_SIZE, ByteTokenizer, _sha256, CHECKPOINT_FORMAT_VERSION)
 
 
 def atomic_torch_save(payload, path: Path):
@@ -143,7 +143,7 @@ def main():
     parser.add_argument("--dropout", type=float, default=0.1)
     parser.add_argument("--warmup-steps", type=int, default=25)
     parser.add_argument("--grad-accumulation", type=int, default=1)
-    parser.add_argument("--tokenizer", choices=("bpe", "byte", "sentencepiece"), default="bpe", help="ASTRA-owned byte-fallback BPE tokenizer by default; byte and SentencePiece are compatibility modes")
+    parser.add_argument("--tokenizer", choices=("bpe", "byte"), default="bpe", help="ASTRA-owned byte-fallback BPE tokenizer by default; byte mode is for compatibility and smoke tests")
     parser.add_argument("--tokenizer-vocab-size", type=int, default=1024)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--validation-ratio", type=float, default=0.1)
@@ -194,7 +194,6 @@ def main():
         training_docs = usable[validation_count:]
     output = Path(args.output).expanduser().resolve()
     output.mkdir(parents=True, exist_ok=True)
-    tokenizer_path = output / "tokenizer.model"
     bpe_tokenizer_path = output / "astra_bpe.json"
     if args.tokenizer == "bpe":
         if args.tokenizer_vocab_size < BYTE_VOCAB_SIZE:
@@ -209,36 +208,13 @@ def main():
                 vocab_size=args.tokenizer_vocab_size,
             )
             tokenizer.save(bpe_tokenizer_path)
-    elif args.tokenizer == "sentencepiece":
-        try:
-            import sentencepiece as spm
-        except ImportError as exc:
-            raise SystemExit("Install sentencepiece: pip install sentencepiece") from exc
-        if args.tokenizer_vocab_size < 260:
-            parser.error("SentencePiece vocabulary must be at least 260 with ASTRA's reserved IDs")
-        if args.resume and not tokenizer_path.is_file():
-            parser.error("Cannot resume SentencePiece training: tokenizer.model is missing")
-        if not args.resume:
-            spm.SentencePieceTrainer.train(
-                sentence_iterator=(text for _, text in training_docs),
-                model_prefix=str(output / "tokenizer"),
-                vocab_size=args.tokenizer_vocab_size,
-                model_type="unigram",
-                character_coverage=0.9995,
-                byte_fallback=True,
-                pad_id=256, bos_id=257, eos_id=258, unk_id=259,
-                pad_piece="<pad>", bos_piece="<s>", eos_piece="</s>", unk_piece="<unk>",
-                hard_vocab_limit=False,
-            )
-        tokenizer = SentencePieceTokenizer(tokenizer_path)
     else:
         tokenizer = ByteTokenizer()
     if args.resume and (output / "checkpoint_manifest.json").is_file():
         previous = json.loads((output / "checkpoint_manifest.json").read_text(encoding="utf-8"))
         if previous.get("tokenizer", {}).get("type") != args.tokenizer:
             parser.error("Cannot resume with a different tokenizer type")
-        expected_file = bpe_tokenizer_path if args.tokenizer == "bpe" else tokenizer_path
-        if args.tokenizer in ("bpe", "sentencepiece") and previous["tokenizer"].get("sha256") != _sha256(expected_file):
+        if args.tokenizer == "bpe" and previous["tokenizer"].get("sha256") != _sha256(bpe_tokenizer_path):
             parser.error("Tokenizer changed since checkpoint; refusing incompatible resume")
     train_stream, train_targets = make_stream(training_docs, tokenizer)
     validation_stream, validation_targets = make_stream(validation_docs, tokenizer)
@@ -261,7 +237,7 @@ def main():
         state = torch.load(state_path, map_location="cpu", weights_only=True)
         if state.get("config") != config.to_dict():
             parser.error("Checkpoint architecture differs from current sequence-length/config")
-        expected_tokenizer_hash = _sha256(bpe_tokenizer_path) if args.tokenizer == "bpe" else _sha256(tokenizer_path) if args.tokenizer == "sentencepiece" else None
+        expected_tokenizer_hash = _sha256(bpe_tokenizer_path) if args.tokenizer == "bpe" else None
         if state.get("tokenizer_type") != args.tokenizer or state.get("tokenizer_sha256") != expected_tokenizer_hash:
             parser.error("Resume tokenizer does not match the saved training state")
         model.load_state_dict(state["model"])
@@ -300,7 +276,7 @@ def main():
                 "model": model.state_dict(),
                 "optimizer": optimizer.state_dict(),
                 "tokenizer_type": args.tokenizer,
-                "tokenizer_sha256": _sha256(bpe_tokenizer_path) if args.tokenizer == "bpe" else _sha256(tokenizer_path) if args.tokenizer == "sentencepiece" else None,
+                "tokenizer_sha256": _sha256(bpe_tokenizer_path) if args.tokenizer == "bpe" else None,
                 "rng_state": torch.get_rng_state(),
             }, state_path)
             atomic_torch_save(model.state_dict(), output / "model.pt")
@@ -309,8 +285,6 @@ def main():
 
     if args.tokenizer == "bpe":
         tokenizer_manifest = {"type": "astra_bpe", "file": "astra_bpe.json", "sha256": _sha256(bpe_tokenizer_path), "vocab_size": tokenizer.vocab_size}
-    elif args.tokenizer == "sentencepiece":
-        tokenizer_manifest = {"type": "sentencepiece", "file": "tokenizer.model", "sha256": _sha256(tokenizer_path), "vocab_size": tokenizer.vocab_size}
     else:
         tokenizer_manifest = {"type": "byte", "vocab_size": tokenizer.vocab_size}
     manifest = {
