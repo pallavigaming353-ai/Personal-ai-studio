@@ -19,7 +19,7 @@ def test_parameter_count_rejects_invalid_dimensions():
     with pytest.raises(ValueError):
         parameter_count(300, 32, 1, 4, 3)
     with pytest.raises(ValueError):
-        parameter_count(300, 32, 1, 4, 2) if False else parameter_count(300, 32, 1, 4, 2)
+        parameter_count(300, 33, 3, 3, 1)
 
 
 def test_memory_estimate_increases_with_batch_and_sequence():
