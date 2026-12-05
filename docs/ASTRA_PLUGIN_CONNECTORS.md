@@ -51,7 +51,8 @@ X-ASTRA-KEY: <server access key>
     "properties": {},
     "required": [],
     "additionalProperties": false
-  }
+  },
+  "read_only": true
 }
 \`\`\`
 
@@ -67,7 +68,7 @@ X-ASTRA-KEY: <server access key>
 {"arguments": {}}
 \`\`\`
 
-Only GET is read-only. POST, PUT, PATCH and DELETE are treated as external writes and cannot execute without a one-time ASTRA approval token.
+A tool is read-only only when its method is GET and its registration explicitly sets `read_only: true`. All other tools—including GET tools not explicitly marked read-only—are treated as external writes and cannot execute without a one-time ASTRA approval token.
 
 ## Approve a write
 
