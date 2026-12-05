@@ -12,6 +12,7 @@ import os
 import random
 import tempfile
 import re
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -197,16 +198,58 @@ def make_stream(documents, tokenizer):
     return torch.tensor(tokens, dtype=torch.long), torch.tensor(targets, dtype=torch.long)
 
 
+def resolve_training_device(requested: str) -> torch.device:
+    if requested == "auto":
+        if torch.cuda.is_available():
+            return torch.device("cuda")
+        if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+            return torch.device("mps")
+        return torch.device("cpu")
+    if requested == "cuda" and not torch.cuda.is_available():
+        raise ValueError("CUDA requested but unavailable")
+    if requested == "mps" and not (hasattr(torch.backends, "mps") and torch.backends.mps.is_available()):
+        raise ValueError("MPS requested but unavailable")
+    return torch.device(requested)
+
+
+def precision_settings(device: torch.device, precision: str):
+    if precision == "fp32":
+        return None, False
+    if precision == "fp16":
+        if device.type != "cuda":
+            raise ValueError("FP16 training is currently supported only on CUDA")
+        return torch.float16, True
+    if precision == "bf16":
+        if device.type == "cuda" and not torch.cuda.is_bf16_supported():
+            raise ValueError("BF16 requested but this CUDA device does not report BF16 support")
+        if device.type not in {"cuda", "cpu"}:
+            raise ValueError("BF16 training is currently supported only on CUDA or CPU")
+        return torch.bfloat16, False
+    raise ValueError("Unsupported precision")
+
+
+def autocast_context(device: torch.device, dtype):
+    return torch.autocast(device_type=device.type, dtype=dtype, enabled=dtype is not None)
+
+
 @torch.no_grad()
-def evaluate(model, stream: torch.Tensor, targets: torch.Tensor, sequence_length: int, batches: int = 8, document_spans=None, script_buckets=None) -> float:
+def evaluate(model, stream: torch.Tensor, targets: torch.Tensor, sequence_length: int,
+             batches: int = 8, document_spans=None, script_buckets=None,
+             device: torch.device | None = None, autocast_dtype=None) -> float:
     if len(stream) <= sequence_length + 1:
         return float("nan")
+    was_training = model.training
     model.eval()
     losses = []
+    target_device = device or next(model.parameters()).device
     for _ in range(batches):
         batch, labels = sample_batch(stream, targets, 1, sequence_length, document_spans, script_buckets)
-        losses.append(float(model(batch, labels=labels)["loss"].item()))
-    model.train()
+        batch, labels = batch.to(target_device), labels.to(target_device)
+        with autocast_context(target_device, autocast_dtype):
+            loss = model(batch, labels=labels)["loss"]
+        losses.append(float(loss.float().item()))
+    if was_training:
+        model.train()
     return sum(losses) / len(losses)
 
 
@@ -304,6 +347,11 @@ def main():
     parser.add_argument("--validation-ratio", type=float, default=0.1)
     parser.add_argument("--save-every", type=int, default=100)
     parser.add_argument("--resume", action="store_true", help="Resume model and optimizer from training_state.pt")
+    parser.add_argument("--device", choices=("auto", "cpu", "cuda", "mps"), default="auto")
+    parser.add_argument("--precision", choices=("fp32", "fp16", "bf16"), default="fp32",
+                        help="Mixed precision is opt-in; FP16 is CUDA-only and BF16 is CUDA/CPU")
+    parser.add_argument("--gradient-checkpointing", action="store_true",
+                        help="Trade extra compute for lower activation memory during training")
     args = parser.parse_args()
     if args.steps < 1 or args.batch_size < 1 or not 32 <= args.sequence_length <= 512:
         parser.error("steps/batch-size must be positive and sequence-length must be 32..512")
@@ -317,6 +365,11 @@ def main():
         parser.error("eval-every and eval-batches must be positive")
     if not 0.05 <= args.validation_ratio <= 0.4 or args.save_every < 1:
         parser.error("validation-ratio must be 0.05..0.4 and save-every must be positive")
+    try:
+        device = resolve_training_device(args.device)
+        autocast_dtype, use_scaler = precision_settings(device, args.precision)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     random.seed(args.seed)
     torch.manual_seed(args.seed)
@@ -395,8 +448,13 @@ def main():
         vocab_size=tokenizer.vocab_size, d_model=args.d_model, n_heads=args.heads, n_layers=args.layers,
         max_seq_len=args.sequence_length, dropout=args.dropout, n_kv_heads=args.kv_heads,
     )
-    model = ASTRAForCausalLM(config)
+    model = ASTRAForCausalLM(config).to(device)
+    if args.gradient_checkpointing:
+        model.enable_gradient_checkpointing()
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, weight_decay=args.weight_decay)
+    scaler = torch.cuda.amp.GradScaler(enabled=use_scaler)
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
     state_path = output / "training_state.pt"
     start_step = 0
     best_validation_loss = float("inf")
@@ -411,6 +469,8 @@ def main():
             parser.error("Resume tokenizer does not match the saved training state")
         model.load_state_dict(state["model"])
         optimizer.load_state_dict(state["optimizer"])
+        if state.get("scaler") is not None:
+            scaler.load_state_dict(state["scaler"])
         if state.get("rng_state") is not None:
             torch.set_rng_state(state["rng_state"])
         start_step = int(state["step"])
@@ -419,31 +479,43 @@ def main():
     model.train()
     final_step = start_step + args.steps
     total_optimizer_updates = math.ceil(args.steps / args.grad_accumulation)
+    training_started = time.perf_counter()
+    tokens_processed = 0
     for step in range(start_step + 1, final_step + 1):
         group_start, group_size = accumulation_window(
             step, start_step, final_step, args.grad_accumulation
         )
         batch, labels = sample_batch(train_stream, train_targets, args.batch_size, args.sequence_length, train_spans, train_script_buckets)
+        batch, labels = batch.to(device), labels.to(device)
+        tokens_processed += int(batch.numel())
         if step == group_start:
             optimizer.zero_grad(set_to_none=True)
-        loss = model(batch, labels=labels)["loss"]
+        with autocast_context(device, autocast_dtype):
+            loss = model(batch, labels=labels)["loss"]
         if not torch.isfinite(loss):
             raise RuntimeError(f"Non-finite training loss at step {step}; checkpoint not advanced")
-        (loss / group_size).backward()
+        scaler.scale(loss / group_size).backward()
         if step == group_start + group_size - 1:
+            scaler.unscale_(optimizer)
             torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip)
             optimizer_update = math.ceil((step - start_step) / args.grad_accumulation)
             scheduled_lr = learning_rate_at_step(optimizer_update, total_optimizer_updates, args.learning_rate, args.warmup_steps, args.min_lr_ratio)
             for group in optimizer.param_groups:
                 group["lr"] = scheduled_lr
-            optimizer.step()
+            scaler.step(optimizer)
+            scaler.update()
 
         if step == start_step + 1 or step % 25 == 0:
-            print(f"step={step}/{final_step} train_loss={loss.item():.4f}")
+            elapsed = max(time.perf_counter() - training_started, 1e-9)
+            throughput = tokens_processed / elapsed
+            print(f"step={step}/{final_step} train_loss={loss.float().item():.4f} "
+                  f"tokens_per_second={throughput:.2f} device={device.type} precision={args.precision}")
         should_evaluate = step % args.eval_every == 0 or step == final_step or step % args.save_every == 0
         validation_loss = float("nan")
         if should_evaluate:
-            validation_loss = evaluate(model, validation_stream, validation_targets, args.sequence_length, args.eval_batches, validation_spans, validation_script_buckets)
+            validation_loss = evaluate(model, validation_stream, validation_targets, args.sequence_length,
+                                       args.eval_batches, validation_spans, validation_script_buckets,
+                                       device=device, autocast_dtype=autocast_dtype)
             print(f"evaluation step={step} validation_loss={validation_loss:.4f}")
             if math.isfinite(validation_loss) and validation_loss < best_validation_loss:
                 best_validation_loss = validation_loss
@@ -460,6 +532,7 @@ def main():
                 "config": config.to_dict(),
                 "model": model.state_dict(),
                 "optimizer": optimizer.state_dict(),
+                "scaler": scaler.state_dict(),
                 "tokenizer_type": args.tokenizer,
                 "tokenizer_sha256": _sha256(bpe_tokenizer_path) if args.tokenizer == "bpe" else None,
                 "rng_state": torch.get_rng_state(),
@@ -507,6 +580,13 @@ def main():
         "script_balanced_sampling": args.script_balanced_sampling,
         "token_cache": "disk-backed int64 memory map; document-bounded sampling",
         "gradient_accumulation": args.grad_accumulation,
+        "device": str(device),
+        "precision": args.precision,
+        "gradient_checkpointing": args.gradient_checkpointing,
+        "elapsed_training_seconds": round(time.perf_counter() - training_started, 3),
+        "tokens_processed_this_run": tokens_processed,
+        "average_training_tokens_per_second": round(tokens_processed / max(time.perf_counter() - training_started, 1e-9), 3),
+        "cuda_peak_memory_allocated_bytes": torch.cuda.max_memory_allocated(device) if device.type == "cuda" else None,
         "best_validation_loss": best_validation_loss if math.isfinite(best_validation_loss) else None,
         "validation_ratio": args.validation_ratio,
         "seed": args.seed,
