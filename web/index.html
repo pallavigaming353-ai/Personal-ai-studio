@@ -563,6 +563,7 @@ async function refreshStatus(){
     const select=$('modelSelect');const previous=select.value;select.innerHTML='<option value="">Default configured model</option>';
     models.forEach(m=>{const o=document.createElement('option');o.value=m.model||m.name;const unavailable=m.status==='checkpoint_incomplete'?' — Checkpoint incomplete':' — Checkpoint missing';o.textContent=(m.name||m.model)+(m.ready===false?unavailable:'');o.disabled=m.ready===false;select.append(o)});
     if(models.some(m=>(m.model||m.name)===previous))select.value=previous;
+    if(typeof syncWorkModels==='function')syncWorkModels();
     $('defaultModel').textContent='Provider: '+providerLabel+' · '+(d.status||'ready');
   }catch(e){
     ollamaOnline=false;$('modelState').textContent='Not connected';$('modelNote').textContent='Model discovery unavailable';
@@ -1035,13 +1036,13 @@ async function sendWorkspaceMessage(kind){
  if(busy)return;const work=kind==='work',input=$(work?'workChatInput':'chatInput'),logId=work?'workChatLog':'chatLog',send=$(work?'sendWorkChat':'sendChat'),model=$(work?'workModelSelect':'modelSelect'),think=$(work?'workThinkMode':'thinkMode');const raw=input.value.trim();if(!raw&&!workspaceAttachments[kind].length)return;
  busy=true;send.disabled=true;input.disabled=true;let message=raw;
  try{message=await composeWithAttachments(raw,kind)}catch(error){busy=false;send.disabled=false;input.disabled=false;addBubbleTo(logId,'assistant','Could not read attachment: '+error.message);return}
- addBubbleTo(logId,'user',raw||'Please review the attached files.');workspaceAttachments[kind]=[];renderAttachmentChips(kind);input.value='';
- const responseBody=addBubbleTo(logId,'assistant','Sending request to ASTRA…');
+ const mirrorLogId=work?'chatLog':'workChatLog';addBubbleTo(logId,'user',raw||'Please review the attached files.');if($(mirrorLogId))addBubbleTo(mirrorLogId,'user',raw||'Please review the attached files.');workspaceAttachments[kind]=[];renderAttachmentChips(kind);input.value='';
+ const responseBody=addBubbleTo(logId,'assistant','Sending request to ASTRA…');const mirrorResponseBody=$(mirrorLogId)?addBubbleTo(mirrorLogId,'assistant','Sending request to ASTRA…'):null;
  try{if(!currentConversationId){const created=await request('/api/conversations',{title:'New chat',project_id:activeProjectFilter||null});currentConversationId=created.id;storageSet('astraConversationId',currentConversationId)}
   cacheChatTurn(currentConversationId,'user',raw||'[Attachments]',(raw||'Attachments').replace(/\s+/g,' ').slice(0,72));
   const accepted=await request('/api/chat/jobs',{message,model:model?.value||null,conversation_id:currentConversationId,reasoning_mode:think?.checked?'think':'normal'});storageSet('astraPendingChatJob',accepted.job_id);
-  await waitForChatJob(accepted.job_id,responseBody,raw||'Attachments');astraLatestAssistantAnswer=responseBody.textContent;
- }catch(error){responseBody.textContent='Unable to get a model response. '+error.message}
+  await waitForChatJob(accepted.job_id,responseBody,raw||'Attachments');if(mirrorResponseBody)mirrorResponseBody.textContent=responseBody.textContent;astraLatestAssistantAnswer=responseBody.textContent;
+ }catch(error){responseBody.textContent='Unable to get a model response. '+error.message;if(mirrorResponseBody)mirrorResponseBody.textContent=responseBody.textContent}
  finally{busy=false;send.disabled=false;input.disabled=false;input.focus()}
 }
 const oldSend=$('sendChat');if(oldSend){const replacement=oldSend.cloneNode(true);oldSend.replaceWith(replacement);replacement.addEventListener('click',()=>sendWorkspaceMessage('chat'))}
