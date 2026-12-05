@@ -113,3 +113,56 @@ def test_scene_visual_render_creates_video_from_uploaded_images(tmp_path, monkey
     assert output_path.stat().st_size > 0
     assert metadata["visual_assets"] == 2
     assert metadata["render_style"] == "scene_image_motion_graphics_with_audio_waveform"
+
+
+@pytest.mark.skipif(
+    not shutil.which("ffmpeg") or not shutil.which("ffprobe"),
+    reason="FFmpeg and FFprobe are required for the local renderer integration test.",
+)
+def test_manual_scene_timeline_renders_different_scene_durations_and_headings(tmp_path, monkeypatch):
+    import json
+
+    audio_path = tmp_path / "timeline-narration.mp3"
+    generated_audio = subprocess.run(
+        [
+            shutil.which("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "sine=frequency=520:duration=2",
+            "-codec:a", "libmp3lame", str(audio_path),
+        ],
+        capture_output=True, text=True, check=False, timeout=30,
+    )
+    assert generated_audio.returncode == 0, generated_audio.stderr
+
+    visual_paths = [tmp_path / "first.png", tmp_path / "second.png"]
+    for path, color in zip(visual_paths, ["0x18304A", "0x6B2737"]):
+        result = subprocess.run(
+            [
+                shutil.which("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", f"color=c={color}:s=640x360",
+                "-frames:v", "1", str(path),
+            ],
+            capture_output=True, text=True, check=False, timeout=30,
+        )
+        assert result.returncode == 0, result.stderr
+
+    raw_timeline = json.dumps([
+        {"asset_index": 0, "duration_seconds": 0.7, "title": "Opening scene", "motion": "static"},
+        {"asset_index": 1, "duration_seconds": None, "title": "Investigation", "motion": "pan_left"},
+    ])
+    monkeypatch.setattr(video, "VIDEO_JOBS_DIR", tmp_path / "timeline-jobs")
+    output_path, metadata = video.render_documentary_video(
+        audio_path.read_bytes(),
+        audio_path.name,
+        "The opening. The investigation continues.",
+        "Timeline Integration",
+        "16:9",
+        [(path.read_bytes(), path.name) for path in visual_paths],
+        raw_timeline,
+    )
+
+    assert output_path.exists()
+    assert metadata["scene_count"] == 2
+    assert metadata["scene_timeline"][0]["start_seconds"] == 0.0
+    assert metadata["scene_timeline"][0]["end_seconds"] == 0.7
+    assert metadata["scene_timeline"][1]["end_seconds"] == metadata["duration_seconds"]
+    assert metadata["render_style"] == "timed_scene_timeline_motion_graphics_with_audio_waveform"
