@@ -525,6 +525,81 @@ def download_video_job(job_id: str):
 
 
 
+@app.post("/api/video/render", tags=["documentary-video"])
+async def render_video(
+    background_tasks: BackgroundTasks,
+    audio: UploadFile = File(...),
+    script: str = Form(..., min_length=1, max_length=100000),
+    title: str = Form(default="Decode Cyber Crime Documentary", max_length=120),
+    aspect_ratio: str = Form(default="16:9"),
+    scene_timeline: str | None = Form(default=None, max_length=12000),
+    caption_style: str = Form(default="cinematic", pattern="^(cinematic|investigative|breaking_news|minimal)$"),
+    visual_files: list[UploadFile] = File(default=[]),
+    background_music: UploadFile | None = File(default=None),
+    sound_effect: UploadFile | None = File(default=None),
+    music_volume: float = Form(default=0.18),
+    sfx_volume: float = Form(default=0.65),
+    sfx_start_seconds: float = Form(default=0.0),
+    duck_music: bool = Form(default=True),
+    render_mode: str = Form(default="final", pattern="^(preview|final)$"),
+):
+    audio_name = Path(audio.filename or "narration.mp3").name
+    audio_bytes = await audio.read(MAX_AUDIO_BYTES + 1)
+    await audio.close()
+    if len(audio_bytes) > MAX_AUDIO_BYTES:
+        raise HTTPException(status_code=413, detail="Audio file exceeds the 100 MB upload limit.")
+    if len(visual_files) > MAX_VISUAL_FILES:
+        raise HTTPException(status_code=413, detail=f"Upload no more than {MAX_VISUAL_FILES} visual assets.")
+    visuals = []
+    total_visual_bytes = 0
+    for visual in visual_files:
+        visual_name = Path(visual.filename or "visual.jpg").name
+        visual_bytes = await visual.read(MAX_VISUAL_BYTES + 1)
+        await visual.close()
+        if len(visual_bytes) > MAX_VISUAL_BYTES:
+            raise HTTPException(status_code=413, detail="Each visual asset must be 15 MB or smaller.")
+        total_visual_bytes += len(visual_bytes)
+        if total_visual_bytes > 100 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Visual assets exceed the 100 MB combined upload limit.")
+        visuals.append((visual_bytes, visual_name))
+    music_track = None
+    if background_music is not None:
+        music_name = Path(background_music.filename or "background.mp3").name
+        music_bytes = await background_music.read(MAX_AUDIO_BYTES + 1)
+        await background_music.close()
+        if len(music_bytes) > MAX_AUDIO_BYTES:
+            raise HTTPException(status_code=413, detail="Background music exceeds the 100 MB upload limit.")
+        music_track = (music_bytes, music_name)
+    sfx_track = None
+    if sound_effect is not None:
+        sfx_name = Path(sound_effect.filename or "effect.mp3").name
+        sfx_bytes = await sound_effect.read(MAX_AUDIO_BYTES + 1)
+        await sound_effect.close()
+        if len(sfx_bytes) > MAX_AUDIO_BYTES:
+            raise HTTPException(status_code=413, detail="Sound effect exceeds the 100 MB upload limit.")
+        sfx_track = (sfx_bytes, sfx_name)
+
+    jobs = store_list_video_jobs()
+    active_jobs = sum(1 for item in jobs if item["status"] in {"queued", "running", "cancelling"})
+    if active_jobs >= _VIDEO_ACTIVE_LIMIT:
+        raise HTTPException(status_code=429, detail="ASTRA is already rendering two videos. Wait for one job to finish, then retry.")
+    prune_video_jobs(keep=50)
+    job_id = str(uuid4())
+    render_args = (
+        audio_bytes, audio_name, script, title, aspect_ratio, visuals,
+        scene_timeline, caption_style, music_track, sfx_track,
+        music_volume, sfx_volume, sfx_start_seconds, duck_music, render_mode,
+    )
+    store_create_video_job(job_id)
+    cancel_event = threading.Event()
+    _VIDEO_CANCEL_EVENTS[job_id] = cancel_event
+    background_tasks.add_task(_run_video_job, job_id, render_args, cancel_event)
+    return JSONResponse(
+        status_code=202,
+        content={"job_id": job_id, "status": "queued", "stage": "Waiting for renderer", "progress": 0},
+    )
+
+
 
 # Opt-in evidence-bounded review; normal chat remains single-pass.
 from .verification import router as verification_router
