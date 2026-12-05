@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 from fastapi import HTTPException
@@ -48,7 +49,7 @@ def build_scene_timeline(
         if isinstance(asset_index, bool) or not isinstance(asset_index, int) or not 0 <= asset_index < visual_count:
             raise HTTPException(status_code=422, detail=f"Scene {index + 1} refers to an unavailable image.")
         motion = entry.get("motion", "slow_zoom")
-        if motion not in ALLOWED_MOTIONS:
+        if not isinstance(motion, str) or motion not in ALLOWED_MOTIONS:
             raise HTTPException(status_code=422, detail=f"Scene {index + 1} has an unsupported motion preset.")
         title = entry.get("title", "")
         if not isinstance(title, str) or len(title) > 100:
@@ -61,7 +62,7 @@ def build_scene_timeline(
             raise HTTPException(status_code=422, detail=f"Scene {index + 1} needs a positive duration in seconds.")
         else:
             scene_duration = float(raw_duration)
-        if scene_duration <= 0 or scene_duration > audio_duration:
+        if not math.isfinite(scene_duration) or scene_duration <= 0 or scene_duration > audio_duration:
             raise HTTPException(status_code=422, detail=f"Scene {index + 1} duration must be positive and fit inside the narration.")
         end = cursor + scene_duration
         if end > audio_duration + 0.25:
