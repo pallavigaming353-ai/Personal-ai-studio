@@ -247,3 +247,32 @@ def test_loss_rejects_batch_without_supervised_targets():
     labels = torch.full_like(tokens, -100)
     with pytest.raises(ValueError, match="no supervised target"):
         model(tokens, labels=labels)
+
+
+def test_checkpoint_loader_rejects_architecture_manifest_mismatch(tmp_path):
+    import hashlib
+    import json
+    from app.native_model import NativeModelUnavailable, load_native_model
+    try:
+        import torch  # noqa: F401
+    except ImportError:
+        pytest.skip("PyTorch optional dependency is not installed")
+
+    config = {
+        "vocab_size": 259, "d_model": 32, "n_heads": 4, "n_layers": 1,
+        "max_seq_len": 32, "dropout": 0.0, "n_kv_heads": 2,
+    }
+    (tmp_path / "config.json").write_text(json.dumps(config), encoding="utf-8")
+    weights = tmp_path / "model.pt"
+    weights.write_bytes(b"not-a-real-checkpoint")
+    digest = hashlib.sha256(weights.read_bytes()).hexdigest()
+    manifest = {
+        "format_version": 4,
+        "architecture": {**config, "max_seq_len": 64},
+        "tokenizer": {"type": "byte", "vocab_size": 259},
+        "weights_sha256": digest,
+    }
+    (tmp_path / "checkpoint_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(NativeModelUnavailable, match="architecture manifest"):
+        load_native_model(tmp_path)
