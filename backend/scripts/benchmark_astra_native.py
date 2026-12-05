@@ -28,11 +28,11 @@ def peak_rss_mb():
         return None
 
 
-def measure(model, input_ids, warmup, runs, new_tokens):
+def measure(model, input_ids, warmup, runs, new_tokens, quantize_kv_cache=False):
     def run():
         start=time.perf_counter()
         with torch.inference_mode():
-            output=model.generate(input_ids.clone(),max_new_tokens=new_tokens,temperature=0)
+            output=model.generate(input_ids.clone(),max_new_tokens=new_tokens,temperature=0,quantize_kv_cache=quantize_kv_cache)
         return time.perf_counter()-start, output.shape[1]-input_ids.shape[1]
     for _ in range(warmup):
         run()
@@ -57,6 +57,7 @@ def main():
     parser.add_argument("--warmup",type=int,default=2)
     parser.add_argument("--runs",type=int,default=5)
     parser.add_argument("--compare-int8",action="store_true",help="Also benchmark dynamic INT8 Linear layers on CPU")
+    parser.add_argument("--compare-kv-int8",action="store_true",help="Compare FP32 KV cache with optional per-token/per-head INT8 KV cache")
     parser.add_argument("--output",type=Path,default=Path("astra-native-benchmark.json"))
     args=parser.parse_args()
     if args.new_tokens<1 or args.warmup<0 or args.runs<1:
@@ -66,6 +67,14 @@ def main():
     if input_ids.shape[1]+args.new_tokens>model.config.max_seq_len:
         parser.error("Prompt plus requested generation exceeds model context length")
     results={"fp32":measure(model,input_ids,args.warmup,args.runs,args.new_tokens)}
+    if args.compare_kv_int8:
+        results["int8_kv_cache"]=measure(model,input_ids,args.warmup,args.runs,args.new_tokens,quantize_kv_cache=True)
+        fp=results["fp32"]["tokens_per_second"]; q=results["int8_kv_cache"]["tokens_per_second"]
+        results["int8_kv_cache_vs_fp32"]={
+            "throughput_ratio":q/fp if fp else None,
+            "latency_ratio":results["int8_kv_cache"]["mean_latency_seconds"]/results["fp32"]["mean_latency_seconds"] if results["fp32"]["mean_latency_seconds"] else None,
+            "note":"Measured on this run; INT8 cache stores quantized K/V plus FP32 per-token/head scales. Attention dequantizes cache values, so lower cache storage does not guarantee lower peak RSS or faster decoding."
+        }
     if args.compare_int8:
         quantize=getattr(torch.ao.quantization,"quantize_dynamic",None)
         if quantize is None:
@@ -88,7 +97,7 @@ def main():
       "parameter_count":sum(p.numel() for p in model.parameters()),
       "prompt_tokens":int(input_ids.shape[1]),"requested_new_tokens":args.new_tokens,
       "runs":args.runs,"warmup_runs":args.warmup,"results":results,
-      "note":"Peak RSS is process-wide high-water mark where available, not model-only memory. Compare only on the same hardware/software stack. Quantization can reduce weight storage but may not improve latency on every CPU."
+      "note":"Peak RSS is process-wide high-water mark where available, not model-only memory. Compare only on the same hardware/software stack. KV cache byte counts are tested separately; process peak RSS includes temporary dequantized tensors. Quantization can reduce storage but may not improve latency on every CPU."
     }
     args.output.parent.mkdir(parents=True,exist_ok=True)
     args.output.write_text(json.dumps(payload,indent=2),encoding="utf-8")
