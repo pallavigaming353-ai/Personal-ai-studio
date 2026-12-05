@@ -509,3 +509,16 @@ Do not train on private conversations or unlicensed copyrighted material. Keep s
 ### Chat history persistence notes
 
 The frontend cache is local to the browser profile and device. Clearing site data, using private browsing, switching browsers/devices or exhausting browser storage can remove that recovery copy. Server-side conversation history is stored in SQLite under the configured workspace directory. A cloud host with an ephemeral filesystem can lose SQLite data on restart/redeploy; use a persistent mounted disk or a managed database for durable remote history. No deployment or paid storage service is enabled by this code change.
+
+
+### ASTRA Native Training Benchmark v1
+
+Run a local synthetic compute benchmark from the `backend` directory:
+
+```bash
+python scripts/benchmark_astra_training.py --device cpu --precision fp32 --steps 20 --warmup-steps 3 --batch-size 1 --sequence-length 64 --d-model 64 --layers 2 --heads 4 --kv-heads 2 --threads 4 --output ./astra-training-benchmark.json
+```
+
+The benchmark performs actual forward/backward/optimizer steps on ASTRA Native, excludes warm-up steps from throughput timing, reports tokens/second and optimizer steps/second, records before/after process RSS when `psutil` is installed (and CUDA peak allocated memory on CUDA), measures validation loss on a separate deterministic synthetic token batch, and saves/reloads a temporary checkpoint to verify exact logits. It does not require a real corpus or write benchmark checkpoints into the repository.
+
+**Interpretation:** this is a training-engine and checkpoint-integrity benchmark only. Synthetic tokens do not measure language learning, factuality, safety, multilingual competence or generalization. For model-quality evaluation, train on a legally usable corpus that has passed ASTRA's preparation and quality-approval gates, then run `scripts/evaluate_astra_native.py` on the exact held-out validation split. Compare throughput only on the same machine, PyTorch build, thread settings and thermal conditions. CPU RSS is sampled before/after, not a true peak-RSS measurement.
