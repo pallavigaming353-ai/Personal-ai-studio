@@ -204,6 +204,7 @@
     .app-menu-toggle{display:grid;place-items:center;width:38px;height:38px;flex:none;font-size:18px;border-color:transparent}
     .app-menu-toggle:hover{background:#ffffff0b}
     .topbar-brand{flex:none}
+    .topbar .primary-nav{display:flex}
     .primary-nav{margin-left:auto;margin-right:auto;display:flex}
     .primary-nav button{min-width:76px;padding:9px 22px}
     .top-actions{margin-left:auto;min-width:0}
@@ -442,7 +443,7 @@ if(sharedChatSidebar&&appSidebar){
 const historyToggle=$('toggleHistory');
 const menuToggle=$('appMenuToggle');
 const drawerBackdrop=$('drawerBackdrop');
-const appSidebar=document.querySelector('.shell > .sidebar');
+
 function setDrawerOpen(open){
  if(!appSidebar)return;
  appSidebar.classList.toggle('drawer-open',open);
