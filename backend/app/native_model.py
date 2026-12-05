@@ -1,6 +1,7 @@
 """ASTRA Native: RoPE + RMSNorm + SwiGLU decoder with KV-cache inference."""
 from __future__ import annotations
 import hashlib, json, math
+from functools import lru_cache
 from pathlib import Path
 try:
     import torch
@@ -430,8 +431,36 @@ def load_native_model(model_dir,device="cpu"):
     model=ASTRAForCausalLM(config); model.load_state_dict(torch.load(weights,map_location=device,weights_only=True)); model.to(device).eval()
     return model,tokenizer
 
+def _checkpoint_file_signature(model_dir):
+    """Return a cheap local-file identity used to invalidate the inference cache."""
+    directory = Path(model_dir)
+    names = ("config.json", "model.pt", "checkpoint_manifest.json", "astra_bpe.json")
+    signature = []
+    for name in names:
+        path = directory / name
+        try:
+            stat = path.stat()
+            signature.append((name, stat.st_mtime_ns, stat.st_size, getattr(stat, "st_ino", 0)))
+        except OSError:
+            signature.append((name, None, None, None))
+    return tuple(signature)
+
+
+@lru_cache(maxsize=2)
+def _load_native_model_cached(model_dir, device, file_signature):
+    # The regular loader still verifies manifest and SHA-256 on every cache miss.
+    return load_native_model(model_dir, device=device)
+
+
+def clear_native_model_cache():
+    """Release cached model weights; useful after explicit model-management actions."""
+    _load_native_model_cached.cache_clear()
+
+
 def generate_local(prompt,model_dir,max_new_tokens=256):
-    model,tokenizer=load_native_model(model_dir)
+    resolved_dir = str(Path(model_dir).expanduser().resolve())
+    signature = _checkpoint_file_signature(resolved_dir)
+    model,tokenizer=_load_native_model_cached(resolved_dir,"cpu",signature)
     ids=torch.tensor([tokenizer.encode(prompt)],dtype=torch.long)
     if ids.shape[1]>model.config.max_seq_len: ids=ids[:,-model.config.max_seq_len:]
     output=model.generate(ids,max_new_tokens=max_new_tokens)
