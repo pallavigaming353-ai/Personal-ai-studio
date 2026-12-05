@@ -6,8 +6,8 @@
 
 | Area | Current implementation |
 |---|---|
-| Default model runtime | Local Ollama |
-| Default model ID | `qwen2.5:3b` (must be installed locally) |
+| Default model runtime | ASTRA Native (local experimental transformer; requires trained checkpoint) |
+| Default model ID | `astra-native` (train locally before inference) |
 | Optional remote runtime | OpenAI-compatible API adapter, explicitly configured |
 | Provider switching | Manual configuration only; no automatic fallback |
 | Chat | Implemented with persistent SQLite conversations |
@@ -18,7 +18,7 @@
 | Audio intelligence | No ASR or forced alignment yet; subtitle timing is estimated |
 | Visual generation | No scene-aware AI footage generation yet |
 | Security | Loopback-only without key; remote API requires `ASTRA_ACCESS_KEY`; CORS is allowlist-based |
-| Training | No ASTRA foundation-model training or automatic weight updates |
+| Training | ASTRA Native from-scratch experimental training pipeline added; no production-grade trained weights included |
 
 **Current engineering branch:** `feature/astra-ai-6.2-hybrid`. Do not develop directly on `main`.
 
@@ -415,3 +415,39 @@ The evidence database is `astra_evidence.sqlite3` under the configured workspace
 ## Model Gateway hardening
 
 The server validates provider selection (`ollama` or `openai_compatible`), absolute HTTP(S) provider base URLs, configured model identifiers and a positive request timeout capped at 600 seconds. Model output is capped by `MODEL_MAX_OUTPUT_TOKENS` (128–8192; default 2048). Arbitrary request-time model overrides are rejected; provider/model changes must be made in server configuration. Cloud authentication, rate-limit, HTTP and malformed-response failures are returned as generic safe errors without reflecting provider response bodies or secrets.
+
+
+## ASTRA Native — first from-scratch model engineering milestone
+
+ASTRA now has an experimental decoder-only Transformer architecture implemented directly in this repository. It does not load Qwen, Llama, GPT, Ollama or a hosted model. The architecture uses:
+- UTF-8 byte-level tokenization (259 token IDs including special tokens), preserving Hindi, English and mixed-script text without a downloaded tokenizer.
+- Learned token and position embeddings, causal Transformer encoder blocks, layer normalization and a tied language-model head.
+- Next-token training with AdamW, gradient clipping and a local checkpoint format.
+- CPU inference and local checkpoint loading.
+
+**This is an architecture and training pipeline—not yet a useful conversational model.** No trained weights or training corpus are included. A randomly initialized model produces low-quality output. The model must be trained on a legally usable, carefully curated multilingual corpus, then evaluated, instruction-tuned and safety-tested before being treated as an assistant. A byte tokenizer is a deliberately simple bootstrap; it is inefficient compared with a trained subword tokenizer.
+
+### Train the first local checkpoint
+
+Install the optional PyTorch dependency in the backend environment:
+
+```bash
+python -m pip install -e ".[local-model]"
+```
+
+Place licensed plain-text training documents in a local folder, then run:
+
+```bash
+python scripts/train_astra_native.py --corpus ./training_corpus --output ../workspaces/astra-native --steps 2000 --batch-size 8 --sequence-length 256
+```
+
+The checkpoint is saved locally as `config.json`, `model.pt` and `training_manifest.json`. Keep training data and checkpoints out of Git unless there is a deliberate, reviewed reason to version them. Never use private user conversations, personal data or copyrighted material without a valid legal basis and explicit authorization.
+
+The default runtime is now `astra_native`. Until a checkpoint exists, chat returns an explicit “training required” error; it does not silently fall back to Ollama or a cloud API. Optional Ollama and OpenAI-compatible adapters remain available only when explicitly configured.
+
+### Current model limitations
+
+- No trained checkpoint is shipped; ASTRA Native cannot yet produce useful answers.
+- No GPU acceleration, distributed training, tokenizer training, instruction tuning, preference optimization, retrieval-augmented generation or evaluation harness is implemented in this first milestone.
+- The starter architecture is intentionally small and experimental; it is not comparable to frontier assistants.
+- Training quality depends on corpus quality, diversity, licensing, compute and evaluation. Do not claim multilingual competence until benchmarked separately for each language and task.
