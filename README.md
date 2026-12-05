@@ -228,3 +228,15 @@ The runner saves prompts, model answers, criteria and an empty human-review scor
 Available categories: `reasoning`, `coding`, `cybersecurity`, `grounding`, `multilingual`, `instruction_following`.
 
 The environment template is `backend/.env.example`; copy it to `.env` and set `OLLAMA_MODEL` to a model that is actually installed on the target machine. Do not change the selected model without checking available system memory first.
+
+
+## ChatGPT-style workspace navigation
+
+The web UI now provides a conversation workspace with:
+- Persistent chat history backed by local SQLite, including conversation titles and full turn retrieval.
+- New chat creation and switching between previous conversations.
+- Project folders that can be created, used to filter chats, and assigned to or removed from conversations.
+- Chat and Work navigation: Chat opens the conversation workspace; Work opens the existing Documentary Studio.
+- Automatic restoration of the last active conversation in the browser.
+
+Project and conversation APIs: `GET/POST /api/projects`, `DELETE /api/projects/{id}`, `GET/POST /api/conversations`, `GET /api/conversations/{id}`, `PATCH /api/conversations/{id}/project`, and `DELETE /api/conversations/{id}`. Deleting a project moves its conversations back to All chats rather than deleting the conversations. Storage remains local to the configured SQLite workspace; there is no account login or cross-device sync in this milestone.
