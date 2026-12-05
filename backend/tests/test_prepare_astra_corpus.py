@@ -1,4 +1,5 @@
 import json
+import hashlib
 
 import pytest
 
@@ -22,7 +23,7 @@ def write_sources(root):
             {"role": "user", "content": "Explain how secure software engineering works."},
             {"role": "assistant", "content": "Secure engineering uses threat models, testing, and review."},
         ]
-    }) + "\\n", encoding="utf-8")
+    }) + "\n", encoding="utf-8")
 
 
 def test_preparation_is_deterministic_and_separates_documents(tmp_path):
@@ -52,7 +53,7 @@ def test_exact_and_normalized_duplicates_are_removed(tmp_path):
 def test_jsonl_schema_rejects_malformed_records_and_reports_them(tmp_path):
     source = tmp_path / "source"
     source.mkdir()
-    (source / "bad.jsonl").write_text('{"messages":[{"role":"alien","content":"bad"}]}\\n', encoding="utf-8")
+    (source / "bad.jsonl").write_text('{"messages":[{"role":"alien","content":"bad"}]}\n', encoding="utf-8")
     (source / "a.txt").write_text("A long enough document for ASTRA corpus preparation and validation.", encoding="utf-8")
     (source / "b.txt").write_text("Another long enough document for ASTRA corpus preparation and validation.", encoding="utf-8")
     manifest = prepare(source, tmp_path / "out", min_chars=20)
@@ -63,7 +64,7 @@ def test_jsonl_schema_rejects_malformed_records_and_reports_them(tmp_path):
 def test_invalid_jsonl_is_reported_without_aborting_other_sources(tmp_path):
     source = tmp_path / "source"
     source.mkdir()
-    (source / "bad.jsonl").write_text("{not-json}\\n", encoding="utf-8")
+    (source / "bad.jsonl").write_text("{not-json}\n", encoding="utf-8")
     (source / "a.txt").write_text("A long enough document for ASTRA corpus preparation and validation.", encoding="utf-8")
     (source / "b.txt").write_text("Another long enough document for ASTRA corpus preparation and validation.", encoding="utf-8")
     manifest = prepare(source, tmp_path / "out", min_chars=20)
@@ -90,7 +91,6 @@ def test_empty_or_single_document_corpus_fails_clearly(tmp_path):
 
 
 def test_manifest_hashes_match_prepared_files(tmp_path):
-    import hashlib
     source = tmp_path / "source"
     write_sources(source)
     output = tmp_path / "prepared"
