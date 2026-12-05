@@ -59,6 +59,10 @@ X-ASTRA-KEY: <server access key>
 
 Tool paths are relative to the registered HTTPS base URL. Path placeholders such as `/repos/{owner}/{repo}` must be declared in the input schema. Input properties currently support string, integer, number and boolean types, with optional enum values.
 
+## Tool discovery catalog
+
+`GET /api/connectors/catalog` returns enabled connector tools as function-definition metadata, without credentials. This is the interface for a future ASTRA tool-calling orchestrator; the current chat runtime does not execute this catalog automatically.
+
 ## Invoke a read-only tool
 
 ```http
