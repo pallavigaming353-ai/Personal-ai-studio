@@ -439,4 +439,7 @@ def render_documentary_video(
         "caption_style": caption_style,
         "render_style": "timed_scene_timeline_with_animated_motion_graphics_and_animated_captions" if timeline else "navy_motion_background_with_animated_captions",
         "motion_graphics": sorted({scene.get("graphic", "none") for scene in timeline if scene.get("graphic", "none") != "none"}),
+        "background_music": background_music is not None,
+        "music_ducking": background_music is not None and duck_music,
+        "sound_effect": sound_effect is not None,
     }
