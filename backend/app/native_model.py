@@ -94,7 +94,7 @@ if torch is not None:
                 loss = nn.functional.cross_entropy(
                     logits[:, :-1, :].contiguous().view(-1, self.config.vocab_size),
                     labels[:, 1:].contiguous().view(-1),
-                    ignore_index=PAD_ID,
+                    ignore_index=-100,
                 )
             return {"logits": logits, "loss": loss}
 
