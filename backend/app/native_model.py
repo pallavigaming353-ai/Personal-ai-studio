@@ -72,7 +72,7 @@ if torch is not None:
         dim=x.size(-1)
         inv_freq=1.0/(10000**(torch.arange(0,dim,2,device=x.device,dtype=torch.float32)/dim))
         angles=positions.to(torch.float32).unsqueeze(-1)*inv_freq
-        angles=torch.cat((angles,angles),dim=-1).unsqueeze(1)
+        angles=torch.cat((angles,angles),dim=-1).unsqueeze(0).unsqueeze(0)
         cos=angles.cos().to(dtype=x.dtype); sin=angles.sin().to(dtype=x.dtype)
         return x*cos+_rotate_half(x)*sin
 
