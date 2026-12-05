@@ -30,8 +30,6 @@ def sha256_file(path: Path) -> str:
 
 def sample_batch(stream: torch.Tensor, labels: torch.Tensor, batch_size: int, sequence_length: int):
     max_start = len(stream) - sequence_length - 1
-    valid_starts = torch.where((labels[1:sequence_length + 1] != -100).any())[0]
-    del valid_starts  # Validity is checked per sampled window below.
     starts = []
     attempts = 0
     while len(starts) < batch_size and attempts < batch_size * 100:
@@ -48,7 +46,7 @@ def sample_batch(stream: torch.Tensor, labels: torch.Tensor, batch_size: int, se
 
 def encode_document(text: str, tokenizer: ByteTokenizer):
     """Encode role-marked text; compute loss only on assistant content and its EOS."""
-    matches = list(re.finditer(r"(?m)^<\\|(system|user|assistant)\\|>\\n", text))
+    matches = list(re.finditer(r"(?m)^<\|(system|user|assistant)\|>\n", text))
     if not matches:
         # Plain-text corpora remain supported as base-model pretraining data.
         ids = tokenizer.encode(text)
@@ -219,7 +217,8 @@ def main():
 
     manifest = {
         "architecture": "ASTRAForCausalLM",
-        "tokenizer": "UTF-8 byte-level; vocabulary 259",\n        "loss_masking": "assistant content and assistant EOS only for role-marked JSONL; plain text documents use all-token loss",
+        "tokenizer": "UTF-8 byte-level; vocabulary 259",
+        "loss_masking": "assistant content and assistant EOS only for role-marked JSONL; plain text documents use all-token loss",
         "training_from_scratch": True,
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "corpus_file_count": len(usable),
