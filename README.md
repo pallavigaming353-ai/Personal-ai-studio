@@ -1,4 +1,102 @@
-# Personal AI Studio — ASTRA AI 6.2
+# ASTRA AI 6.2 — Personal AI Studio
+
+> **Read this first:** ASTRA is an AI application and orchestration layer, not a newly trained foundation model. The selected model (currently Ollama/Qwen by default) generates the language output; ASTRA supplies the system instructions, provider connection, chat history, user-managed memory, documentary workflows, API, safety boundaries and user interface.
+
+## Current status at a glance
+
+| Area | Current implementation |
+|---|---|
+| Default model runtime | Local Ollama |
+| Default model ID | `qwen2.5:3b` (must be installed locally) |
+| Optional remote runtime | OpenAI-compatible API adapter, explicitly configured |
+| Provider switching | Manual configuration only; no automatic fallback |
+| Chat | Implemented with persistent SQLite conversations |
+| Memory | User-created/listed/deleted notes; not automatic learning |
+| Documentary writing | Research brief, script, scene plan, Shorts and SEO drafts |
+| Video | Local FFmpeg 1080p/30fps waveform-background renderer |
+| Evidence research | Live web research, source retrieval and claim ledger are not implemented yet |
+| Audio intelligence | No ASR or forced alignment yet; subtitle timing is estimated |
+| Visual generation | No scene-aware AI footage generation yet |
+| Security | Loopback-only without key; remote API requires `ASTRA_ACCESS_KEY`; CORS is allowlist-based |
+| Training | No ASTRA foundation-model training or automatic weight updates |
+
+**Current engineering branch:** `feature/astra-ai-6.2-hybrid`. Do not develop directly on `main`.
+
+## What is the “model” inside ASTRA?
+
+There are two different things:
+
+1. **The language model (the actual generator):** Qwen or another model selected through Ollama, or a model exposed by a configured OpenAI-compatible provider. It predicts and generates the response tokens.
+2. **ASTRA (the application):** the software around that generator. It builds trusted instructions, sends conversation context, retrieves explicitly saved memory, selects the configured provider, exposes the API/UI, and runs documentary workflows.
+
+ASTRA does not currently train its own neural-network weights. Changing the system prompt, adding memory, or changing a model setting does not train the model. It changes the application context or the selected inference model.
+
+### Current default model
+
+- Provider: `ollama`
+- Model ID: `qwen2.5:3b`
+- Ollama endpoint: `http://127.0.0.1:11434`
+- Install command: `ollama pull qwen2.5:3b`
+
+The default is a small local model chosen as a starter for modest hardware. It is not equivalent to a frontier hosted model. It may be weaker at complex reasoning, long context, nuanced Hindi, coding and factual recall. ASTRA's professional system prompt can improve task framing and response discipline; it cannot make a small model acquire capabilities it does not have.
+
+### How to choose a different model
+
+Install a model that fits available RAM/VRAM, then set `OLLAMA_MODEL` in `backend/.env` to its exact installed Ollama model ID. Restart the backend and confirm it appears in the System status model list. Do not assume a larger parameter count is automatically better: quantization, context length, memory bandwidth, model quality and task performance matter.
+
+For a cloud model, set `MODEL_PROVIDER=openai_compatible`, configure the provider's base URL, model ID and server-side API key. This can incur provider charges. ASTRA makes no automatic provider fallback and does not silently switch models. Check provider pricing and free quotas independently before enabling it. Never put a provider API key in the browser or commit it to GitHub.
+
+### What makes ASTRA different from just chatting with a model?
+
+ASTRA currently adds:
+- A fixed application-level system prompt defining response, evidence, safety and privacy expectations.
+- SQLite conversation history and explicitly user-managed memory.
+- A provider adapter so local Ollama and compatible hosted endpoints use one application interface.
+- Documentary drafting stages for the Decode Cyber Crime workflow.
+- An initial local FFmpeg render endpoint.
+- Human fact-check status for generated documentary drafts.
+- An offline-first human-reviewed evaluation benchmark.
+
+These are application capabilities, not proof that the underlying model is always correct. ASTRA does not yet have a live evidence retrieval system, independent fact verifier, autonomous agent tool execution, ASR pipeline, scene-aware footage generation or editable multi-track timeline composer.
+
+## Model and application flow
+
+```text
+Browser / iPhone PWA
+        |
+        v
+ASTRA FastAPI backend
+        |
+        +--> Trusted ASTRA system instructions
+        +--> Conversation history (SQLite)
+        +--> User-managed memory (SQLite)
+        |
+        v
+Provider runtime (one explicitly selected)
+        |
+        +--> Local Ollama --> installed local model
+        |
+        +--> OpenAI-compatible API --> configured hosted model
+        |
+        v
+Generated response --> ASTRA API --> Browser
+```
+
+For documentary work, ASTRA currently sends a stage-specific prompt and your topic/context to the selected model. The returned material is a draft. A research brief generated without retrieved sources is a research plan, not completed research. A scene plan is text direction, not actual scene footage.
+
+## Security behaviour after hardening
+
+- `/health` is public for connection checks.
+- With no `ASTRA_ACCESS_KEY`, `/api/*` is available only to loopback clients (localhost). Non-loopback clients receive HTTP 503.
+- When `ASTRA_ACCESS_KEY` is configured, every non-OPTIONS `/api/*` request must include the matching `X-ASTRA-KEY`; missing or incorrect keys receive HTTP 401.
+- CORS is disabled for cross-origin access by default. Configure exact frontend origins in `CORS_ALLOWED_ORIGINS` (comma-separated). Do not use `*`.
+- Browser-based remote access requires HTTPS, an exact CORS origin and a strong server-side access key.
+- The chat request schema rejects caller-supplied `system_prompt`; client text cannot add a second system-role message.
+- Ollama port 11434 must never be exposed directly to the internet.
+
+**Important limitation:** the current access key is a single shared application key, not user accounts, role-based access control or per-user data isolation. Do not treat this milestone as a production multi-user security system. Reverse-proxy and deployment networking must be tested before public exposure.
+
+
 A local-first AI assistant and Decode Cyber Crime documentary drafting workspace. This milestone uses Ollama on your own computer and requires no paid model API.
 
 ## Working in this milestone
@@ -61,7 +159,7 @@ Edit backend/.env:
 - POST /api/documentary/generate with JSON {"topic":"UPI fraud","stage":"script","language":"Hindi"}
 
 ## Boundaries and next milestones
-This is a working local MVP, not a newly trained foundation model or a reproduction of a proprietary GPT model. The model can be wrong; verify cybercrime facts against primary sources. Live web research/citations, persistent conversation memory, authentication, voice generation, scene-aware AI footage generation and cloud deployment are planned, not implemented in this commit. The first local FFmpeg audio-to-video renderer is implemented, but it uses estimated subtitle timing and a waveform visual rather than generated footage. Do not expose the local API publicly without authentication and HTTPS.
+This is a working local MVP, not a newly trained foundation model or a reproduction of a proprietary GPT model. The model can be wrong; verify cybercrime facts against primary sources. Live web research/citations, voice generation, scene-aware AI footage generation and a production multi-user authentication system remain planned. Persistent conversation memory and a basic shared-key API gate are implemented; neither is automatic learning nor full account security. The first local FFmpeg audio-to-video renderer is implemented, but it uses estimated subtitle timing and a waveform visual rather than generated footage. Do not expose the local API publicly without authentication and HTTPS.
 
 Development branch: feature/astra-ai-6.2-hybrid, based on develop/ai-platform-foundation. Main remains untouched.
 
@@ -85,7 +183,7 @@ You can edit and run this project from Safari on an iPhone. Codespaces has a fre
 
 ### Important: model inference in Codespaces
 
-The Codespaces workspace is a development/test environment, not a free GPU model host. The initial AI chat endpoint still expects an Ollama server at the configured URL. Without an Ollama instance, the health page and automated API tests work, but live model responses return a clear connection error. For actual inference at zero API cost, run Ollama on your own computer when available, or connect to a separately controlled machine you own. Never expose Ollama port 11434 publicly.
+The Codespaces workspace is a development/test environment, not a free GPU model host. When `MODEL_PROVIDER=ollama`, the AI chat endpoint expects an Ollama server at the configured URL. If the OpenAI-compatible provider is explicitly selected, it uses that configured endpoint instead. Without an Ollama instance, the health page and automated API tests work, but live model responses return a clear connection error. For actual inference at zero API cost, run Ollama on your own computer when available, or connect to a separately controlled machine you own. Never expose Ollama port 11434 publicly.
 
 ### Run tests in Codespaces
 
@@ -255,7 +353,7 @@ For remote use while keeping inference on the laptop:
 
 To install the web app on iPhone, open its HTTPS website in Safari and use Share → Add to Home Screen. On Android, use the browser's Install app / Add to Home screen option. This PWA shell does not provide background model inference or cloud-synced storage.
 
-Security: the backend checks `X-ASTRA-KEY` on `/api/*` routes when `ASTRA_ACCESS_KEY` is configured. The health endpoint is intentionally public for connection testing. CORS is enabled for the standalone web origin; keep the access key private and use HTTPS only.
+Security: `/health` is public. Without `ASTRA_ACCESS_KEY`, API routes are loopback-only; non-loopback clients are denied. When configured, the key is required on every non-OPTIONS `/api/*` request. CORS allows only origins listed in `CORS_ALLOWED_ORIGINS`; same-origin use needs no CORS entry. For remote browser access, configure the exact frontend origin, use HTTPS, and keep the shared access key private.
 
 
 ## ASTRA Intelligence Core — provider-independent runtime
