@@ -62,6 +62,10 @@ A low perplexity does not establish factual accuracy, reasoning ability, safe be
 
 No pretrained third-party model weights or external LLM API are required by the ASTRA Native runtime. Legacy Ollama and OpenAI-compatible adapter code remains in the repository for compatibility, but the default `MODEL_PROVIDER=astra_native` path does not call those services or fall back to them.
 
+## Documentary audio mixing
+
+The documentary renderer accepts optional user-supplied background music and one sound-effect track. Background music loops to narration length, supports a configurable gain and optional narration-driven sidechain ducking. A sound effect supports configurable gain and start offset. The final narration/music/SFX mix is encoded into the MP4; no external audio service is required. Only upload audio you have permission to use.
+
 ## Documentary video compositor\n\nThe Work studio supports a reviewed scene timeline with per-scene motion (slow zoom, pan left/right or static) and optional animated overlays: security notification, message reveal, evidence highlight and illustrative data chart. These are composited with FFmpeg over uploaded or ASTRA-generated illustrative scene graphics. They are visual storytelling devices, not verified evidence or screenshots. The renderer also detects clear audio pauses to adjust scene cuts when possible; subtitle timing remains estimated from script text and is not speech recognition or forced alignment. FFmpeg must be installed on the backend with `libx264`, `libass`, `drawtext`, `drawbox`, `zoompan` and `showwaves` support.\n\n## Model and application flow
 
 ```text
