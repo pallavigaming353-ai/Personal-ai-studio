@@ -23,6 +23,7 @@ from .memory import (
     list_memories,
     list_projects,
     move_conversation,
+    rename_conversation,
     recent_turns,
     save_turn,
 )
@@ -32,6 +33,7 @@ from .schemas import (
     ChatRequest,
     ConversationCreateRequest,
     ConversationMoveRequest,
+    ConversationRenameRequest,
     DocumentaryRequest,
     MemoryCreateRequest,
     ProjectCreateRequest,
@@ -248,6 +250,20 @@ def conversation_detail(conversation_id: str):
     if not item:
         raise HTTPException(status_code=404, detail="Conversation not found")
     return item
+
+
+@app.patch("/api/conversations/{conversation_id}", tags=["assistant"])
+def rename_chat(conversation_id: str, request: ConversationRenameRequest):
+    try:
+        UUID(conversation_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="conversation_id must be a valid UUID") from exc
+    try:
+        if not rename_conversation(conversation_id, request.title):
+            raise HTTPException(status_code=404, detail="Conversation not found")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"updated": True, "id": conversation_id, "title": request.title.strip()}
 
 
 @app.patch("/api/conversations/{conversation_id}/project", tags=["assistant"])
