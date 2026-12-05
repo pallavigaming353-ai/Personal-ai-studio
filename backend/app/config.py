@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     model_top_p: float = Field(default=0.9, gt=0.0, le=1.0)
     model_repeat_penalty: float = Field(default=1.08, ge=0.5, le=2.0)
     workspace_dir: str = "../workspaces"
+    astra_access_key: str = ""
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
