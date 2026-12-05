@@ -276,9 +276,9 @@ def render_documentary_video(
                     )
                 elif graphic == "data_chart":
                     visual_filter += (
-                        f",drawbox=x=w*0.14:y=h*0.60+h*0.19*(1-min(n/18,1)):w=w*0.18:h='h*0.19*min(n/18,1)':color=0xD9B66F@0.90:t=fill:enable='{graphic_enable}'"
-                        f",drawbox=x=w*0.40:y=h*0.48+h*0.31*(1-min(n/24,1)):w=w*0.18:h='h*0.31*min(n/24,1)':color=0x35C5D8@0.90:t=fill:enable='{graphic_enable}'"
-                        f",drawbox=x=w*0.66:y=h*0.34+h*0.45*(1-min(n/30,1)):w=w*0.18:h='h*0.45*min(n/30,1)':color=0xFF5364@0.90:t=fill:enable='{graphic_enable}'"
+                        f",drawbox=x=w*0.14:y='h*0.60+h*0.19*(1-min(n/18,1))':w=w*0.18:h='h*0.19*min(n/18,1)':color=0xD9B66F@0.90:t=fill:enable='{graphic_enable}'"
+                        f",drawbox=x=w*0.40:y='h*0.48+h*0.31*(1-min(n/24,1))':w=w*0.18:h='h*0.31*min(n/24,1)':color=0x35C5D8@0.90:t=fill:enable='{graphic_enable}'"
+                        f",drawbox=x=w*0.66:y='h*0.34+h*0.45*(1-min(n/30,1))':w=w*0.18:h='h*0.45*min(n/30,1)':color=0xFF5364@0.90:t=fill:enable='{graphic_enable}'"
                     )
                 else:
                     slide_x = "'-w*0.90+w*0.96*min(n/14,1)'"
