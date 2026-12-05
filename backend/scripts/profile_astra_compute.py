@@ -78,12 +78,12 @@ def estimate_training_memory(vocab_size: int, d_model: int, layers: int,
 
 def detect_hardware() -> dict:
     info = {"platform": platform.platform(), "python": platform.python_version(),
-            "cpu_count": os.cpu_count(), "system_memory_gib": None,
+            "cpu_count": os.cpu_count(), "system_memory_gib": None, "system_available_memory_gib": None,
             "torch_available": False, "cuda_available": False,
             "cuda_devices": [], "mps_available": False}
     try:
         import psutil
-        info["system_memory_gib"] = round(psutil.virtual_memory().total / (1024 ** 3), 2)
+        vm = psutil.virtual_memory()\n        info["system_memory_gib"] = round(vm.total / (1024 ** 3), 2)\n        info["system_available_memory_gib"] = round(vm.available / (1024 ** 3), 2)
     except ImportError:
         if hasattr(os, "sysconf"):
             try:
@@ -104,7 +104,7 @@ def detect_hardware() -> dict:
                 status = MemoryStatus()
                 status.length = ctypes.sizeof(status)
                 if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-                    info["system_memory_gib"] = round(status.total_phys / (1024 ** 3), 2)
+                    info["system_memory_gib"] = round(status.total_phys / (1024 ** 3), 2)\n                    info["system_available_memory_gib"] = round(status.avail_phys / (1024 ** 3), 2)
             except (AttributeError, OSError):
                 pass
     try:
@@ -141,9 +141,9 @@ def build_plan(args) -> dict:
         )
     detected_gib = None
     if resolved_device == "cuda" and hardware["cuda_devices"]:
-        detected_gib = hardware["cuda_devices"][0]["total_memory_gib"]
+        detected_gib = hardware["cuda_devices"][0]["free_memory_gib"]
     elif resolved_device in {"cpu", "mps"}:
-        detected_gib = hardware["system_memory_gib"]
+        detected_gib = hardware["system_available_memory_gib"]
     budget = args.memory_budget_gib if args.memory_budget_gib is not None else (
         detected_gib * 0.75 if detected_gib is not None else None
     )
