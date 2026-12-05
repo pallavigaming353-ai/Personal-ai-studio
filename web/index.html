@@ -342,6 +342,7 @@
           <div class="card" style="padding:16px">
             <p class="muted" style="font-size:12px;margin:0 0 10px">Upload your narration and use the approved narration script. ASTRA renders a branded 1080p motion-graphics video with estimated subtitles.</p>
             <label for="narrationFile">NARRATION AUDIO</label><input id="narrationFile" type="file" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,audio/*">
+            <div class="field-row"><div><label for="videoTitle">DOCUMENTARY TITLE</label><input id="videoTitle" maxlength="120" value="Decode Cyber Crime Documentary" placeholder="Enter documentary title"></div><div><label for="videoAspect">VIDEO FORMAT</label><select id="videoAspect"><option value="16:9" selected>16:9 · YouTube landscape</option><option value="9:16">9:16 · Shorts / Reels</option><option value="1:1">1:1 · Square</option></select></div></div>
             <label for="videoScript">DOCUMENTARY SCRIPT</label><textarea id="videoScript" maxlength="100000" placeholder="Paste the exact narration script here…"></textarea>
             <div class="form-actions"><button class="btn" id="useDraft">Use generated narration</button><button class="btn small" id="copyNarration">Copy narration</button><button class="btn primary" id="renderVideo">Render 1080p MP4 ↗</button></div>
             <div class="status-line" id="videoStatus" aria-live="polite">Requires FFmpeg and FFprobe on the connected ASTRA backend. The browser does not render the video.</div>
@@ -708,7 +709,7 @@ $('renderVideo').addEventListener('click',async()=>{
   const audio=$('narrationFile').files[0],script=$('videoScript').value.trim(),button=$('renderVideo');
   if(!audio){$('videoStatus').textContent='Choose a narration audio file first.';return}
   if(!script){$('videoStatus').textContent='Paste your documentary script first.';return}
-  const form=new FormData();form.append('audio',audio);form.append('script',script);
+  const form=new FormData();form.append('audio',audio);form.append('script',script);form.append('title',$('videoTitle').value.trim()||'Decode Cyber Crime Documentary');form.append('aspect_ratio',$('videoAspect').value);
   button.disabled=true;$('videoDownload').hidden=true;$('videoStatus').textContent='Rendering locally. Longer narration can take several minutes…';
   try{
     const response=await apiFetch('/api/video/render',{method:'POST',body:form});
@@ -717,7 +718,7 @@ $('renderVideo').addEventListener('click',async()=>{
     if(link.dataset.url)URL.revokeObjectURL(link.dataset.url);
     link.href=url;link.dataset.url=url;link.hidden=false;
     const duration=response.headers.get('X-ASTRA-Duration-Seconds');
-    $('videoStatus').textContent='Render complete · '+(duration?duration+' seconds · ':'')+'1080p MP4 · subtitles estimated from script.';
+    $('videoStatus').textContent='Render complete · '+(duration?duration+' seconds · ':'')+($('videoAspect').value==='9:16'?'1080×1920':$('videoAspect').value==='1:1'?'1080×1080':'1920×1080')+' MP4 · estimated subtitles.';
   }catch(e){$('videoStatus').textContent='Render failed: '+e.message}
   finally{button.disabled=false}
 });
