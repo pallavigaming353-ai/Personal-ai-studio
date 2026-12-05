@@ -205,9 +205,8 @@
     <div class="sidebar-workspace" aria-label="Workspace navigation">
       <button class="workspace-nav active" data-workspace-page="assistant"><span class="nav-glyph">＋</span><span class="nav-label">New chat</span></button>
       <button class="workspace-nav" id="globalSearchButton"><span class="nav-glyph">⌕</span><span class="nav-label">Search chats</span><span class="nav-note">⌘K</span></button>
-      <div class="sidebar-group-label">WORKSPACE</div>
-      <button class="workspace-nav" data-workspace-page="assistant" data-scroll-target="projectList"><span class="nav-glyph">▣</span><span class="nav-label">Projects</span></button>
-      <button class="workspace-nav" data-workspace-page="assistant" data-scroll-target="historyList"><span class="nav-glyph">◷</span><span class="nav-label">Recent chats</span></button>
+    </div>
+    <div class="sidebar-tools" aria-label="Tools navigation">
       <div class="sidebar-divider"></div>
       <div class="sidebar-group-label">TOOLS</div>
       <button class="workspace-nav" data-workspace-page="connectors"><span class="nav-glyph">⌘</span><span class="nav-label">Plugins</span></button>
@@ -392,7 +391,7 @@ document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=
 const sharedChatSidebar=document.querySelector('#page-assistant .chat-sidebar');
 const appSidebar=document.querySelector('.shell > .sidebar');
 if(sharedChatSidebar&&appSidebar){
- appSidebar.insertBefore(sharedChatSidebar,appSidebar.querySelector('.sidebar-bottom'));
+ appSidebar.insertBefore(sharedChatSidebar,appSidebar.querySelector('.sidebar-tools'));
  document.querySelector('#page-assistant .chat-layout')?.classList.add('workspace-sidebar-moved');
 }
 const historyToggle=$('toggleHistory');
