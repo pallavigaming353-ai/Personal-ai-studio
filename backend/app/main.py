@@ -155,7 +155,7 @@ async def assistant_chat(request: ChatRequest):
     save_turn(conversation_id, "assistant", answer)
     return {
         "conversation_id": conversation_id,
-        "model": request.model or ("astra-native" if settings.model_provider == "astra_native" else settings.ollama_model),
+        "model": request.model or (\n            "astra-native" if settings.model_provider == "astra_native"\n            else settings.ollama_model if settings.model_provider == "ollama"\n            else settings.compatible_model\n        ),
         "answer": answer,
         "history_turns_in_context": len(messages) - 2,
     }
@@ -285,7 +285,7 @@ async def generate_documentary(request: DocumentaryRequest):
         return {
             "stage": request.stage,
             "topic": request.topic,
-            "model": request.model or settings.ollama_model,
+            "model": request.model or (\n                "astra-native" if settings.model_provider == "astra_native"\n                else settings.ollama_model if settings.model_provider == "ollama"\n                else settings.compatible_model\n            ),
             "draft": draft,
             "publication_status": "DRAFT_REQUIRES_HUMAN_FACT_CHECK",
         }
