@@ -361,3 +361,31 @@ def test_native_loader_loads_astra_bpe_checkpoint_end_to_end(tmp_path):
     assert loaded_model.config.vocab_size == tokenizer.vocab_size
     sample = "नमस्ते ASTRA 🚀"
     assert loaded_tokenizer.decode(loaded_tokenizer.encode(sample)) == sample
+
+
+def test_gradient_checkpointing_matches_regular_forward_and_gradients():
+    try:
+        import torch
+    except ImportError:
+        pytest.skip("PyTorch optional dependency is not installed")
+    from app.native_model import ASTRAConfig, ASTRAForCausalLM
+
+    torch.manual_seed(101)
+    config = ASTRAConfig(vocab_size=300, d_model=32, n_heads=4, n_layers=2,
+                         max_seq_len=32, dropout=0.0)
+    baseline = ASTRAForCausalLM(config).train()
+    checkpointed = ASTRAForCausalLM(config).train()
+    checkpointed.load_state_dict(baseline.state_dict())
+    checkpointed.enable_gradient_checkpointing()
+    tokens = torch.tensor([[257, 10, 11, 12, 13]])
+    labels = tokens.clone()
+
+    baseline_loss = baseline(tokens, labels=labels)["loss"]
+    checkpointed_loss = checkpointed(tokens, labels=labels)["loss"]
+    baseline_loss.backward()
+    checkpointed_loss.backward()
+
+    assert torch.allclose(baseline_loss, checkpointed_loss, atol=1e-6)
+    for first, second in zip(baseline.parameters(), checkpointed.parameters()):
+        assert first.grad is not None and second.grad is not None
+        assert torch.allclose(first.grad, second.grad, atol=1e-5, rtol=1e-5)
