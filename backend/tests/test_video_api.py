@@ -121,6 +121,9 @@ def test_video_render_accepts_optional_music_and_sfx_tracks(tmp_path, monkeypatc
             "render_style": "multitrack_audio",
             "visual_assets": 0,
             "scene_count": 0,
+            "background_music": True,
+            "music_ducking": True,
+            "sound_effect": True,
         }
 
     monkeypatch.setattr("app.main.render_documentary_video", fake_render)
@@ -147,4 +150,6 @@ def test_video_render_accepts_optional_music_and_sfx_tracks(tmp_path, monkeypatc
     assert captured["sfx_volume"] == 0.75
     assert captured["sfx_start_seconds"] == 1.2
     assert captured["duck_music"] is True
-    assert response.headers["x-astra-background-music"] == "false"
+    assert response.headers["x-astra-background-music"] == "true"
+    assert response.headers["x-astra-music-ducking"] == "true"
+    assert response.headers["x-astra-sound-effect"] == "true"
