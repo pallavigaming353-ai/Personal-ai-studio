@@ -36,7 +36,6 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install "sentencepiece>=0.2.0,<1.0"
       - name: Run tests
         working-directory: backend
         run: pytest -q
