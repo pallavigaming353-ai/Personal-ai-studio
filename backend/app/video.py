@@ -193,7 +193,7 @@ def render_documentary_video(
                 scene_title_path.write_text(scene["title"], encoding="utf-8")
                 visual_filter += (
                     f",drawtext=textfile={scene_title_path.name}:fontcolor=white:"
-                    f"fontsize={30 if aspect_ratio == '16:9' else 38}:"
+                    f"fontsize={30 if aspect_ratio == '16:9' else 38}:expansion=none:"
                     "x=70:y=h*0.78:box=1:boxcolor=0x101827@0.78:"
                     "boxborderw=18:shadowcolor=black@0.5:shadowx=2:shadowy=2"
                 )
@@ -220,7 +220,7 @@ def render_documentary_video(
         "drawbox=x=0:y=0:w=iw:h=7:color=0xD9B66F@0.95:t=fill,"
         f"drawtext=text='DECODE CYBER CRIME':fontcolor=0xD9B66F:fontsize={brand_size}:"
         "x=70:y=60:shadowcolor=black@0.6:shadowx=2:shadowy=2,"
-        f"drawtext=textfile=title.txt:fontcolor=white:fontsize={font_size + 12}:"
+        f"drawtext=textfile=title.txt:fontcolor=white:fontsize={font_size + 12}:expansion=none:"
         "x=(w-text_w)/2:y=h*0.15:box=1:boxcolor=0x101827@0.78:boxborderw=22[base]"
     )
     filter_parts.append(
