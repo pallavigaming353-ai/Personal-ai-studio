@@ -7,7 +7,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import random
+import tempfile
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,6 +20,32 @@ except ImportError as exc:
     raise SystemExit("Install the local-model extra: pip install -e '.[local-model]'") from exc
 
 from app.native_model import (ASTRAConfig, ASTRAForCausalLM, ByteTokenizer, SentencePieceTokenizer, _sha256, CHECKPOINT_FORMAT_VERSION)
+
+
+def atomic_torch_save(payload, path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    os.close(fd)
+    try:
+        torch.save(payload, temporary)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def atomic_write_json(payload, path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(payload, stream, ensure_ascii=False, indent=2)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
 
 
 def sha256_file(path: Path) -> str:
@@ -103,6 +131,7 @@ def main():
     parser.add_argument("--d-model", type=int, default=256, help="Transformer width; larger models need more RAM and CPU time")
     parser.add_argument("--layers", type=int, default=4)
     parser.add_argument("--heads", type=int, default=4)
+    parser.add_argument("--kv-heads", type=int, default=2, help="Grouped-query attention KV heads; must divide --heads")
     parser.add_argument("--dropout", type=float, default=0.1)
     parser.add_argument("--warmup-steps", type=int, default=25)
     parser.add_argument("--grad-accumulation", type=int, default=1)
@@ -115,7 +144,7 @@ def main():
     args = parser.parse_args()
     if args.steps < 1 or args.batch_size < 1 or not 32 <= args.sequence_length <= 512:
         parser.error("steps/batch-size must be positive and sequence-length must be 32..512")
-    if args.d_model < 32 or args.layers < 1 or args.heads < 1 or args.d_model % args.heads:
+    if args.d_model < 32 or args.layers < 1 or args.heads < 1 or args.d_model % args.heads or args.kv_heads < 1 or args.heads % args.kv_heads:
         parser.error("d-model must be >=32 and divisible by positive heads; layers must be positive")
     if not 0 <= args.dropout < 1 or args.warmup_steps < 0 or args.grad_accumulation < 1:
         parser.error("invalid dropout, warmup-steps or grad-accumulation")
@@ -197,7 +226,7 @@ def main():
 
     config = ASTRAConfig(
         vocab_size=tokenizer.vocab_size, d_model=args.d_model, n_heads=args.heads, n_layers=args.layers,
-        max_seq_len=args.sequence_length, dropout=args.dropout,
+        max_seq_len=args.sequence_length, dropout=args.dropout, n_kv_heads=args.kv_heads,
     )
     model = ASTRAForCausalLM(config)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, weight_decay=0.1)
@@ -236,16 +265,17 @@ def main():
             print(f"step={step}/{final_step} train_loss={loss.item():.4f}")
         if step % args.save_every == 0 or step == final_step:
             validation_loss = evaluate(model, validation_stream, validation_targets, args.sequence_length)
-            torch.save({
+            atomic_torch_save({
                 "step": step,
                 "config": config.to_dict(),
                 "model": model.state_dict(),
                 "optimizer": optimizer.state_dict(),
+                "tokenizer_type": args.tokenizer,
+                "tokenizer_sha256": _sha256(tokenizer_path) if args.tokenizer == "sentencepiece" else None,
+                "rng_state": torch.get_rng_state(),
             }, state_path)
-            torch.save(model.state_dict(), output / "model.pt")
-            (output / "config.json").write_text(
-                json.dumps(config.to_dict(), indent=2), encoding="utf-8"
-            )
+            atomic_torch_save(model.state_dict(), output / "model.pt")
+            atomic_write_json(config.to_dict(), output / "config.json")
             print(f"checkpoint step={step} validation_loss={validation_loss:.4f}")
 
     tokenizer_manifest = ({"type": "sentencepiece", "file": "tokenizer.model", "sha256": _sha256(tokenizer_path), "vocab_size": tokenizer.vocab_size} if args.tokenizer == "sentencepiece" else {"type": "byte", "vocab_size": tokenizer.vocab_size})
@@ -279,10 +309,8 @@ def main():
         "warning": "Experimental first base-model release candidate; validation loss is not proof of assistant quality. Evaluate and safety-test before use.",
     }
     checkpoint_manifest = {"format_version": CHECKPOINT_FORMAT_VERSION, "architecture": config.to_dict(), "tokenizer": tokenizer_manifest, "weights_sha256": _sha256(output / "model.pt"), "training_step": final_step}
-    (output / "checkpoint_manifest.json").write_text(json.dumps(checkpoint_manifest, indent=2), encoding="utf-8")
-    (output / "training_manifest.json").write_text(
-        json.dumps(manifest, indent=2), encoding="utf-8"
-    )
+    atomic_write_json(checkpoint_manifest, output / "checkpoint_manifest.json")
+    atomic_write_json(manifest, output / "training_manifest.json")
     print(f"Saved ASTRA Native checkpoint to {output}")
 
 
