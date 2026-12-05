@@ -16,30 +16,32 @@
 
 The target is all 22 languages, not just the languages that share Devanagari or the 11 languages in older parallel corpora. Multiple scripts and romanized text must be represented as separate, explicitly labelled varieties where applicable.
 
-| Language | ISO 639 code | Common script coverage to review |
-|---|---|---|
-| Assamese | asm | Assamese/Bengali |
-| Bengali | ben | Bengali |
-| Bodo | brx | Devanagari |
-| Dogri | doi | Devanagari |
-| Gujarati | guj | Gujarati |
-| Hindi | hin | Devanagari; Roman transliteration as a separate variety |
-| Kannada | kan | Kannada |
-| Kashmiri | kas | Perso-Arabic and Devanagari |
-| Konkani | gom | Devanagari; Roman and other community varieties require explicit labels |
-| Maithili | mai | Devanagari |
-| Malayalam | mal | Malayalam |
-| Manipuri (Meitei) | mni | Meitei Mayek and Bengali |
-| Marathi | mar | Devanagari |
-| Nepali | nep | Devanagari |
-| Odia | ory | Odia |
-| Punjabi | pan | Gurmukhi; Shahmukhi/Arabic-script data as a separate variety |
-| Sanskrit | san | Devanagari and source-specific traditional scripts |
-| Santali | sat | Ol Chiki; other script varieties separately labelled |
-| Sindhi | snd | Perso-Arabic and Devanagari |
-| Tamil | tam | Tamil |
-| Telugu | tel | Telugu |
-| Urdu | urd | Perso-Arabic; Roman transliteration as a separate variety |
+| Language | ISO 639-3 code | Sangraha verified split | Common script coverage to review |
+|---|---|---|---|
+| Assamese | asm | asm | Assamese/Bengali |
+| Bengali | ben | ben | Bengali |
+| Bodo | brx | brx | Devanagari |
+| Dogri | doi | doi | Devanagari |
+| Gujarati | guj | guj | Gujarati |
+| Hindi | hin | hin | Devanagari; Roman transliteration as a separate variety |
+| Kannada | kan | kan | Kannada |
+| Kashmiri | kas | kas | Perso-Arabic and Devanagari |
+| Konkani | gom | gom | Devanagari; Roman and other community varieties require explicit labels |
+| Maithili | mai | mai | Devanagari |
+| Malayalam | mal | mal | Malayalam |
+| Manipuri (Meitei) | mni | mni | Meitei Mayek and Bengali |
+| Marathi | mar | mar | Devanagari |
+| Nepali | npi | npi | Devanagari |
+| Odia | ori | ori | Odia |
+| Punjabi | pan | pan | Gurmukhi; Shahmukhi/Arabic-script data as a separate variety |
+| Sanskrit | san | san | Devanagari and source-specific traditional scripts |
+| Santali | sat | sat | Ol Chiki; other script varieties separately labelled |
+| Sindhi | snd | snd | Perso-Arabic and Devanagari |
+| Tamil | tam | tam | Tamil |
+| Telugu | tel | tel | Telugu |
+| Urdu | urd | urd | Perso-Arabic; Roman transliteration as a separate variety |
+
+The Sangraha split identifiers above follow its current dataset card; they should not be assumed interchangeable with two-letter language tags or other catalogues' identifiers. Validate them against the exact pinned revision before extraction.
 
 This table is a coverage checklist, not a claim that the current corpus contains these languages. Ask qualified reviewers to validate language/script metadata and regional varieties.
 
