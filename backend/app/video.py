@@ -170,11 +170,16 @@ def render_documentary_video(
                     f"crop={width}:{height},fps=30,setsar=1,setpts=PTS-STARTPTS"
                 )
             else:
-                zoom = "min(zoom+0.00035,1.08)" if scene["motion"] == "slow_zoom" else "1.06"
+                zoom = (
+                    "min(zoom+0.00035,1.08)"
+                    if scene["motion"] == "slow_zoom"
+                    else "min(zoom+0.0002,1.06)"
+                )
+                frame_span = max(1, round(scene_duration * 30) - 1)
                 if scene["motion"] == "pan_left":
-                    pan_x = "iw-iw/zoom-iw/4"
+                    pan_x = f"(iw-iw/zoom)*(1-min(on/{frame_span},1))"
                 elif scene["motion"] == "pan_right":
-                    pan_x = "iw/4"
+                    pan_x = f"(iw-iw/zoom)*min(on/{frame_span},1)"
                 else:
                     pan_x = "iw/2-(iw/zoom/2)"
                 visual_filter = (
