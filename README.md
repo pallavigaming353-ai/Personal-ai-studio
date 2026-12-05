@@ -66,6 +66,14 @@ No pretrained third-party model weights or external LLM API are required by the 
 
 The documentary renderer accepts optional user-supplied background music and one sound-effect track. Background music loops to narration length, supports a configurable gain and optional narration-driven sidechain ducking. A sound effect supports configurable gain and start offset. The final narration/music/SFX mix is encoded into the MP4; no external audio service is required. Only upload audio you have permission to use.
 
+## Persistent documentary render jobs
+
+The documentary renderer now submits background jobs and stores job state in SQLite beside the rendered MP4 files. The browser can poll real FFmpeg encoding progress, request cancellation, and download completed output. A backend restart marks queued/running jobs as `interrupted`; an FFmpeg process itself cannot be resumed after its process is terminated. Completed jobs and their MP4s remain available across restarts only when the job directory is on persistent storage.
+
+Set `ASTRA_VIDEO_JOBS_DIR` to a persistent mounted directory on the host (for example, `/var/data/astra-video-jobs` when a Render persistent disk is mounted at `/var/data`). Ensure the service user can read/write this directory and that the mount is retained across deploys. Without a persistent disk, the SQLite database and MP4s are on ephemeral storage and may be lost on restart/redeploy. Keep the disk private; job download endpoints are protected by the same ASTRA API access-key middleware as other API routes.
+
+The job API exposes status/progress, cancellation, and download routes under `/api/video/jobs/{job_id}`. Progress is FFmpeg's encoded media time relative to narration duration, not a guaranteed wall-clock ETA. Only two render jobs may run concurrently per backend process. Run a single backend worker unless a shared queue/worker coordination service is configured; SQLite alone does not coordinate in-memory cancellation events across multiple worker processes.
+
 ## Documentary video compositor\n\nThe Work studio supports a reviewed scene timeline with per-scene motion (slow zoom, pan left/right or static) and optional animated overlays: security notification, message reveal, evidence highlight and illustrative data chart. These are composited with FFmpeg over uploaded or ASTRA-generated illustrative scene graphics. They are visual storytelling devices, not verified evidence or screenshots. The renderer also detects clear audio pauses to adjust scene cuts when possible; subtitle timing remains estimated from script text and is not speech recognition or forced alignment. FFmpeg must be installed on the backend with `libx264`, `libass`, `drawtext`, `drawbox`, `zoompan` and `showwaves` support.\n\n## Model and application flow
 
 ```text
