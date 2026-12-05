@@ -513,9 +513,17 @@ def main():
         "checkpoint_format_version": CHECKPOINT_FORMAT_VERSION,
         "warning": "Experimental first base-model release candidate; validation loss is not proof of assistant quality. Evaluate and safety-test before use.",
     }
-    checkpoint_manifest = {"format_version": CHECKPOINT_FORMAT_VERSION, "architecture": config.to_dict(), "tokenizer": tokenizer_manifest, "weights_sha256": _sha256(output / "model.pt"), "training_step": final_step}
+    training_manifest_path = output / "training_manifest.json"
+    atomic_write_json(manifest, training_manifest_path)
+    checkpoint_manifest = {
+        "format_version": CHECKPOINT_FORMAT_VERSION,
+        "architecture": config.to_dict(),
+        "tokenizer": tokenizer_manifest,
+        "weights_sha256": _sha256(output / "model.pt"),
+        "training_manifest_sha256": _sha256(training_manifest_path),
+        "training_step": final_step,
+    }
     atomic_write_json(checkpoint_manifest, output / "checkpoint_manifest.json")
-    atomic_write_json(manifest, output / "training_manifest.json")
     print(f"Saved ASTRA Native checkpoint to {output}")
 
 
