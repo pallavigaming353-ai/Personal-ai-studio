@@ -69,7 +69,7 @@ def normalize_document(value: str) -> str:
     return value.strip()
 
 
-def stream_subset(*, dataset: str, data_dir: str, split: str, revision: str,
+def stream_subset(*, dataset: str, config: str, split: str, revision: str,
                   text_column: str, output: Path, max_documents: int,
                   max_characters: int, min_characters: int = 40) -> dict[str, Any]:
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
@@ -81,9 +81,9 @@ def stream_subset(*, dataset: str, data_dir: str, split: str, revision: str,
     try:
         from datasets import load_dataset
     except ImportError as exc:
-        raise RuntimeError("Install the optional corpus dependencies: pip install -e ".[corpus]"") from exc
+        raise RuntimeError("Install optional corpus dependencies with: pip install -e .[corpus]") from exc
 
-    stream = load_dataset(dataset, data_dir=data_dir, split=split,
+    stream = load_dataset(dataset, name=config, split=split,
                           streaming=True, revision=revision)
     output.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(prefix=output.name + ".", suffix=".tmp", dir=output.parent)
@@ -129,7 +129,7 @@ def stream_subset(*, dataset: str, data_dir: str, split: str, revision: str,
     return {
         "format": "astra-hf-stream-extract-v1",
         "dataset": dataset,
-        "data_dir": data_dir,
+        "config": config,
         "split": split,
         "revision": revision,
         "text_column": text_column,
@@ -145,8 +145,8 @@ def stream_subset(*, dataset: str, data_dir: str, split: str, revision: str,
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", required=True)
-    parser.add_argument("--data-dir", required=True, help="e.g. verified/pan")
-    parser.add_argument("--split", default="train")
+    parser.add_argument("--config", required=True, help="e.g. verified")
+    parser.add_argument("--split", required=True, help="e.g. pan")
     parser.add_argument("--revision", required=True, help="Immutable Hugging Face commit SHA")
     parser.add_argument("--text-column", default="text")
     parser.add_argument("--registry", required=True, type=Path)
@@ -161,9 +161,9 @@ def main() -> None:
         if not args.confirm_source_reviewed:
             raise ValueError("Pass --confirm-source-reviewed only after human source-level review")
         registry_row = load_approved_source(args.registry, args.source_id, args.dataset,
-                                            args.data_dir, args.revision)
+                                            f"verified/{args.split}", args.revision)
         result = stream_subset(
-            dataset=args.dataset, data_dir=args.data_dir, split=args.split,
+            dataset=args.dataset, config=args.config, split=args.split,
             revision=args.revision, text_column=args.text_column, output=args.output,
             max_documents=args.max_documents, max_characters=args.max_characters,
         )
