@@ -6,7 +6,7 @@ CAPTION_STYLES = {
     "cinematic": {"active": "&H006FB6D9", "font": "DejaVu Sans", "scale": 100},
     "investigative": {"active": "&H00E6D771", "font": "DejaVu Sans", "scale": 96},
     "breaking_news": {"active": "&H007777FF", "font": "DejaVu Sans", "scale": 104},
-    "minimal": {"active": "&H00FFFFFF", "font": "DejaVu Sans", "scale": 92},
+    "minimal": {"active": "&H00E6D771", "font": "DejaVu Sans", "scale": 92},
 }
 
 GOLD = "&H006FB6D9"
@@ -24,9 +24,11 @@ def _ass_time(seconds: float) -> str:
 def _escape_ass(text: str) -> str:
     return text.replace("\\", r"\\").replace("{", r"\{").replace("}", r"\}")
 
-def _word_colour(word: str) -> str:
+def _word_colour(word: str, style: str = "cinematic") -> str:
+    if style == "minimal":
+        return WHITE
     token = re.sub(r"[^\w]", "", word, flags=re.UNICODE).lower()
-    red_terms = ("fraud", "scam", "attack", "hacked", " चोरी", "धोखा", "फ्रॉड", "खतरा", "खतरनाक", "सावधान")
+    red_terms = ("fraud", "scam", "attack", "hacked", "चोरी", "धोखा", "फ्रॉड", "खतरा", "खतरनाक", "सावधान")
     cyan_terms = ("ai", "otp", "upi", "kyc", "sim", "deepfake", "डेटा", "लिंक", "पासवर्ड", "बैंक")
     if any(term in token for term in red_terms):
         return RED
@@ -85,7 +87,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         karaoke = []
         for word, word_weight in zip(group, word_weights):
             centiseconds = max(1, round(cue_span * word_weight / total_word_weight * 100))
-            colour = _word_colour(word)
+            colour = _word_colour(word, style)
             karaoke.append("{\\kf" + str(centiseconds) + "\\1c" + colour + "&}" + _escape_ass(word))
         text = "{\\an2\\fad(110,100)\\fscx96\\fscy96\\t(0,140,\\fscx100\\fscy100)}" + " ".join(karaoke)
         events.append(f"Dialogue: 0,{_ass_time(cue_start)},{_ass_time(cue_end)},Default,,0,0,0,,{text}")
