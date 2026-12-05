@@ -1,3 +1,5 @@
+import ipaddress
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import UUID
@@ -24,9 +26,16 @@ from .memory import (
     recent_turns,
     save_turn,
 )
-from .runtime import chat, list_models, OllamaError
+from .runtime import OllamaError, chat, list_models
 from .prompts import ASTRA_SYSTEM_PROMPT, STUDIO_PROMPTS
-from .schemas import (ChatRequest, ConversationCreateRequest, ConversationMoveRequest, DocumentaryRequest, MemoryCreateRequest, ProjectCreateRequest)
+from .schemas import (
+    ChatRequest,
+    ConversationCreateRequest,
+    ConversationMoveRequest,
+    DocumentaryRequest,
+    MemoryCreateRequest,
+    ProjectCreateRequest,
+)
 from .video import MAX_AUDIO_BYTES, render_documentary_video
 
 settings = get_settings()
@@ -46,18 +55,43 @@ app = FastAPI(
 )
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=settings.cors_allowed_origins_list,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "X-ASTRA-KEY"],
+    max_age=600,
 )
+
+
+def _is_loopback_client(request: Request) -> bool:
+    host = request.client.host if request.client else ""
+    if host == "testclient":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 @app.middleware("http")
 async def protect_remote_api(request: Request, call_next):
-    if request.url.path.startswith("/api/") and settings.astra_access_key:
-        supplied = request.headers.get("x-astra-key", "")
-        if supplied != settings.astra_access_key:
-            return JSONResponse(status_code=401, content={"detail": "Invalid or missing ASTRA access key"})
+    if not request.url.path.startswith("/api/") or request.method == "OPTIONS":
+        return await call_next(request)
+
+    configured_key = settings.astra_access_key
+    if not configured_key:
+        if _is_loopback_client(request):
+            return await call_next(request)
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Remote API access is disabled until ASTRA_ACCESS_KEY is configured."},
+        )
+
+    supplied_key = request.headers.get("x-astra-key", "")
+    if not secrets.compare_digest(supplied_key, configured_key):
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "Invalid or missing ASTRA access key"},
+        )
     return await call_next(request)
 
 
@@ -102,8 +136,6 @@ async def assistant_chat(request: ChatRequest):
             f"- {item['content']}" for item in saved_memories[:50]
         )
     messages = [{"role": "system", "content": ASTRA_SYSTEM_PROMPT + memory_context}]
-    if request.system_prompt:
-        messages.append({"role": "system", "content": request.system_prompt})
     messages.extend(recent_turns(conversation_id))
     messages.append({"role": "user", "content": request.message})
 
@@ -134,74 +166,6 @@ def new_conversation(request: ConversationCreateRequest):
 @app.get("/api/conversations", tags=["assistant"])
 def conversations(project_id: str | None = None):
     if project_id and project_id != "none":
-        try:
-            UUID(project_id)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail="project_id must be a valid UUID") from exc
-    return {"items": list_conversations(project_id)}
-
-
-@app.get("/api/conversations/{conversation_id}", tags=["assistant"])
-def conversation_detail(conversation_id: str):
-    try:
-        UUID(conversation_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail="conversation_id must be a valid UUID") from exc
-    item = get_conversation(conversation_id)
-    if not item:
-        raise HTTPException(status_code=404, detail="Conversation not found")
-    return item
-
-
-@app.patch("/api/conversations/{conversation_id}/project", tags=["assistant"])
-def assign_conversation_project(conversation_id: str, request: ConversationMoveRequest):
-    try:
-        UUID(conversation_id)
-        if request.project_id:
-            UUID(request.project_id)
-        if not move_conversation(conversation_id, request.project_id):
-            raise HTTPException(status_code=404, detail="Conversation not found")
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return {"updated": True, "id": conversation_id, "project_id": request.project_id}
-
-
-@app.get("/api/projects", tags=["projects"])
-def projects():
-    return {"items": list_projects()}
-
-
-@app.post("/api/projects", tags=["projects"])
-def new_project(request: ProjectCreateRequest):
-    try:
-        return create_project(request.name)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
-@app.delete("/api/projects/{project_id}", tags=["projects"])
-def remove_project(project_id: str):
-    try:
-        UUID(project_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail="project_id must be a valid UUID") from exc
-    if not delete_project(project_id):
-        raise HTTPException(status_code=404, detail="Project not found")
-    return {"deleted": True, "id": project_id}
-
-
-@app.post("/api/conversations", tags=["assistant"])
-def new_conversation(request: ConversationCreateRequest):
-    try:
-        identifier = create_conversation(title=request.title, project_id=request.project_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return {"id": identifier, "title": request.title, "project_id": request.project_id}
-
-
-@app.get("/api/conversations", tags=["assistant"])
-def conversations(project_id: str | None = None):
-    if project_id:
         try:
             UUID(project_id)
         except ValueError as exc:
