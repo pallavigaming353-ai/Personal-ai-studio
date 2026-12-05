@@ -100,3 +100,27 @@ def test_manifest_hashes_match_prepared_files(tmp_path):
         assert hashlib.sha256(data).hexdigest() == item["sha256"]
     stored = json.loads((output / "prepared_manifest.json").read_text(encoding="utf-8"))
     assert stored["format"] == "astra-prepared-corpus-v1"
+
+
+def test_training_manifest_verifier_accepts_prepared_corpus_and_rejects_tampering(tmp_path):
+    pytest.importorskip("torch")
+    from scripts.train_astra_native import verify_prepared_manifest
+
+    source = tmp_path / "source"
+    write_sources(source)
+    prepared = tmp_path / "prepared"
+    prepare(source, prepared, validation_ratio=0.34, min_chars=20)
+    manifest = verify_prepared_manifest(prepared)
+    assert manifest["format"] == "astra-prepared-corpus-v1"
+
+    target = next((prepared / "train").glob("*.txt"))
+    target.write_text(target.read_text(encoding="utf-8") + "tampered", encoding="utf-8")
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        verify_prepared_manifest(prepared)
+
+
+def test_training_manifest_verifier_rejects_missing_manifest(tmp_path):
+    pytest.importorskip("torch")
+    from scripts.train_astra_native import verify_prepared_manifest
+    with pytest.raises(ValueError, match="missing prepared_manifest"):
+        verify_prepared_manifest(tmp_path)
