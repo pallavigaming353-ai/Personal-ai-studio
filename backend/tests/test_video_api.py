@@ -54,3 +54,41 @@ def test_video_render_rejects_missing_script():
         data={"script": ""},
     )
     assert response.status_code == 422
+
+
+def test_video_render_accepts_scene_timeline_form_field(tmp_path, monkeypatch):
+    output = tmp_path / "timeline-render.mp4"
+    output.write_bytes(b"timeline-mp4")
+
+    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json):
+        assert scene_timeline_json == '[{"asset_index":0,"duration_seconds":null,"title":"Opening","motion":"slow_zoom"}]'
+        assert len(visuals) == 1
+        return output, {
+            "duration_seconds": 3.0,
+            "resolution": "1920x1080",
+            "aspect_ratio": "16:9",
+            "title": title,
+            "visual_assets": 1,
+            "scene_count": 1,
+            "scene_timeline": [{"asset_index": 0, "start_seconds": 0.0, "end_seconds": 3.0}],
+            "frame_rate": 30,
+            "subtitle_timing": "estimated_from_script_word_count",
+            "render_style": "timed_scene_timeline_motion_graphics_with_audio_waveform",
+        }
+
+    monkeypatch.setattr("app.main.render_documentary_video", fake_render)
+    response = client.post(
+        "/api/video/render",
+        files=[
+            ("audio", ("voice.mp3", b"fake-audio", "audio/mpeg")),
+            ("visual_files", ("scene.png", b"fake-image", "image/png")),
+        ],
+        data={
+            "script": "A verified test script.",
+            "scene_timeline": '[{"asset_index":0,"duration_seconds":null,"title":"Opening","motion":"slow_zoom"}]',
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["x-astra-scene-count"] == "1"
+    assert response.content == b"timeline-mp4"
