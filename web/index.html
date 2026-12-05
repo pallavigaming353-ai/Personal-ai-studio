@@ -111,6 +111,10 @@
     }
     @media(prefers-reduced-motion:reduce){.chat-layout,.chat-sidebar{transition:none}}
 
+  
+    .new-chat-top{white-space:nowrap;font-size:11px;padding:7px 10px;flex:none}
+    @media(max-width:420px){.new-chat-top{font-size:0;padding:7px 9px}.new-chat-top::first-letter{font-size:14px}}
+
   </style>
 </head>
 <body>
@@ -145,7 +149,6 @@
       <section class="page active" id="page-assistant">
         <div class="chat-layout">
           <aside class="chat-sidebar">
-            <button class="btn primary new-chat-btn" id="newChat">＋ New chat</button>
             <div class="chat-side-heading"><span>PROJECTS</span><button class="icon-btn" id="newProject" title="Create project">＋</button></div>
             <div id="projectList" class="side-list"></div>
             <div class="chat-side-heading history-heading"><span>RECENT CHATS</span><button class="icon-btn" id="refreshHistory" title="Refresh history">↻</button></div>
@@ -154,7 +157,7 @@
           </aside>
           <div class="chat-main">
             <div class="chat-toolbar">
-              <div class="chat-toolbar-title"><button class="icon-btn sidebar-toggle" id="toggleHistory" type="button" aria-label="Hide chat history" aria-expanded="true" title="Hide chat history">☰</button><h1 id="conversationTitle">New chat</h1></div>
+              <div class="chat-toolbar-title"><button class="icon-btn sidebar-toggle" id="toggleHistory" type="button" aria-label="Hide chat history" aria-expanded="true" title="Hide chat history">☰</button><h1 id="conversationTitle">New chat</h1><button class="btn small new-chat-top" id="newChat" type="button">＋ New chat</button></div>
               <div class="chat-toolbar-actions">
                 <select id="conversationProject" aria-label="Move conversation to project"><option value="">No project</option></select>
               </div>
