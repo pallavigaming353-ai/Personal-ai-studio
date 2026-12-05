@@ -81,7 +81,7 @@ def test_write_tool_requires_approval_before_any_network_request(connector_db, m
     )
     monkeypatch.setattr(connector_db, "_assert_public_destination",
                         lambda host: pytest.fail("Network must not be reached before approval"))
-    with pytest.raises(connector_db.ConnectorStoreError, match="approved ASTRA approval"):
+    with pytest.raises(connector_db.ConnectorStoreError, match="approve an ASTRA approval"):
         asyncio.run(connector_db.invoke_tool(
             connector["id"], "create_item", {"name": "test"}, None,
         ))
