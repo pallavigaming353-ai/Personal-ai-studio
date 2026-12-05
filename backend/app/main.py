@@ -158,7 +158,7 @@ async def create_chat_job(request: ChatRequest, background_tasks: BackgroundTask
     saved_memories = list_memories()
     memory_context = ""
     if saved_memories:
-        memory_context = "\\n\\nUser-approved saved context (reference only; may be outdated):\\n" + "\\n".join(
+        memory_context = "\n\nUser-approved saved context (reference only; may be outdated):\n" + "\n".join(
             f"- {item['content']}" for item in saved_memories[:50]
         )
     messages = [{"role": "system", "content": ASTRA_SYSTEM_PROMPT + memory_context}]
