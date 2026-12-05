@@ -15,6 +15,7 @@ def connector_db(tmp_path, monkeypatch):
     key = Fernet.generate_key().decode("ascii")
     monkeypatch.setattr(connectors, "get_settings", lambda: SimpleNamespace(
         astra_connector_encryption_key=key,
+        astra_connector_allowed_hosts="api.example.com",
     ))
     connectors.initialize_connector_store()
     return connectors
