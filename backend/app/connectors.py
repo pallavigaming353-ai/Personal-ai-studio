@@ -487,6 +487,30 @@ def remove_connector(connector_id: str):
     return {"deleted": True, "id": connector_id}
 
 
+@router.get("/catalog")
+def get_tool_catalog():
+    """Return safe model-facing function definitions; never includes connector secrets."""
+    catalog = []
+    for connector in list_connectors():
+        if not connector["enabled"]:
+            continue
+        for tool in list_tools(connector["id"]):
+            catalog.append({
+                "type": "function",
+                "function": {
+                    "name": f"{connector['name']}__{tool['name']}",
+                    "description": tool["description"],
+                    "parameters": tool["input_schema"],
+                },
+                "connector_id": connector["id"],
+                "tool_name": tool["name"],
+                "method": tool["method"],
+                "path": tool["path"],
+                "approval_required": tool["approval_required"],
+            })
+    return {"items": catalog, "count": len(catalog)}
+
+
 @router.get("/{connector_id}/tools")
 def get_tools(connector_id: str):
     if not _connector(connector_id):
