@@ -487,6 +487,7 @@ async def render_video(
             "X-ASTRA-Sound-Effect": str(metadata.get("sound_effect", False)).lower(),
             "X-ASTRA-Render-Mode": metadata.get("render_mode", "final"),
             "X-ASTRA-Resolution": metadata["resolution"],
+            "X-ASTRA-Transitions": ",".join(metadata.get("transitions", [])),
         },
     )
 
