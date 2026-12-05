@@ -91,3 +91,13 @@ def test_streaming_import_error_is_actionable(tmp_path, monkeypatch):
             revision="a" * 40, text_column="text", output=tmp_path / "out.jsonl",
             max_documents=2, max_characters=1000,
         )
+
+
+def test_stream_requires_full_immutable_revision_before_import(tmp_path):
+    from scripts.stream_hf_corpus import stream_subset
+    with pytest.raises(ValueError, match="full 40-character immutable commit SHA"):
+        stream_subset(
+            dataset="ai4bharat/sangraha", data_dir="verified/pan", split="train",
+            revision="main", text_column="text", output=tmp_path / "out.jsonl",
+            max_documents=2, max_characters=1000,
+        )
