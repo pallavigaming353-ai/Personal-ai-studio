@@ -64,6 +64,7 @@ def test_mapped_stream_keeps_document_boundaries_and_round_trips(tmp_path):
 
 
 def test_document_sampler_never_crosses_document_boundaries():
+    torch = pytest.importorskip("torch")
     from scripts.train_astra_native import sample_batch
     stream = torch.tensor(list(range(0, 40)) + list(range(100, 140)), dtype=torch.long)
     labels = stream.clone()
@@ -77,6 +78,7 @@ def test_document_sampler_never_crosses_document_boundaries():
 
 
 def test_script_balanced_sampler_uses_each_available_script_bucket():
+    torch = pytest.importorskip("torch")
     from scripts.train_astra_native import sample_batch
     stream = torch.arange(120, dtype=torch.long)
     labels = stream.clone()
