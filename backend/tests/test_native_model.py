@@ -321,3 +321,43 @@ def test_astra_bpe_tokenizer_rejects_corrupt_merge_references(tmp_path):
     }), encoding="utf-8")
     with pytest.raises(NativeModelUnavailable, match="invalid token reference"):
         ASTRABPETokenizer.load(path)
+
+
+
+def test_native_loader_loads_astra_bpe_checkpoint_end_to_end(tmp_path):
+    torch = pytest.importorskip("torch")
+    import hashlib
+    import json
+    from app.native_model import (
+        ASTRABPETokenizer, ASTRAConfig, ASTRAForCausalLM,
+        CHECKPOINT_FORMAT_VERSION, load_native_model,
+    )
+    tokenizer = ASTRABPETokenizer.train(
+        ["namaste ASTRA", "namaste ASTRA", "hello world"], vocab_size=300
+    )
+    tokenizer.save(tmp_path / "astra_bpe.json")
+    config = ASTRAConfig(
+        vocab_size=tokenizer.vocab_size, d_model=32, n_heads=4,
+        n_layers=1, max_seq_len=32, dropout=0.0, n_kv_heads=2,
+    )
+    model = ASTRAForCausalLM(config)
+    weights_path = tmp_path / "model.pt"
+    torch.save(model.state_dict(), weights_path)
+    (tmp_path / "config.json").write_text(json.dumps(config.to_dict()), encoding="utf-8")
+    tokenizer_path = tmp_path / "astra_bpe.json"
+    manifest = {
+        "format_version": CHECKPOINT_FORMAT_VERSION,
+        "architecture": config.to_dict(),
+        "tokenizer": {
+            "type": "astra_bpe",
+            "file": "astra_bpe.json",
+            "sha256": hashlib.sha256(tokenizer_path.read_bytes()).hexdigest(),
+            "vocab_size": tokenizer.vocab_size,
+        },
+        "weights_sha256": hashlib.sha256(weights_path.read_bytes()).hexdigest(),
+    }
+    (tmp_path / "checkpoint_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    loaded_model, loaded_tokenizer = load_native_model(tmp_path)
+    assert loaded_model.config.vocab_size == tokenizer.vocab_size
+    sample = "नमस्ते ASTRA 🚀"
+    assert loaded_tokenizer.decode(loaded_tokenizer.encode(sample)) == sample
