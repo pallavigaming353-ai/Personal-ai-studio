@@ -1,6 +1,5 @@
 """Evidence ledger API. No endpoint claims independent source verification."""
 from fastapi import APIRouter, HTTPException
-from fastapi import Path as PathParam
 from pydantic import BaseModel, ConfigDict, Field
 
 from .evidence_store import (
