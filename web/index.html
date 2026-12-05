@@ -679,7 +679,7 @@ $('apiBaseInput').value=apiBaseUrl;$('apiKeyInput').value=apiAccessKey;
 $('saveConnection').addEventListener('click',()=>{try{apiBaseUrl=$('apiBaseInput').value.trim();while(apiBaseUrl.endsWith('/'))apiBaseUrl=apiBaseUrl.slice(0,-1);apiAccessKey=$('apiKeyInput').value.trim();if(!apiBaseUrl||!apiAccessKey){$('connectionStatus').textContent='Enter both the backend URL and access key.';return}const urlSaved=storageSet('astraApiBaseUrl',apiBaseUrl),keySaved=storageSet('astraApiAccessKey',apiAccessKey);if(!urlSaved||!keySaved){$('connectionStatus').textContent='Browser storage is blocked. Open this site in Safari (not Private Browsing) and try again.';return}$('connectionStatus').textContent='Settings saved. Checking backend…';refreshStatus();loadWorkspace().then(()=>loadMemories())}catch(error){$('connectionStatus').textContent='Save failed: '+error.message}});
 $('testConnection').addEventListener('click',async()=>{apiBaseUrl=$('apiBaseInput').value.trim();if(apiBaseUrl.endsWith('/'))apiBaseUrl=apiBaseUrl.slice(0,-1);apiAccessKey=$('apiKeyInput').value.trim();try{const h=await request('/health');if(h.status!=='ok')throw new Error('Unexpected health response');$('connectionStatus').textContent='Backend reachable · '+(h.version||'version unknown');}catch(e){$('connectionStatus').textContent='Connection failed: '+e.message}});
 function extractNarrationDraft(text){
-  const match=String(text||'').match(/\\[NARRATION\\]([\\s\\S]*?)\\[\\/NARRATION\\]/i);
+  const match=String(text||'').match(/\[NARRATION\]([\s\S]*?)\[\/NARRATION\]/i);
   return match?match[1].trim():String(text||'').trim();
 }
 async function copyStudioText(text){
