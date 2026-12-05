@@ -21,7 +21,8 @@ def _font(size: int):
 
 
 def _label(draw: ImageDraw.ImageDraw, xy: tuple[int, int], text: str, size: int, fill=(235, 242, 250)):
-    draw.text(xy, text[:100], font=_font(size), fill=fill)
+    safe_text = text[:100].encode("ascii", "replace").decode("ascii")
+    draw.text(xy, safe_text, font=_font(size), fill=fill)
 
 
 def _base() -> tuple[Image.Image, ImageDraw.ImageDraw]:
