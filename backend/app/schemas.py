@@ -12,6 +12,19 @@ class MemoryCreateRequest(BaseModel):
     content: str = Field(min_length=1, max_length=2000)
 
 
+class ProjectCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+
+
+class ConversationCreateRequest(BaseModel):
+    title: str = Field(default="New chat", min_length=1, max_length=80)
+    project_id: str | None = None
+
+
+class ConversationMoveRequest(BaseModel):
+    project_id: str | None = None
+
+
 class DocumentaryRequest(BaseModel):
     topic: str = Field(min_length=3, max_length=500)
     stage: str = Field(default="script", pattern="^(research_brief|script|scene_plan|shorts|seo)$")
