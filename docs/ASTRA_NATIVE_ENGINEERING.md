@@ -4,64 +4,55 @@
 
 ASTRA Native is an original, locally trainable decoder-only language model. It is not a wrapper around a hosted model and is not frontier-grade absent measured evidence.
 
-## Current implementation
+## Implemented architecture
 
-- SentencePiece Unigram tokenizer is now the default training tokenizer, with byte-fallback coverage for Unicode and reserved ASTRA IDs: PAD=256, BOS=257, EOS=258, UNK=259. A legacy byte tokenizer remains available with 259 IDs.
-- Decoder-only Transformer with rotary position embeddings (RoPE), RMSNorm pre-normalization, SwiGLU feed-forward blocks and tied token/output embeddings.
-- Per-layer compact key/value caching for incremental autoregressive decoding. GQA stores fewer KV heads than query heads; KV heads are expanded only for attention computation. The cache is rebuilt from the sliding context when the configured context window is full.
-- Role-marked conversation training masks system/user tokens and learns assistant content plus assistant EOS. Plain text remains supported for base-model pretraining.
-- Versioned checkpoint manifest (format 4) records architecture, tokenizer type/file/vocabulary, training step and SHA-256 hashes for weights and tokenizer. Model, optimizer/RNG training state and JSON manifests are written through temporary files and atomically replaced; the integrity manifest is published last.
-- Loader verifies manifest version, model weights and tokenizer integrity. Checkpoints without a manifest are rejected; automatic migration is not supported.
-- Loader also verifies that the architecture stored in the checkpoint manifest exactly matches config.json before constructing the model.
-- Gradient-accumulation windows are anchored to the resume step; the final partial window is normalized by its actual number of microbatches.
-- Runtime formats role markers in lowercase to match training serialization.
-- Local CPU inference and sampled/greedy decoding. Attention uses PyTorch scaled-dot-product attention when available, with a manual correctness fallback and an offset-aware mask for cached decoding. Optional per-token/per-KV-head symmetric INT8 cache quantization stores int8 K/V tensors plus FP32 scales; it dequantizes cached values for attention and is opt-in.
+- Decoder-only Transformer with RoPE, RMSNorm, SwiGLU, grouped-query attention (GQA), tied token/output embeddings and configurable depth, width and context length.
+- ASTRA-owned byte-fallback BPE tokenizer. UTF-8 byte IDs preserve coverage for Hindi, English and mixed Unicode scripts; BPE merges improve token efficiency when learned from the training partition. Legacy byte tokenizer remains available.
+- Per-layer KV caching for incremental autoregressive decoding, PyTorch SDPA with an offset-aware causal mask, and a manual attention fallback.
+- Optional INT8 KV-cache quantization. It stores quantized K/V tensors and scales but dequantizes for attention; speed or total-memory gains are not assumed without target-hardware benchmarks.
+- Local CPU generation, greedy/sampled decoding and checkpoint integrity validation.
+- Verified model weights are now cached in-process between inference requests. Cache identity includes checkpoint file metadata; a changed checkpoint file produces a new cache key. The normal loader verifies the manifest and SHA-256 on cache misses. Cache is limited to two model/device/signature entries.
 
-## Training setup
+## Training pipeline
+
+The local training pipeline is implemented in `backend/scripts/`:
+
+1. `prepare_astra_corpus.py` reads local UTF-8 TXT/MD/JSONL sources, normalizes and deduplicates documents, and creates conversation-level train/validation splits.
+2. `audit_astra_corpus.py` checks source integrity, configured script coverage, heuristic sensitive-data patterns and train/validation near-duplicate contamination. Training requires an APPROVED report and an explicit operator rights attestation.
+3. `train_astra_native.py` trains from scratch with AdamW, warmup/cosine learning-rate scheduling, gradient accumulation, gradient clipping, periodic validation, optional script-balanced sampling, optional gradient checkpointing, resume state and atomic checkpoint writes.
+4. `evaluate_astra_native.py` evaluates only against the exact held-out corpus bound to the checkpoint provenance and can generate human-review scorecards. Automated substring checks are smoke tests, not capability scores.
 
 Install from `backend/` in a Python 3.12 environment:
 
 ```bash
 python -m pip install -e ".[local-model,dev]"
-python scripts/prepare_astra_dataset.py --input ./conversations.jsonl --output ./prepared_dataset --validation-ratio 0.1
-python scripts/train_astra_native.py --corpus ./prepared_dataset --output ../workspaces/astra-native --steps 1000 --batch-size 1 --sequence-length 128 --d-model 128 --layers 2 --heads 4 --kv-heads 2 --grad-accumulation 4 --warmup-steps 50 --save-every 100 --tokenizer sentencepiece --tokenizer-vocab-size 1024
+python scripts/prepare_astra_corpus.py --input ./source_corpus --output ./prepared_corpus --validation-ratio 0.1
+python scripts/audit_astra_corpus.py --corpus ./prepared_corpus --rights-attested
+python scripts/train_astra_native.py --corpus ./prepared_corpus --output ../workspaces/astra-native --steps 300 --batch-size 1 --sequence-length 128 --d-model 128 --layers 2 --heads 4 --kv-heads 2 --grad-accumulation 4 --warmup-steps 25 --save-every 100 --tokenizer bpe --tokenizer-vocab-size 1024
 ```
 
-SentencePiece is trained on training partition documents only, never validation data. It uses Unigram segmentation, byte fallback and fixed ASTRA special-token IDs. Use `--tokenizer byte` only for legacy experiments. Do not change tokenizer when resuming a checkpoint; the trainer verifies its hash.
-
-This starter run validates the pipeline; it is not enough to create a capable assistant. Monitor RAM, CPU temperature and elapsed time. Project Python support is >=3.11,<3.14; use Python 3.12 rather than 3.14.
-
-## Dataset and legal requirements
-
-The preparation tool accepts one JSON object per JSONL line with a `messages` array. Each message has `role` (system/user/assistant) and non-empty string `content`. It deduplicates exact conversations and splits whole conversations into train/validation. Its credential scan is basic, not comprehensive PII detection. Human review and a clear legal basis for each training source are mandatory. Exclude private chats, credentials, personal data and unlicensed material. Keep a separate test set outside training and tuning.
+The corpus must be lawfully usable for model training. Do not include private chat histories, credentials, personal data or unlicensed material. The audit uses heuristics and does not certify legal rights or comprehensively detect PII. Human review remains mandatory.
 
 ## Checkpoint format 4
 
-A trained output directory contains `config.json`, `model.pt`, `training_state.pt`, `training_manifest.json`, `checkpoint_manifest.json`, and (for SentencePiece) `tokenizer.model`.
+A trained output directory includes `config.json`, `model.pt`, `training_state.pt`, `training_manifest.json`, `checkpoint_manifest.json`, and `astra_bpe.json` when BPE is selected. The checkpoint manifest binds architecture, tokenizer and weights using SHA-256 hashes. Writes use temporary files and atomic replacement; the integrity manifest is published last. Resume requires matching architecture, precision and tokenizer provenance.
 
-The checkpoint manifest binds model weights and tokenizer assets using SHA-256. Loader compatibility: format 4 is required for the RoPE/RMSNorm/SwiGLU architecture. Format 2 and older checkpoints require retraining; automatic weight migration is not supported. Unknown manifest versions, mismatched vocabularies or modified assets fail closed.
+The loader rejects missing, incomplete, tampered or incompatible checkpoints. There is no automatic migration of older checkpoint formats.
 
-## Benchmark and release gates
+## Runtime and deployment
 
-Run regression tests in a supported Python/PyTorch environment before release. Run the CPU benchmark with `python scripts/benchmark_astra_native.py --model-dir ../workspaces/astra-native --new-tokens 64 --warmup 2 --runs 5 --compare-kv-int8`. Add `--compare-int8` to also measure dynamic INT8 Linear layers. The benchmark records per-run latency, tokens/second, parameter count, process peak RSS, and FP32-vs-INT8 latency/throughput ratios. Compare identical prompts and settings on the same hardware/software stack. Peak RSS is process-wide, not model-only memory; compare only on the same hardware/software stack. Run the benchmark suite with fixed prompts/settings and record latency, peak RAM, tokens/second, validation loss, factuality, instruction following, Hindi/English and other language results, and safety review. No test or benchmark result is claimed until actually executed.
+ASTRA Native is selected explicitly through `MODEL_PROVIDER=astra_native`. It runs locally and does not silently fall back to Ollama or a hosted API. A valid checkpoint and PyTorch runtime must exist at `NATIVE_MODEL_DIR`; the hosted service does not currently contain trained weights. Do not place large training outputs on ephemeral hosted-service storage or commit model weights to Git.
 
-## Known limitations
+The inference cache reduces repeated checkpoint deserialization for a running process. It does not make a missing checkpoint available, does not accelerate first load, and does not establish model quality.
 
-- SentencePiece improves token efficiency but does not itself create language knowledge or assistant competence.
-- GQA and SDPA code paths are implemented, but no performance benefit is claimed until measured on target hardware. SDPA backend selection is controlled by PyTorch/device support. Dynamic INT8 Linear quantization and INT8 KV-cache quantization are optional; KV-cache quantization dequantizes for attention and may trade latency for lower cache storage. Neither speedups nor lower process peak RSS are guaranteed.
-- Training is basic next-token learning, not complete supervised instruction tuning or preference optimization.
-- No trained checkpoint or benchmarked capability is included in this repository.
-- Low validation loss does not prove factual accuracy, reasoning, safety or usefulness.
-- Do not train large weights on ephemeral hosted service storage or commit weights to Git.
+## Release gates and limitations
 
-## Next phases
+- No trained checkpoint or independently verified capability benchmark is included in this repository.
+- Training is next-token learning with assistant-target masking for role-marked conversations. It is not preference optimization or a complete alignment pipeline.
+- Script-block coverage is not language identification and does not prove fluency in every Indian language.
+- Low validation loss does not prove factuality, reasoning, instruction following or safety.
+- Run the regression suite, fixed held-out multilingual and adversarial evaluations, independent human review, and target-hardware latency/RAM benchmarks before any public model-quality claim.
 
-1. Architecture optimization: run reproducible FP32-vs-INT8 Linear and KV-cache benchmarks on target CPUs; evaluate output deviation, latency, cache bytes and process peak RSS before enabling either optimization by default.
-2. Training: deterministic loaders, scheduler, periodic validation and atomic checkpoint writes.
-3. Assistant tuning: licensed instruction data, multilingual balance and adversarial safety tests.
-4. Evaluation: held-out contamination-resistant benchmark, per-language metrics, latency/RAM and regression gates.
-5. Packaging: local CLI, model card, reproducible release manifest and downloadable checkpoint.
+## Current status
 
-## 0.1.0 status
-
-Engineering release candidate only. There are no trained weights, curated corpus, verified benchmark scores or executed test results. Do not publish it as a capable pretrained assistant.
+Engineering implementation only. The architecture, tokenizer, training pipeline, checkpoint loader and evaluation scaffolding exist. A capable model release still requires an approved corpus, actual training, verified checkpoint, held-out evaluation and safety review.
