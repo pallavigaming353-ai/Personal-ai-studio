@@ -4,7 +4,7 @@ import httpx
 
 from .config import get_settings
 from .ollama import OllamaError, chat as ollama_chat, list_models as ollama_list_models
-from .native_model import NativeModelUnavailable, generate_local
+from .native_model import NativeModelUnavailable, generate_local, inspect_native_checkpoint
 
 
 def _native_prompt(messages: list[dict[str, str]]) -> str:
@@ -20,20 +20,12 @@ def _native_prompt(messages: list[dict[str, str]]) -> str:
 async def list_models() -> dict:
     settings = get_settings()
     provider = settings.model_provider.strip().lower()
-    from pathlib import Path
-    native_dir = Path(settings.native_model_dir)
-    has_config = (native_dir / "config.json").is_file()
-    has_weights = (native_dir / "model.pt").is_file()
-    has_manifest = (native_dir / "checkpoint_manifest.json").is_file()
-    native_ready = has_config and has_weights and has_manifest
-    native_status = (
-        "checkpoint_present" if native_ready
-        else "checkpoint_incomplete" if has_config and has_weights
-        else "checkpoint_missing"
-    )
+    native_inspection = inspect_native_checkpoint(settings.native_model_dir)
     native_option = {
         "name": "ASTRA Native", "model": "astra-native",
-        "ready": native_ready, "status": native_status,
+        "ready": native_inspection["ready"],
+        "status": native_inspection["status"],
+        "detail": native_inspection["detail"],
     }
     if provider == "astra_native":
         return {
