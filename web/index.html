@@ -349,7 +349,7 @@
             <div class="status-line" id="videoStatus" aria-live="polite">Requires FFmpeg and FFprobe on the connected ASTRA backend. The browser does not render the video.</div>
             <a id="videoDownload" class="btn small" hidden download="ASTRA_Documentary_1080p.mp4">Download rendered MP4</a>
           </div>
-          <div class="notice">Current renderer: branded motion background, animated audio waveform and script-based subtitles. Subtitle timing is estimated by word count, not speech recognition or forced alignment. Scene-specific footage and AI-generated cinematic shots are a separate production stage; do not treat this render as a finished evidence-checked documentary.</div>
+          <div class="notice">Renderer: branded title treatment, slow-motion scene stills (when uploaded), animated audio waveform and estimated subtitles. Subtitle timing is based on word count, not speech recognition. ASTRA does not yet generate original AI footage or auto-select evidence visuals; verify every asset and claim before publication.</div>
         </div></div><aside class="workspace-aside"><div class="side-card"><h3>PRODUCTION PIPELINE</h3><ul><li>Research brief</li><li>Investigative script</li><li>Motion-graphics scene plan</li><li>Shorts concepts</li><li>YouTube SEO</li></ul></div><div class="side-card"><h3>EDITORIAL STANDARD</h3><p>Direct opening. Explain the technical mechanism. Separate evidence from allegations. Mark claims requiring verification. Human approval before publication.</p></div></aside></div>
       </section>
       <section class="page" id="page-scheduled">
@@ -702,6 +702,11 @@ $('downloadDraft').addEventListener('click',()=>{
 });
 $('generate').addEventListener('click',async()=>{const topic=$('topic').value.trim();if(topic.length<3){$('studioStatus').textContent='Enter a topic of at least 3 characters.';$('topic').focus();return}const button=$('generate');button.disabled=true;$('studioOutput').classList.remove('placeholder');$('studioOutput').textContent='Generating your draft…';$('studioStatus').textContent='Working…';try{const data=await request('/api/documentary/generate',{topic,stage:$('stage').value,language:$('language').value,context:$('context').value});lastGeneratedDraft=data.draft||'';$('studioOutput').textContent=lastGeneratedDraft+'\n\nSTATUS: '+data.publication_status;$('copyDraft').disabled=!lastGeneratedDraft;$('downloadDraft').disabled=!lastGeneratedDraft;$('draftCopyStatus').textContent=lastGeneratedDraft?'Copy or download this draft.':'No draft was returned.';if($('stage').value==='script'&&lastGeneratedDraft){$('videoScript').value=extractNarrationDraft(lastGeneratedDraft);$('videoStatus').textContent='Narration inserted into the renderer. Confirm it matches your recorded audio.'}$('studioStatus').textContent='Draft generated · Model: '+data.model}catch(e){$('studioOutput').textContent='Draft generation failed. '+e.message;$('studioStatus').textContent='Check model connection and try again.'}finally{button.disabled=false}});
 $('useDraft').addEventListener('click',()=>{if(!lastGeneratedDraft){$('videoStatus').textContent='Generate a script draft first, or paste your script manually.';return}$('videoScript').value=extractNarrationDraft(lastGeneratedDraft);$('videoStatus').textContent='Generated narration inserted. Confirm it matches your recorded audio before rendering.'});
+$('visualAssets').addEventListener('change',()=>{
+  const files=Array.from($('visualAssets').files||[]);
+  if(files.length>20){$('visualAssets').value='';$('visualAssetStatus').textContent='Maximum 20 scene images. Please select fewer files.';return}
+  $('visualAssetStatus').textContent=files.length?files.length+' scene image(s) selected · '+files.map(file=>file.name).join(', '):'No scene images selected. ASTRA will use its branded motion background.';
+});
 $('copyNarration').addEventListener('click',async()=>{
   try{await copyStudioText($('videoScript').value.trim());$('videoStatus').textContent='Narration copied to clipboard.'}
   catch(error){$('videoStatus').textContent=error.message}
@@ -717,7 +722,7 @@ $('renderVideo').addEventListener('click',async()=>{
     if(!response.ok){let data={};try{data=await response.json()}catch{}throw new Error(data.detail||'Render failed ('+response.status+')')}
     const blob=await response.blob(),url=URL.createObjectURL(blob),link=$('videoDownload');
     if(link.dataset.url)URL.revokeObjectURL(link.dataset.url);
-    link.href=url;link.dataset.url=url;link.hidden=false;
+    link.href=url;link.dataset.url=url;link.download='ASTRA_Documentary_'+$('videoAspect').value.replace(':','x')+'.mp4';link.hidden=false;
     const duration=response.headers.get('X-ASTRA-Duration-Seconds');
     $('videoStatus').textContent='Render complete · '+(duration?duration+' seconds · ':'')+($('videoAspect').value==='9:16'?'1080×1920':$('videoAspect').value==='1:1'?'1080×1080':'1920×1080')+' MP4 · '+(response.headers.get('X-ASTRA-Visual-Assets')||'0')+' scene images · estimated subtitles.';
   }catch(e){$('videoStatus').textContent='Render failed: '+e.message}
