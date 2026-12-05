@@ -1,6 +1,6 @@
 # ASTRA AI 6.2 — Personal AI Studio
 
-> **Read this first:** ASTRA is an AI application and orchestration layer, not a newly trained foundation model. The selected model (currently Ollama/Qwen by default) generates the language output; ASTRA supplies the system instructions, provider connection, chat history, user-managed memory, documentary workflows, API, safety boundaries and user interface.
+> **Read this first:** ASTRA is an AI application with an experimental, independently implemented native decoder-only language model and from-scratch training pipeline. No trained production-quality ASTRA weights are shipped. The native model requires a locally trained checkpoint before it can generate useful language output.
 
 ## Current status at a glance
 
@@ -8,7 +8,7 @@
 |---|---|
 | Default model runtime | ASTRA Native (local experimental transformer; requires trained checkpoint) |
 | Default model ID | `astra-native` (train locally before inference) |
-| Optional remote runtime | OpenAI-compatible API adapter, explicitly configured |
+| External model adapters | Legacy compatibility code remains; ASTRA Native mode does not call or fall back to external LLMs |
 | Provider switching | Manual configuration only; no automatic fallback |
 | Chat | Implemented with persistent SQLite conversations |
 | Memory | User-created/listed/deleted notes; not automatic learning |
@@ -428,43 +428,42 @@ To route assistant and Documentary Studio generation through OpenRouter, configu
 
 The OpenAI-compatible adapter sends Chat Completions requests to `/chat/completions`. The server does not expose the key to the frontend. Model availability, free/paid status, rate limits and context limits are controlled by OpenRouter and the selected model; verify them in your account. ASTRA does not silently switch providers if OpenRouter fails. This connection is independent of ASTRA Native development: selecting OpenRouter does not train or improve the native weights.
 
-## ASTRA Native — first from-scratch model engineering milestone
+## ASTRA Native — independent model engineering
 
-ASTRA now has an experimental decoder-only Transformer architecture implemented directly in this repository. It does not load Qwen, Llama, GPT, Ollama or a hosted model. The architecture uses:
-- UTF-8 byte-level tokenization (259 token IDs including special tokens), preserving Hindi, English and mixed-script text without a downloaded tokenizer.
-- Learned token and position embeddings, causal Transformer encoder blocks, layer normalization and a tied language-model head.
-- Next-token training with AdamW, gradient clipping and a local checkpoint format.
-- CPU inference and local checkpoint loading.
+ASTRA Native has an experimental decoder-only Transformer implemented in this repository and a locally trained model pipeline. It does not load Qwen, Llama, GPT, Ollama model weights or hosted-model weights. Its tokenizer is also implemented in this repository:
 
-**This is an architecture and training pipeline—not yet a useful conversational model.** No trained weights or training corpus are included. A randomly initialized model produces low-quality output. The model must be trained on a legally usable, carefully curated multilingual corpus, then evaluated, instruction-tuned and safety-tested before being treated as an assistant. A byte tokenizer is a deliberately simple bootstrap; it is inefficient compared with a trained subword tokenizer.
+- **ASTRA byte-fallback BPE:** a deterministic pair-merging tokenizer trained only on the supplied training split. Its base vocabulary is all 256 UTF-8 byte values plus ASTRA's PAD/BOS/EOS IDs, so unseen scripts and Unicode characters remain representable without an external tokenizer.
+- **Tokenizer artifacts:** training writes `astra_bpe.json`; checkpoint manifests record its SHA-256 and vocabulary size. The inference loader verifies the artifact before loading the model.
+- **Model architecture:** RoPE, RMSNorm, SwiGLU, grouped-query attention, causal attention, tied token embeddings and KV-cache inference.
+- **Training:** random initialization, next-token objective, optional assistant-only loss masking for role-marked data, held-out file-level validation, checkpointing and resumable optimizer state.
 
-### Train the first local checkpoint
+**This is an experimental model and training pipeline—not yet a capable conversational assistant.** No trained weights or corpus are included. A small model trained for a few hundred steps is only a pipeline smoke test, not evidence of general intelligence or reliable multilingual ability.
 
-Install the optional PyTorch and SentencePiece dependencies in the backend environment:
+### Train an experimental native checkpoint
+
+Install the local training dependency:
 
 ```bash
 python -m pip install -e ".[local-model]"
 ```
 
-**Fast CPU bootstrap (experimental, not production quality):** put at least two legally usable plain-text files in `./training_corpus` (each must be longer than the selected sequence length). Use the byte tokenizer to avoid a separate tokenizer-training step:
+Place at least two legally usable UTF-8 text files in `./training_corpus`. Each training and validation partition must contain enough tokens for the selected sequence length. Then run the CPU bootstrap:
 
 ```bash
-python scripts/train_astra_native.py --corpus ./training_corpus --output ../workspaces/astra-native --tokenizer byte --steps 300 --batch-size 1 --sequence-length 128 --d-model 128 --layers 2 --heads 4 --kv-heads 2 --save-every 50
+python scripts/train_astra_native.py --corpus ./training_corpus --output ../workspaces/astra-native --tokenizer bpe --tokenizer-vocab-size 1024 --steps 300 --batch-size 1 --sequence-length 128 --d-model 128 --layers 2 --heads 4 --kv-heads 2 --save-every 50
 ```
 
-This reduced profile is intended to validate the complete local training → checkpoint → inference path on CPU. It is **not** a capable general-purpose assistant: a small, narrow corpus and a few hundred steps only establish a smoke-test checkpoint. For a useful model, scale the licensed and diverse corpus, tokenizer, context length, training steps and evaluation budget deliberately. Never train on private conversations or unlicensed copyrighted material.
+ASTRA learns its BPE merges from the training documents only; the held-out validation documents are not used to build the tokenizer. The output directory contains `astra_bpe.json`, `config.json`, `model.pt`, `training_state.pt`, `training_manifest.json` and `checkpoint_manifest.json`. Use `--resume` to continue from the saved optimizer/model state and the exact same tokenizer artifact.
 
-For better text efficiency, use the default SentencePiece tokenizer after confirming that the corpus is large and diverse enough; the optional dependency is installed by the command above.
+The tokenizer's byte fallback preserves text not seen during tokenizer training, including Hindi, English, mixed-script text and emoji. Token compression and model quality still depend on corpus size and composition. A byte-fallback tokenizer guarantees representation, not language understanding.
 
-The checkpoint is saved locally as `config.json`, `model.pt`, `training_state.pt` and `training_manifest.json`. Training uses a deterministic file-level held-out validation split, reports validation loss, records source-file SHA-256 hashes, and saves resumable optimizer/model state at the configured interval. Continue an interrupted run with `--resume`; the `--steps` value is the number of additional steps for that run. Keep training data and checkpoints out of Git unless there is a deliberate, reviewed reason to version them. Never use private user conversations, personal data or copyrighted material without a valid legal basis and explicit authorization.
-
-The default runtime is now `astra_native`. Until a checkpoint exists, chat returns an explicit “training required” error; it does not silently fall back to Ollama or a cloud API. Optional Ollama and OpenAI-compatible adapters remain available only when explicitly configured.
+Do not train on private conversations or unlicensed copyrighted material. Keep source corpora and checkpoints out of Git unless there is a deliberate, reviewed reason to version them. Before any real release, scale the lawful multilingual corpus, train substantially longer, evaluate each supported language and task, and perform safety testing.
 
 ### Current model limitations
 
 - No trained checkpoint is shipped; ASTRA Native cannot yet produce useful answers.
-- No GPU acceleration, distributed training, tokenizer training, instruction tuning, preference optimization, retrieval-augmented generation or evaluation harness is implemented in this first milestone.
-- The starter architecture is intentionally small and experimental; it is not comparable to frontier assistants.
+- No GPU acceleration, distributed training, instruction tuning, preference optimization or retrieval-augmented generation is implemented in this first milestone.
+- The starter architecture and BPE implementation are intentionally small and experimental; they are not comparable to frontier assistants.
 - Training quality depends on corpus quality, diversity, licensing, compute and evaluation. Do not claim multilingual competence until benchmarked separately for each language and task.
 \n
 ## Current engineering additions (branch `feature/astra-ai-6.2-hybrid`)
