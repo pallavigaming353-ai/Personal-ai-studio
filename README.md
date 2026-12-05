@@ -22,42 +22,11 @@
 
 **Current engineering branch:** `feature/astra-ai-6.2-hybrid`. Do not develop directly on `main`.
 
-## What is the “model” inside ASTRA?
+## What is the model inside ASTRA?
 
-There are two different things:
+ASTRA Native is the intended language generator. Its Transformer architecture, byte-fallback BPE tokenizer, training script, checkpoint format and inference loader are maintained in this repository. The model starts from random initialization and requires a separately prepared, legally usable corpus and substantial training before it can become useful.
 
-1. **The language model (the actual generator):** Qwen or another model selected through Ollama, or a model exposed by a configured OpenAI-compatible provider. It predicts and generates the response tokens.
-2. **ASTRA (the application):** the software around that generator. It builds trusted instructions, sends conversation context, retrieves explicitly saved memory, selects the configured provider, exposes the API/UI, and runs documentary workflows.
-
-ASTRA does not currently train its own neural-network weights. Changing the system prompt, adding memory, or changing a model setting does not train the model. It changes the application context or the selected inference model.
-
-### Current default model
-
-- Provider: `ollama`
-- Model ID: `qwen2.5:3b`
-- Ollama endpoint: `http://127.0.0.1:11434`
-- Install command: `ollama pull qwen2.5:3b`
-
-The default is a small local model chosen as a starter for modest hardware. It is not equivalent to a frontier hosted model. It may be weaker at complex reasoning, long context, nuanced Hindi, coding and factual recall. ASTRA's professional system prompt can improve task framing and response discipline; it cannot make a small model acquire capabilities it does not have.
-
-### How to choose a different model
-
-Install a model that fits available RAM/VRAM, then set `OLLAMA_MODEL` in `backend/.env` to its exact installed Ollama model ID. Restart the backend and confirm it appears in the System status model list. Do not assume a larger parameter count is automatically better: quantization, context length, memory bandwidth, model quality and task performance matter.
-
-For a cloud model, set `MODEL_PROVIDER=openai_compatible`, configure the provider's base URL, model ID and server-side API key. This can incur provider charges. ASTRA makes no automatic provider fallback and does not silently switch models. Check provider pricing and free quotas independently before enabling it. Never put a provider API key in the browser or commit it to GitHub.
-
-### What makes ASTRA different from just chatting with a model?
-
-ASTRA currently adds:
-- A fixed application-level system prompt defining response, evidence, safety and privacy expectations.
-- SQLite conversation history and explicitly user-managed memory.
-- A provider adapter so local Ollama and compatible hosted endpoints use one application interface.
-- Documentary drafting stages for the Decode Cyber Crime workflow.
-- An initial local FFmpeg render endpoint.
-- Human fact-check status for generated documentary drafts.
-- An offline-first human-reviewed evaluation benchmark.
-
-These are application capabilities, not proof that the underlying model is always correct. ASTRA does not yet have a live evidence retrieval system, independent fact verifier, autonomous agent tool execution, ASR pipeline, scene-aware footage generation or editable multi-track timeline composer.
+No pretrained third-party model weights or external LLM API are required by the ASTRA Native runtime. Legacy Ollama and OpenAI-compatible adapter code remains in the repository for compatibility, but the default `MODEL_PROVIDER=astra_native` path does not call those services or fall back to them.
 
 ## Model and application flow
 
