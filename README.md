@@ -28,6 +28,18 @@ ASTRA Native is the intended language generator. Its Transformer architecture, b
 
 The trainer records SHA-256 hashes for the exact prepared manifest, quality report and corpus files. The standalone evaluator refuses to score a checkpoint against a different or modified validation split.
 
+### ASTRA compute profiler and scaling planner
+
+The profiler is an analytical, local-only planning tool. It reports host/accelerator information when detectable, estimates parameter and training memory (weights, gradients, AdamW moments, activations, logits and a 30% reserve), and indicates whether a configuration fits a user-supplied or detected memory budget. It does not allocate model weights, benchmark throughput, or start training.
+
+Run from `backend/`:
+
+```bash
+python scripts/profile_astra_compute.py --device auto --d-model 128 --layers 2 --heads 4 --kv-heads 2 --sequence-length 128 --batch-size 1 --dtype fp32 --output ../workspaces/astra-native/compute_plan.json
+```
+
+For a known memory limit, pass `--memory-budget-gib 6`. The `--batch-size` is the micro-batch size; gradient accumulation affects effective batch size, not activation memory for an individual step. The current trainer is FP32: FP16/BF16 figures are planning scenarios only until mixed-precision training is implemented and tested. Always run a short measured smoke test before a longer training job.
+
 ### ASTRA Native evaluation
 
 After a training run, execute from `backend/`:
