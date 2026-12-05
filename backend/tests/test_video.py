@@ -4,6 +4,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.scene_timeline import build_scene_timeline
+from app.video import align_scene_timeline_to_silence
 
 
 def test_scene_timeline_resolves_last_scene_to_remaining_audio():
@@ -72,3 +73,28 @@ def test_scene_timeline_caps_scene_count():
     with pytest.raises(HTTPException) as error:
         build_scene_timeline(raw, 1, 10)
     assert error.value.status_code == 422
+
+
+
+def test_scene_cuts_snap_to_nearby_silence_midpoints():
+    timeline = [
+        {"asset_index": 0, "start_seconds": 0.0, "end_seconds": 5.0, "title": "A", "motion": "static"},
+        {"asset_index": 1, "start_seconds": 5.0, "end_seconds": 10.0, "title": "B", "motion": "static"},
+    ]
+    aligned, count = align_scene_timeline_to_silence(timeline, [4.4, 7.0], 10.0)
+
+    assert count == 1
+    assert aligned[0]["end_seconds"] == 4.4
+    assert aligned[1]["start_seconds"] == 4.4
+    assert aligned[1]["end_seconds"] == 10.0
+
+
+def test_scene_timing_keeps_estimated_boundary_when_no_silence_is_nearby():
+    timeline = [
+        {"asset_index": 0, "start_seconds": 0.0, "end_seconds": 5.0, "title": "A", "motion": "static"},
+        {"asset_index": 1, "start_seconds": 5.0, "end_seconds": 10.0, "title": "B", "motion": "static"},
+    ]
+    aligned, count = align_scene_timeline_to_silence(timeline, [1.0, 9.0], 10.0)
+
+    assert count == 0
+    assert aligned == timeline
