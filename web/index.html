@@ -359,7 +359,7 @@
             <label for="videoScript">DOCUMENTARY SCRIPT</label><textarea id="videoScript" maxlength="100000" placeholder="Paste the exact narration script here…"></textarea>
             <div class="form-actions"><button class="btn" id="useDraft">Use generated narration</button><button class="btn small" id="copyNarration">Copy narration</button><button class="btn small" id="exportSrt">Export estimated SRT</button><button class="btn" id="previewVideo">Render low-res preview</button><button class="btn primary" id="renderVideo">Render final MP4 ↗</button></div><div class="form-note" id="srtStatus" aria-live="polite">SRT timing is estimated from script length and narration duration; review sync before publishing.</div>
             <video id="videoPreview" controls playsinline hidden style="width:100%;max-height:420px;border-radius:12px;background:#05080d;margin-top:12px"></video>
-            <div class="status-line" id="videoStatus" aria-live="polite">Requires FFmpeg and FFprobe on the connected ASTRA backend. The browser does not render the video.</div>
+            <div class="status-line" id="videoStatus" aria-live="polite">Render jobs continue on the backend if you switch tabs. Keep this page open to receive the MP4 automatically.</div>
             <a id="videoDownload" class="btn small" hidden download="ASTRA_Documentary_1080p.mp4">Download rendered MP4</a>
           </div>
           <div class="notice">Renderer: branded title treatment, editable scene timeline, animated notification/message/evidence/chart overlays, procedural illustrative graphics, audio-pause-aware scene cuts when clear pauses are detected, animated waveform, word-timed multi-colour captions and subtle text transitions. Scene graphics are not photographs or evidence. Caption timing is estimated from script word weights, not speech recognition or forced alignment. Verify every visual and claim before publication.</div>
@@ -804,18 +804,34 @@ async function runDocumentaryRender(mode,button){
   if(!audio){$('videoStatus').textContent='Choose a narration audio file first.';return}
   if(!script){$('videoStatus').textContent='Paste your documentary script first.';return}
   const form=new FormData();form.append('audio',audio);form.append('script',script);form.append('title',$('videoTitle').value.trim()||'Decode Cyber Crime Documentary');form.append('aspect_ratio',$('videoAspect').value);form.append('caption_style',$('captionStyle').value);form.append('render_mode',mode);const timelinePayload=buildSceneTimelinePayload();if(timelinePayload)form.append('scene_timeline',timelinePayload);sceneFiles.forEach(file=>form.append('visual_files',file));const music=$('backgroundMusic').files[0],sfx=$('soundEffect').files[0];if(music)form.append('background_music',music);if(sfx)form.append('sound_effect',sfx);form.append('music_volume',$('musicVolume').value);form.append('sfx_volume',$('sfxVolume').value);form.append('sfx_start_seconds',$('sfxStart').value||'0');form.append('duck_music','true');
-  button.disabled=true;$('renderVideo').disabled=true;$('previewVideo').disabled=true;if(mode==='final')$('videoDownload').hidden=true;$('videoStatus').textContent=(mode==='preview'?'Building a faster 540p preview…':'Rendering final-resolution MP4…')+' Longer narration can take several minutes.';
+  button.disabled=true;$('renderVideo').disabled=true;$('previewVideo').disabled=true;if(mode==='final')$('videoDownload').hidden=true;
+  $('videoStatus').textContent='Uploading project and queuing '+(mode==='preview'?'preview':'final MP4')+'…';
   try{
     const response=await apiFetch('/api/video/render',{method:'POST',body:form});
-    if(!response.ok){let data={};try{data=await response.json()}catch{}throw new Error(data.detail||'Render failed ('+response.status+')')}
-    const blob=await response.blob(),url=URL.createObjectURL(blob),resolution=response.headers.get('X-ASTRA-Resolution')||'';
+    if(!response.ok){let data={};try{data=await response.json()}catch{}throw new Error(data.detail||'Could not queue render ('+response.status+')')}
+    const queued=await response.json(),jobId=queued.job_id;
+    if(!jobId)throw new Error('Backend did not return a render job ID.');
+    $('videoStatus').textContent='Render queued. ASTRA is processing the video on the backend…';
+    let result=null;
+    for(let attempt=0;attempt<360;attempt++){
+      await new Promise(resolve=>setTimeout(resolve,2000));
+      const statusResponse=await apiFetch('/api/video/jobs/'+encodeURIComponent(jobId));
+      if(!statusResponse.ok){let data={};try{data=await statusResponse.json()}catch{}throw new Error(data.detail||'Could not retrieve render status. The backend may have restarted.')}
+      result=await statusResponse.json();
+      if(result.status==='completed')break;
+      if(result.status==='failed')throw new Error(result.error||'Render failed.');
+      $('videoStatus').textContent=(result.stage||'Rendering')+' · job '+jobId.slice(0,8)+' · You can switch tabs; the backend job continues.';
+    }
+    if(!result||result.status!=='completed')throw new Error('Render is still running after 12 minutes. Check job status before starting another render.');
+    const downloadResponse=await apiFetch('/api/video/jobs/'+encodeURIComponent(jobId)+'/download');
+    if(!downloadResponse.ok){let data={};try{data=await downloadResponse.json()}catch{}throw new Error(data.detail||'MP4 finished but download failed.')}
+    const blob=await downloadResponse.blob(),url=URL.createObjectURL(blob),metadata=result.metadata||{},resolution=metadata.resolution||'';
     if(mode==='preview'){
       const player=$('videoPreview');if(player.dataset.url)URL.revokeObjectURL(player.dataset.url);player.src=url;player.dataset.url=url;player.hidden=false;
     }else{
       const link=$('videoDownload');if(link.dataset.url)URL.revokeObjectURL(link.dataset.url);link.href=url;link.dataset.url=url;link.download='ASTRA_Documentary_'+$('videoAspect').value.replace(':','x')+'.mp4';link.hidden=false;
     }
-    const duration=response.headers.get('X-ASTRA-Duration-Seconds');
-    $('videoStatus').textContent=(mode==='preview'?'Preview ready':'Final render complete')+' · '+(duration?duration+' seconds · ':'')+resolution+' MP4 · '+(response.headers.get('X-ASTRA-Visual-Assets')||'0')+' scene images across '+(response.headers.get('X-ASTRA-Scene-Count')||'0')+' timed scenes · '+(response.headers.get('X-ASTRA-Audio-Alignment')==='silence_aware'?'silence-aware scene cuts':'estimated scene cuts')+' · '+($('captionStyle').selectedOptions[0]?.textContent||'Animated captions')+' captions · word-timed, not speech-recognized.'+(response.headers.get('X-ASTRA-Background-Music')==='true'?' · background music mixed':'')+(response.headers.get('X-ASTRA-Music-Ducking')==='true'?' with narration ducking':'')+(response.headers.get('X-ASTRA-Sound-Effect')==='true'?' · SFX mixed':'');
+    $('videoStatus').textContent=(mode==='preview'?'Preview ready':'Final render complete')+' · '+(metadata.duration_seconds?metadata.duration_seconds+' seconds · ':'')+resolution+' MP4 · '+(metadata.visual_assets||0)+' scene images across '+(metadata.scene_count||0)+' timed scenes · '+(metadata.audio_alignment==='silence_aware'?'silence-aware scene cuts':'estimated scene cuts')+' · '+($('captionStyle').selectedOptions[0]?.textContent||'Animated captions')+' captions · word-timed, not speech-recognized.'+(metadata.background_music?' · background music mixed':'')+(metadata.music_ducking?' with narration ducking':'')+(metadata.sound_effect?' · SFX mixed':'');
   }catch(e){$('videoStatus').textContent='Render failed: '+e.message}
   finally{$('renderVideo').disabled=false;$('previewVideo').disabled=false}
 }
