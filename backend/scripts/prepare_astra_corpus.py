@@ -27,6 +27,8 @@ SCRIPT_RANGES = {
     "kannada": ((0x0C80, 0x0CFF),),
     "malayalam": ((0x0D00, 0x0D7F),),
     "arabic_urdu_script": ((0x0600, 0x06FF), (0x0750, 0x077F), (0x08A0, 0x08FF)),
+    "meitei_mayek": ((0xABC0, 0xABFF),),
+    "ol_chiki": ((0x1C50, 0x1C7F),),
 }
 
 
