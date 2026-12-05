@@ -63,3 +63,21 @@ def test_chat_rejects_invalid_conversation_id():
         json={"message": "Hello", "conversation_id": "not-a-uuid"},
     )
     assert response.status_code == 422
+
+
+def test_failed_model_call_still_persists_user_message(tmp_path, monkeypatch):
+    monkeypatch.setattr(memory, "DB_PATH", tmp_path / "memory.sqlite3")
+
+    async def failing_chat(messages, model=None):
+        raise RuntimeError("provider timeout")
+
+    monkeypatch.setattr("app.main.chat", failing_chat)
+    response = client.post("/api/chat", json={"message": "Please save this before inference."})
+    assert response.status_code == 503
+    items = client.get("/api/conversations").json()["items"]
+    assert len(items) == 1
+    detail = client.get(f"/api/conversations/{items[0]['id']}").json()
+    assert detail["turns"] == [{
+        "role": "user", "content": "Please save this before inference.",
+        "created_at": detail["turns"][0]["created_at"],
+    }]
