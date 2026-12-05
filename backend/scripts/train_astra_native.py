@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import json
 import random
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -27,21 +28,68 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def sample_batch(stream: torch.Tensor, batch_size: int, sequence_length: int):
+def sample_batch(stream: torch.Tensor, labels: torch.Tensor, batch_size: int, sequence_length: int):
     max_start = len(stream) - sequence_length - 1
-    starts = torch.randint(0, max_start + 1, (batch_size,))
-    return torch.stack([stream[int(start):int(start) + sequence_length] for start in starts])
+    valid_starts = torch.where((labels[1:sequence_length + 1] != -100).any())[0]
+    del valid_starts  # Validity is checked per sampled window below.
+    starts = []
+    attempts = 0
+    while len(starts) < batch_size and attempts < batch_size * 100:
+        start = int(torch.randint(0, max_start + 1, (1,)).item())
+        if torch.any(labels[start + 1:start + sequence_length + 1] != -100):
+            starts.append(start)
+        attempts += 1
+    if len(starts) != batch_size:
+        raise ValueError("Not enough assistant-target tokens to sample a training batch")
+    x = torch.stack([stream[start:start + sequence_length] for start in starts])
+    y = torch.stack([labels[start:start + sequence_length] for start in starts])
+    return x, y
+
+
+def encode_document(text: str, tokenizer: ByteTokenizer):
+    """Encode role-marked text; compute loss only on assistant content and its EOS."""
+    matches = list(re.finditer(r"(?m)^<\\|(system|user|assistant)\\|>\\n", text))
+    if not matches:
+        # Plain-text corpora remain supported as base-model pretraining data.
+        ids = tokenizer.encode(text)
+        return ids, ids.copy()
+    token_ids = [257]
+    target_ids = [-100]
+    for index, match in enumerate(matches):
+        role = match.group(1)
+        header = match.group(0)
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        content = text[match.end():end]
+        header_ids = tokenizer.encode(header, add_special_tokens=False)
+        content_ids = tokenizer.encode(content, add_special_tokens=False)
+        token_ids.extend(header_ids)
+        target_ids.extend([-100] * len(header_ids))
+        token_ids.extend(content_ids)
+        target_ids.extend(content_ids if role == "assistant" else [-100] * len(content_ids))
+        if role == "assistant":
+            token_ids.append(258)
+            target_ids.append(258)
+    return token_ids, target_ids
+
+
+def make_stream(documents, tokenizer):
+    tokens, targets = [], []
+    for _, text in documents:
+        ids, labels = encode_document(text, tokenizer)
+        tokens.extend(ids)
+        targets.extend(labels)
+    return torch.tensor(tokens, dtype=torch.long), torch.tensor(targets, dtype=torch.long)
 
 
 @torch.no_grad()
-def evaluate(model, stream: torch.Tensor, sequence_length: int, batches: int = 8) -> float:
+def evaluate(model, stream: torch.Tensor, targets: torch.Tensor, sequence_length: int, batches: int = 8) -> float:
     if len(stream) <= sequence_length + 1:
         return float("nan")
     model.eval()
     losses = []
     for _ in range(batches):
-        batch = sample_batch(stream, min(4, max(1, len(stream) // (sequence_length + 2))), sequence_length)
-        losses.append(float(model(batch, labels=batch)["loss"].item()))
+        batch, labels = sample_batch(stream, targets, 1, sequence_length)
+        losses.append(float(model(batch, labels=labels)["loss"].item()))
     model.train()
     return sum(losses) / len(losses)
 
@@ -109,15 +157,12 @@ def main():
         training_docs = usable[validation_count:]
     tokenizer = ByteTokenizer()
 
-    def make_stream(documents):
-        values = []
-        for _, text in documents:
-            values.extend(tokenizer.encode(text, add_special_tokens=True))
-        return torch.tensor(values, dtype=torch.long)
-
-    train_stream, validation_stream = make_stream(training_docs), make_stream(validation_docs)
+    train_stream, train_targets = make_stream(training_docs, tokenizer)
+    validation_stream, validation_targets = make_stream(validation_docs, tokenizer)
     if len(train_stream) <= args.sequence_length + 1 or len(validation_stream) <= args.sequence_length + 1:
-        parser.error("Training and validation partitions must each exceed sequence-length + 1 bytes")
+        parser.error("Training and validation partitions must each exceed sequence-length + 1 tokens")
+    if not torch.any(train_targets != -100) or not torch.any(validation_targets != -100):
+        parser.error("Both dataset splits must contain assistant targets (or plain-text pretraining documents)")
 
     config = ASTRAConfig(
         d_model=args.d_model, n_heads=args.heads, n_layers=args.layers,
@@ -142,10 +187,10 @@ def main():
     model.train()
     final_step = start_step + args.steps
     for step in range(start_step + 1, final_step + 1):
-        batch = sample_batch(train_stream, args.batch_size, args.sequence_length)
+        batch, labels = sample_batch(train_stream, train_targets, args.batch_size, args.sequence_length)
         if (step - 1) % args.grad_accumulation == 0:
             optimizer.zero_grad(set_to_none=True)
-        loss = model(batch, labels=batch)["loss"]
+        loss = model(batch, labels=labels)["loss"]
         if not torch.isfinite(loss):
             raise RuntimeError(f"Non-finite training loss at step {step}; checkpoint not advanced")
         (loss / args.grad_accumulation).backward()
@@ -159,7 +204,7 @@ def main():
         if step == start_step + 1 or step % 25 == 0:
             print(f"step={step}/{final_step} train_loss={loss.item():.4f}")
         if step % args.save_every == 0 or step == final_step:
-            validation_loss = evaluate(model, validation_stream, args.sequence_length)
+            validation_loss = evaluate(model, validation_stream, validation_targets, args.sequence_length)
             torch.save({
                 "step": step,
                 "config": config.to_dict(),
@@ -174,7 +219,7 @@ def main():
 
     manifest = {
         "architecture": "ASTRAForCausalLM",
-        "tokenizer": "UTF-8 byte-level; vocabulary 259",
+        "tokenizer": "UTF-8 byte-level; vocabulary 259",\n        "loss_masking": "assistant content and assistant EOS only for role-marked JSONL; plain text documents use all-token loss",
         "training_from_scratch": True,
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "corpus_file_count": len(usable),
@@ -197,7 +242,7 @@ def main():
         "gradient_accumulation": args.grad_accumulation,
         "validation_ratio": args.validation_ratio,
         "seed": args.seed,
-        "warning": "Experimental base model; validation loss is not proof of assistant quality. Evaluate, instruction-tune and safety-test before use.",
+        "warning": "Experimental first base-model release candidate; validation loss is not proof of assistant quality. Evaluate and safety-test before use.",
     }
     (output / "training_manifest.json").write_text(
         json.dumps(manifest, indent=2), encoding="utf-8"
