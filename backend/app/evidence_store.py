@@ -187,3 +187,20 @@ def list_claims(project_id: str | None = None) -> list[dict[str, Any]]:
             rows = db.execute("SELECT * FROM evidence_claims WHERE project_id=? ORDER BY created_at DESC",
                               (project,)).fetchall()
     return [{**dict(row), "source_ids": json.loads(row["source_ids_json"])} for row in rows]
+
+
+
+def update_claim(claim_id: str, *, status: str, rationale: str | None = None) -> dict[str, Any] | None:
+    allowed = {"UNVERIFIED","SUPPORTED","CONTRADICTED","CONTEXT_REQUIRED","DISPUTED","STALE"}
+    if status not in allowed:
+        raise EvidenceLedgerError("Invalid evidence status")
+    now = _now()
+    with _db() as db:
+        row = db.execute("SELECT * FROM evidence_claims WHERE id=?", (claim_id,)).fetchone()
+        if not row:
+            return None
+        next_rationale = row["rationale"] if rationale is None else rationale
+        db.execute("UPDATE evidence_claims SET status=?, rationale=?, updated_at=? WHERE id=?",
+                   (status, next_rationale, now, claim_id))
+        result = db.execute("SELECT * FROM evidence_claims WHERE id=?", (claim_id,)).fetchone()
+    return {**dict(result), "source_ids": json.loads(result["source_ids_json"])}
