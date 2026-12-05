@@ -420,14 +420,13 @@ function renderHistory(){
  visible.forEach(item=>{
   const row=document.createElement('div');row.className='chat-history-row';
   const open=document.createElement('button');open.type='button';open.className='side-item'+(item.id===currentConversationId?' active':'');open.title=item.preview||item.title||'Open chat';
-  const icon=document.createElement('span');icon.textContent='◷';const label=document.createElement('span');label.className='side-item-label';label.textContent=item.title||'New chat';open.append(icon,label);open.addEventListener('click',()=>openConversation(item.id));
+  const icon=document.createElement('span');icon.textContent='◷';const label=document.createElement('span');label.className='side-item-label';label.textContent=item.title||'New chat';open.append(icon,label);open.addEventListener('click',()=>{if(longPressed){longPressed=false;return}openConversation(item.id)});
   const menuButton=document.createElement('button');menuButton.type='button';menuButton.className='icon-btn chat-row-menu';menuButton.textContent='⋯';menuButton.title='Chat options';menuButton.setAttribute('aria-label','Options for '+(item.title||'chat'));menuButton.setAttribute('aria-haspopup','menu');menuButton.setAttribute('aria-expanded','false');
   menuButton.addEventListener('click',event=>{event.stopPropagation();const rect=menuButton.getBoundingClientRect();showChatContextMenu(item,rect.right-205,rect.bottom+5,menuButton)});
   let holdTimer=null,longPressed=false;
   open.addEventListener('pointerdown',event=>{if(event.pointerType==='mouse'&&event.button!==0)return;longPressed=false;holdTimer=setTimeout(()=>{longPressed=true;const rect=open.getBoundingClientRect();showChatContextMenu(item,Math.min(rect.left+30,window.innerWidth-230),Math.min(rect.bottom,window.innerHeight-260),menuButton)},550)});
   const clearHold=()=>{if(holdTimer){clearTimeout(holdTimer);holdTimer=null}};
   open.addEventListener('pointerup',clearHold);open.addEventListener('pointerleave',clearHold);open.addEventListener('pointercancel',clearHold);
-  open.addEventListener('click',event=>{if(longPressed){event.preventDefault();event.stopImmediatePropagation();longPressed=false}});
   open.addEventListener('contextmenu',event=>{event.preventDefault();const rect=open.getBoundingClientRect();showChatContextMenu(item,event.clientX||rect.left,event.clientY||rect.bottom,menuButton)});
   row.append(open,menuButton);root.append(row);
  });
