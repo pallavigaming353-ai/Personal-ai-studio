@@ -51,7 +51,7 @@ def test_auto_device_uses_detected_accelerator_and_memory_budget(monkeypatch):
         "platform": "test", "python": "3", "cpu_count": 8,
         "system_memory_gib": 16, "torch_available": True,
         "cuda_available": True,
-        "cuda_devices": [{"index": 0, "name": "test gpu", "total_memory_gib": 8}],
+        "cuda_devices": [{"index": 0, "name": "test gpu", "total_memory_gib": 8, "free_memory_gib": 8}],
         "mps_available": False,
     })
     args = Namespace(
@@ -64,3 +64,25 @@ def test_auto_device_uses_detected_accelerator_and_memory_budget(monkeypatch):
     assert plan["requested_configuration"]["device_resolved"] == "cuda"
     assert plan["available_memory_budget_gib"] == 6.0
     assert plan["estimated_fit"] is not None
+
+
+def test_memory_planner_recommends_largest_micro_batch_within_budget(monkeypatch):
+    from argparse import Namespace
+    import scripts.profile_astra_compute as profiler
+
+    monkeypatch.setattr(profiler, "detect_hardware", lambda: {
+        "platform": "test", "python": "3", "cpu_count": 8,
+        "system_memory_gib": 16, "system_available_memory_gib": 4,
+        "torch_available": False, "cuda_available": False,
+        "cuda_devices": [], "mps_available": False,
+    })
+    args = Namespace(
+        device="cpu", vocab_size=1024, d_model=128, layers=2,
+        heads=4, kv_heads=2, sequence_length=128, batch_size=1,
+        dtype="fp32", activation_factor=12.0, memory_budget_gib=0.03,
+        grad_accumulation=1, max_recommended_batch_size=8,
+    )
+    plan = profiler.build_plan(args)
+    fits = [row["micro_batch_size"] for row in plan["micro_batch_candidates"]
+            if row["fits_memory_budget"]]
+    assert plan["recommended_micro_batch_size"] == (max(fits) if fits else None)
