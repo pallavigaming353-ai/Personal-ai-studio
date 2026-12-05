@@ -206,3 +206,44 @@ def test_dynamic_int8_linear_model_runs_on_cpu():
         logits = quantized(torch.tensor([[257, 10, 11]]))["logits"]
     assert logits.shape == (1, 3, 300)
     assert torch.isfinite(logits).all()
+
+
+
+def test_int8_kv_cache_preserves_generation_and_reduces_cache_storage():
+    try:
+        import torch
+    except ImportError:
+        pytest.skip("PyTorch optional dependency is not installed")
+    from app.native_model import ASTRAConfig, ASTRAForCausalLM
+    torch.manual_seed(53)
+    model = ASTRAForCausalLM(ASTRAConfig(vocab_size=300, d_model=64, n_heads=4,
+        n_kv_heads=2, n_layers=2, max_seq_len=32, dropout=0.0)).eval()
+    prompt = torch.tensor([[257, 9, 12, 18]])
+    with torch.inference_mode():
+        fp = model(prompt, use_cache=True)["past_key_values"]
+        q8 = model(prompt, use_cache=True, quantize_kv_cache=True)["past_key_values"]
+        fp_next = model(torch.tensor([[21]]), past_key_values=fp, use_cache=True)["logits"]
+        q8_next = model(torch.tensor([[21]]), past_key_values=q8, use_cache=True,
+                        quantize_kv_cache=True)["logits"]
+    assert len(q8[0]) == 4
+    assert q8[0][0].dtype == torch.int8
+    assert q8[0][1].dtype == torch.int8
+    assert torch.isfinite(q8_next).all()
+    assert torch.allclose(fp_next, q8_next, atol=0.12, rtol=0.12)
+    fp_bytes = sum(t.numel() * t.element_size() for layer in fp for t in layer)
+    q8_bytes = sum(t.numel() * t.element_size() for layer in q8 for t in layer)
+    assert q8_bytes < fp_bytes
+
+
+def test_loss_rejects_batch_without_supervised_targets():
+    try:
+        import torch
+    except ImportError:
+        pytest.skip("PyTorch optional dependency is not installed")
+    from app.native_model import ASTRAConfig, ASTRAForCausalLM
+    model = ASTRAForCausalLM(ASTRAConfig(d_model=32, n_heads=4, n_layers=1,
+        max_seq_len=32, dropout=0.0)).eval()
+    tokens = torch.tensor([[257, 10, 11]])
+    labels = torch.full_like(tokens, -100)
+    with pytest.raises(ValueError, match="no supervised target"):
+        model(tokens, labels=labels)
