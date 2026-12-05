@@ -344,6 +344,7 @@
             <label for="narrationFile">NARRATION AUDIO</label><input id="narrationFile" type="file" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,audio/*">
             <div class="field-row"><div><label for="videoTitle">DOCUMENTARY TITLE</label><input id="videoTitle" maxlength="120" value="Decode Cyber Crime Documentary" placeholder="Enter documentary title"></div><div><label for="videoAspect">VIDEO FORMAT</label><select id="videoAspect"><option value="16:9" selected>16:9 · YouTube landscape</option><option value="9:16">9:16 · Shorts / Reels</option><option value="1:1">1:1 · Square</option></select></div></div>
             <label for="visualAssets">SCENE VISUALS <span class="muted">(OPTIONAL · UP TO 20 IMAGES)</span></label><input id="visualAssets" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple><div class="form-note" id="visualAssetStatus">Upload images in the order you want them to appear. ASTRA will distribute them across the narration.</div>
+            <div id="sceneTimelineEditor" class="scene-timeline-editor" aria-live="polite"><div class="form-note">Select scene images to create a timed scene list. The final scene can automatically fill the remaining narration.</div></div>
             <label for="videoScript">DOCUMENTARY SCRIPT</label><textarea id="videoScript" maxlength="100000" placeholder="Paste the exact narration script here…"></textarea>
             <div class="form-actions"><button class="btn" id="useDraft">Use generated narration</button><button class="btn small" id="copyNarration">Copy narration</button><button class="btn primary" id="renderVideo">Render 1080p MP4 ↗</button></div>
             <div class="status-line" id="videoStatus" aria-live="polite">Requires FFmpeg and FFprobe on the connected ASTRA backend. The browser does not render the video.</div>
@@ -702,11 +703,54 @@ $('downloadDraft').addEventListener('click',()=>{
 });
 $('generate').addEventListener('click',async()=>{const topic=$('topic').value.trim();if(topic.length<3){$('studioStatus').textContent='Enter a topic of at least 3 characters.';$('topic').focus();return}const button=$('generate');button.disabled=true;$('studioOutput').classList.remove('placeholder');$('studioOutput').textContent='Generating your draft…';$('studioStatus').textContent='Working…';try{const data=await request('/api/documentary/generate',{topic,stage:$('stage').value,language:$('language').value,context:$('context').value});lastGeneratedDraft=data.draft||'';$('studioOutput').textContent=lastGeneratedDraft+'\n\nSTATUS: '+data.publication_status;$('copyDraft').disabled=!lastGeneratedDraft;$('downloadDraft').disabled=!lastGeneratedDraft;$('draftCopyStatus').textContent=lastGeneratedDraft?'Copy or download this draft.':'No draft was returned.';if($('stage').value==='script'&&lastGeneratedDraft){$('videoScript').value=extractNarrationDraft(lastGeneratedDraft);$('videoStatus').textContent='Narration inserted into the renderer. Confirm it matches your recorded audio.'}$('studioStatus').textContent='Draft generated · Model: '+data.model}catch(e){$('studioOutput').textContent='Draft generation failed. '+e.message;$('studioStatus').textContent='Check model connection and try again.'}finally{button.disabled=false}});
 $('useDraft').addEventListener('click',()=>{if(!lastGeneratedDraft){$('videoStatus').textContent='Generate a script draft first, or paste your script manually.';return}$('videoScript').value=extractNarrationDraft(lastGeneratedDraft);$('videoStatus').textContent='Generated narration inserted. Confirm it matches your recorded audio before rendering.'});
+let sceneFiles=[];
+function renderSceneTimelineEditor(){
+  const editor=$('sceneTimelineEditor');
+  editor.replaceChildren();
+  if(!sceneFiles.length){
+    const note=document.createElement('div');note.className='form-note';note.textContent='No scene images selected. ASTRA will use its branded motion background.';editor.append(note);return;
+  }
+  sceneFiles.forEach((file,index)=>{
+    const card=document.createElement('div');card.className='scene-timeline-card';
+    const heading=document.createElement('div');heading.className='scene-timeline-heading';
+    const name=document.createElement('strong');name.textContent='SCENE '+String(index+1).padStart(2,'0');
+    const filename=document.createElement('span');filename.className='muted';filename.textContent=file.name;
+    heading.append(name,filename);card.append(heading);
+    const fields=document.createElement('div');fields.className='field-row';
+    const durationWrap=document.createElement('div'),durationLabel=document.createElement('label');
+    durationLabel.textContent=index===sceneFiles.length-1?'DURATION IN SECONDS · BLANK = REMAINDER':'DURATION IN SECONDS';
+    const duration=document.createElement('input');duration.type='number';duration.min='0.1';duration.step='0.1';duration.max='7200';duration.dataset.sceneDuration='';duration.placeholder=index===sceneFiles.length-1?'Auto remainder':'e.g. 8';duration.value=index===sceneFiles.length-1?'':'8';
+    durationWrap.append(durationLabel,duration);
+    const motionWrap=document.createElement('div'),motionLabel=document.createElement('label');
+    motionLabel.textContent='MOTION PRESET';
+    const motion=document.createElement('select');motion.dataset.sceneMotion='';
+    [['slow_zoom','Slow zoom'],['pan_left','Pan left'],['pan_right','Pan right'],['static','Static frame']].forEach(([value,label])=>{const option=document.createElement('option');option.value=value;option.textContent=label;motion.append(option)});
+    motionWrap.append(motionLabel,motion);fields.append(durationWrap,motionWrap);card.append(fields);
+    const titleLabel=document.createElement('label');titleLabel.textContent='ON-SCREEN SCENE HEADING · OPTIONAL';
+    const sceneTitle=document.createElement('input');sceneTitle.type='text';sceneTitle.maxLength=100;sceneTitle.placeholder='e.g. The fake KYC message';sceneTitle.dataset.sceneTitle='';
+    card.append(titleLabel,sceneTitle);editor.append(card);
+  });
+  const note=document.createElement('div');note.className='form-note';note.textContent='Scene order follows the image upload order. Set each scene duration; leave the final duration blank to extend that scene to the end of the narration.';editor.append(note);
+}
 $('visualAssets').addEventListener('change',()=>{
-  const files=Array.from($('visualAssets').files||[]);
-  if(files.length>20){$('visualAssets').value='';$('visualAssetStatus').textContent='Maximum 20 scene images. Please select fewer files.';return}
-  $('visualAssetStatus').textContent=files.length?files.length+' scene image(s) selected · '+files.map(file=>file.name).join(', '):'No scene images selected. ASTRA will use its branded motion background.';
+  sceneFiles=Array.from($('visualAssets').files||[]);
+  if(sceneFiles.length>20){$('visualAssets').value='';sceneFiles=[];$('visualAssetStatus').textContent='Maximum 20 scene images. Please select fewer files.';renderSceneTimelineEditor();return}
+  $('visualAssetStatus').textContent=sceneFiles.length?sceneFiles.length+' scene image(s) selected · configure each scene below.':'No scene images selected.';
+  renderSceneTimelineEditor();
 });
+function buildSceneTimelinePayload(){
+  if(!sceneFiles.length)return '';
+  const editor=$('sceneTimelineEditor');
+  const durations=Array.from(editor.querySelectorAll('[data-scene-duration]'));
+  const motions=Array.from(editor.querySelectorAll('[data-scene-motion]'));
+  const titles=Array.from(editor.querySelectorAll('[data-scene-title]'));
+  return JSON.stringify(sceneFiles.map((file,index)=>({
+    asset_index:index,
+    duration_seconds:durations[index].value.trim()===''?null:Number(durations[index].value),
+    title:titles[index].value.trim(),
+    motion:motions[index].value
+  })));
+}
 $('copyNarration').addEventListener('click',async()=>{
   try{await copyStudioText($('videoScript').value.trim());$('videoStatus').textContent='Narration copied to clipboard.'}
   catch(error){$('videoStatus').textContent=error.message}
@@ -715,7 +759,7 @@ $('renderVideo').addEventListener('click',async()=>{
   const audio=$('narrationFile').files[0],script=$('videoScript').value.trim(),button=$('renderVideo');
   if(!audio){$('videoStatus').textContent='Choose a narration audio file first.';return}
   if(!script){$('videoStatus').textContent='Paste your documentary script first.';return}
-  const form=new FormData();form.append('audio',audio);form.append('script',script);form.append('title',$('videoTitle').value.trim()||'Decode Cyber Crime Documentary');form.append('aspect_ratio',$('videoAspect').value);Array.from($('visualAssets').files).forEach(file=>form.append('visual_files',file));
+  const form=new FormData();form.append('audio',audio);form.append('script',script);form.append('title',$('videoTitle').value.trim()||'Decode Cyber Crime Documentary');form.append('aspect_ratio',$('videoAspect').value);const timelinePayload=buildSceneTimelinePayload();if(timelinePayload)form.append('scene_timeline',timelinePayload);sceneFiles.forEach(file=>form.append('visual_files',file));
   button.disabled=true;$('videoDownload').hidden=true;$('videoStatus').textContent='Rendering on the connected ASTRA backend. Longer narration can take several minutes…';
   try{
     const response=await apiFetch('/api/video/render',{method:'POST',body:form});
@@ -724,7 +768,7 @@ $('renderVideo').addEventListener('click',async()=>{
     if(link.dataset.url)URL.revokeObjectURL(link.dataset.url);
     link.href=url;link.dataset.url=url;link.download='ASTRA_Documentary_'+$('videoAspect').value.replace(':','x')+'.mp4';link.hidden=false;
     const duration=response.headers.get('X-ASTRA-Duration-Seconds');
-    $('videoStatus').textContent='Render complete · '+(duration?duration+' seconds · ':'')+($('videoAspect').value==='9:16'?'1080×1920':$('videoAspect').value==='1:1'?'1080×1080':'1920×1080')+' MP4 · '+(response.headers.get('X-ASTRA-Visual-Assets')||'0')+' scene images · estimated subtitles.';
+    $('videoStatus').textContent='Render complete · '+(duration?duration+' seconds · ':'')+($('videoAspect').value==='9:16'?'1080×1920':$('videoAspect').value==='1:1'?'1080×1080':'1920×1080')+' MP4 · '+(response.headers.get('X-ASTRA-Visual-Assets')||'0')+' scene images across '+(response.headers.get('X-ASTRA-Scene-Count')||'0')+' timed scenes · estimated subtitles.';
   }catch(e){$('videoStatus').textContent='Render failed: '+e.message}
   finally{button.disabled=false}
 });
