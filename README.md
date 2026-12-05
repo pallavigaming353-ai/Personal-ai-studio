@@ -462,3 +462,16 @@ The default runtime is now `astra_native`. Until a checkpoint exists, chat retur
 - No GPU acceleration, distributed training, tokenizer training, instruction tuning, preference optimization, retrieval-augmented generation or evaluation harness is implemented in this first milestone.
 - The starter architecture is intentionally small and experimental; it is not comparable to frontier assistants.
 - Training quality depends on corpus quality, diversity, licensing, compute and evaluation. Do not claim multilingual competence until benchmarked separately for each language and task.
+\n
+## Current engineering additions (branch `feature/astra-ai-6.2-hybrid`)
+
+- Chat user turns are written to SQLite before inference starts; successful assistant turns are stored after generation. A provider failure therefore does not discard the submitted user message.
+- The browser keeps a bounded localStorage chat cache and merges cached conversations into the recent-history list when server history is missing. The server remains authoritative when its conversation endpoint responds.
+- Server-side SQLite durability across host restarts depends on the deployment filesystem. On Render, configure a persistent disk and point `WORKSPACE_DIR` at its mounted path before expecting server-side history to survive instance replacement. Browser cache is a recovery copy, not a substitute for server backups or account-level sync.
+- Deep Research local retrieval now uses BM25-style lexical ranking and returns excerpts with source IDs, content hashes and character offsets. These excerpts remain unauthenticated user-supplied evidence.
+- `POST /api/intelligence/investigate` produces an evidence-bounded defensive investigation brief: candidate excerpts, manually reviewed claim statuses, contradictions/disputes, unknowns, next query ideas and explicit risk flags. It does not label excerpts as established facts.
+- ASTRA Native training now supports held-out file-level validation, validation-loss reporting, periodic checkpointing and resume state. This remains experimental from-scratch training, not a pretrained assistant.
+
+### Chat history persistence notes
+
+The frontend cache is local to the browser profile and device. Clearing site data, using private browsing, switching browsers/devices or exhausting browser storage can remove that recovery copy. Server-side conversation history is stored in SQLite under the configured workspace directory. A cloud host with an ephemeral filesystem can lose SQLite data on restart/redeploy; use a persistent mounted disk or a managed database for durable remote history. No deployment or paid storage service is enabled by this code change.
