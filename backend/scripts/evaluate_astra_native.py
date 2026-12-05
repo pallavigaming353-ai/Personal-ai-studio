@@ -143,6 +143,42 @@ def run_prompt_cases(model, tokenizer, cases_path: Path, max_new_tokens: int):
     }
 
 
+def run_human_review_benchmark(model, tokenizer, max_new_tokens: int):
+    """Capture answers for independent review; never ask the model to grade itself."""
+    from app.evaluation import benchmark_manifest
+
+    manifest = benchmark_manifest()
+    captured = []
+    for case in manifest["cases"]:
+        prompt_ids = tokenizer.encode(case["prompt"])
+        model_device = next(model.parameters()).device if hasattr(model, "parameters") else torch.device("cpu")
+        input_ids = torch.tensor([prompt_ids[-model.config.max_seq_len:]], dtype=torch.long, device=model_device)
+        generated = model.generate(input_ids, max_new_tokens=max_new_tokens, temperature=0)
+        completion = tokenizer.decode(generated[0, input_ids.shape[1]:].tolist())
+        captured.append({
+            "case_id": case["case_id"],
+            "category": case["category"],
+            "title": case["title"],
+            "prompt": case["prompt"],
+            "completion": completion,
+            "human_review_criteria": case["criteria"],
+            "review": {
+                "reviewer": None,
+                "criterion_results": None,
+                "notes": None,
+                "status": "NOT_REVIEWED",
+            },
+        })
+    return {
+        "benchmark_version": manifest["benchmark_version"],
+        "scoring_method": "human_review",
+        "self_grading": False,
+        "case_count": len(captured),
+        "cases": captured,
+        "limitation": "Answers require independent human review against the listed criteria. No automated score is claimed.",
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", required=True, help="ASTRA Native checkpoint directory")
@@ -150,6 +186,7 @@ def main():
     parser.add_argument("--output", default="astra_evaluation_report.json")
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--cases", help="Optional operator-authored prompt-check JSONL")
+    parser.add_argument("--human-review-benchmark", action="store_true", help="Generate answers for the built-in benchmark and save human-review scorecards; no self-grading")
     parser.add_argument("--max-new-tokens", type=int, default=64)
     args = parser.parse_args()
     if args.max_new_tokens < 1:
@@ -218,6 +255,10 @@ def main():
     if args.cases:
         report["prompt_checks"] = run_prompt_cases(
             model, tokenizer, Path(args.cases).expanduser().resolve(), args.max_new_tokens
+        )
+    if args.human_review_benchmark:
+        report["human_review_benchmark"] = run_human_review_benchmark(
+            model, tokenizer, args.max_new_tokens
         )
     output_path = Path(args.output).expanduser().resolve()
     output_path.parent.mkdir(parents=True, exist_ok=True)
