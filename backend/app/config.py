@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     app_name: str = "ASTRA AI 6.2"
     app_version: str = "0.4.0"
-    model_provider: str = "ollama"
+    model_provider: str = "astra_native"
     compatible_api_base_url: str = "https://api.groq.com/openai/v1"
     compatible_api_key: str = ""
     compatible_model: str = "openai/gpt-oss-20b"
@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     model_top_p: float = Field(default=0.9, gt=0.0, le=1.0)
     model_repeat_penalty: float = Field(default=1.08, ge=0.5, le=2.0)
     workspace_dir: str = "../workspaces"
+    native_model_dir: str = "../workspaces/astra-native"
     astra_access_key: str = ""
     cors_allowed_origins: str = ""
 
@@ -27,8 +28,8 @@ class Settings(BaseSettings):
     @classmethod
     def validate_model_provider(cls, value: str) -> str:
         normalized = value.strip().lower()
-        if normalized not in {"ollama", "openai_compatible"}:
-            raise ValueError("MODEL_PROVIDER must be ollama or openai_compatible")
+        if normalized not in {"astra_native", "ollama", "openai_compatible"}:
+            raise ValueError("MODEL_PROVIDER must be astra_native, ollama or openai_compatible")
         return normalized
 
     @field_validator("compatible_api_base_url", "ollama_base_url")
