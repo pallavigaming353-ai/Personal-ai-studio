@@ -1,4 +1,4 @@
-import json
+import time
 
 from app import video_job_store as store
 
@@ -50,6 +50,7 @@ def test_prune_keeps_recent_jobs_and_removes_old_terminal_records(monkeypatch, t
     store.initialize_video_job_store()
     store.create_video_job("old")
     store.update_video_job("old", status="failed")
+    time.sleep(0.002)
     store.create_video_job("new")
     store.prune_video_jobs(keep=1)
 
