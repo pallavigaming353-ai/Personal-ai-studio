@@ -280,7 +280,7 @@ async function refreshStatus(){
     setDot('ollamaDot',ready);setDot('sideDot',ready);
     $('chatStatus').textContent=ready?'Ready · '+providerLabel+' · '+modelSummary:(checkpointStatus==='checkpoint_missing'?'No ASTRA Native checkpoint is installed. Train a model with a licensed local corpus, then install its checkpoint in the configured model directory.':checkpointStatus==='checkpoint_incomplete'?'ASTRA Native has model files but its checkpoint manifest is missing. Restore or regenerate a format-4 checkpoint before inference.':'Model provider is not ready.');
     const select=$('modelSelect');const previous=select.value;select.innerHTML='<option value="">Default configured model</option>';
-    models.forEach(m=>{const o=document.createElement('option');o.value=m.model||m.name;o.textContent=(m.name||m.model)+(m.ready===false?' — Checkpoint missing':'');o.disabled=m.ready===false;select.append(o)});
+    models.forEach(m=>{const o=document.createElement('option');o.value=m.model||m.name;const unavailable=m.status==='checkpoint_incomplete'?' — Checkpoint incomplete':' — Checkpoint missing';o.textContent=(m.name||m.model)+(m.ready===false?unavailable:'');o.disabled=m.ready===false;select.append(o)});
     if(models.some(m=>(m.model||m.name)===previous))select.value=previous;
     $('defaultModel').textContent='Provider: '+providerLabel+' · '+(d.status||'ready');
   }catch(e){
