@@ -114,11 +114,21 @@ if torch is not None:
             query_positions=torch.arange(past_len,past_len+q_len,device=x.device).unsqueeze(1)
             key_positions=torch.arange(key_len,device=x.device).unsqueeze(0)
             allowed=key_positions<=query_positions
-            scores=torch.matmul(q,k_attn.transpose(-2,-1))/math.sqrt(self.head_dim)
-            scores=scores.masked_fill(~allowed.unsqueeze(0).unsqueeze(0),float("-inf"))
-            weights=torch.softmax(scores.float(),dim=-1).to(dtype=q.dtype)
-            weights=F.dropout(weights,p=self.dropout,training=self.training)
-            output=torch.matmul(weights,v_attn).transpose(1,2).contiguous().view(batch,q_len,-1)
+            attention_mask=allowed.unsqueeze(0).unsqueeze(0)
+            sdpa=getattr(F,"scaled_dot_product_attention",None)
+            if sdpa is not None:
+                # Explicit offset-aware mask is required for one-token cached decoding;
+                # is_causal=True alone uses upper-left alignment for rectangular matrices.
+                attended=sdpa(q,k_attn,v_attn,attn_mask=attention_mask,
+                              dropout_p=self.dropout if self.training else 0.0,
+                              is_causal=False)
+            else:
+                scores=torch.matmul(q,k_attn.transpose(-2,-1))/math.sqrt(self.head_dim)
+                scores=scores.masked_fill(~attention_mask,float("-inf"))
+                weights=torch.softmax(scores.float(),dim=-1).to(dtype=q.dtype)
+                weights=F.dropout(weights,p=self.dropout,training=self.training)
+                attended=torch.matmul(weights,v_attn)
+            output=attended.transpose(1,2).contiguous().view(batch,q_len,-1)
             return self.out_proj(output),present
 
     class TransformerBlock(nn.Module):
