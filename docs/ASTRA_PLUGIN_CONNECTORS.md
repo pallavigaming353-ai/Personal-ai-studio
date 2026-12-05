@@ -84,6 +84,7 @@ Create an approval with \`POST /api/approvals\`, approve it using \`POST /api/ap
 ## Safety boundaries
 
 - HTTPS only; URL credentials, query strings, fragments, IP-literal hosts and local/internal hostnames are rejected.
+- Exact hostnames must be explicitly configured in `ASTRA_CONNECTOR_ALLOWED_HOSTS`; wildcard hosts are not supported.
 - At invocation, DNS results are checked and private/reserved/non-public destinations are rejected.
 - Redirects are disabled and responses are limited to 1 MB.
 - The backend does not trust environment proxy variables for connector requests.
