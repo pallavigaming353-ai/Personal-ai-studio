@@ -69,6 +69,10 @@ def verify_evaluation_corpus(corpus_dir: Path, model_dir: Path):
     if not training_path.is_file():
         raise ValueError("Checkpoint has no training_manifest.json; retrain with the provenance-enabled trainer")
     training = json.loads(training_path.read_text(encoding="utf-8"))
+    checkpoint_manifest_path = model_dir / "checkpoint_manifest.json"
+    checkpoint_manifest = json.loads(checkpoint_manifest_path.read_text(encoding="utf-8"))
+    if checkpoint_manifest.get("training_manifest_sha256") != _sha256(training_path):
+        raise ValueError("Training provenance manifest failed checkpoint SHA-256 binding")
     prepared_hash = _sha256(corpus_dir / "prepared_manifest.json")
     quality_hash = _sha256(corpus_dir / "quality_report.json")
     if training.get("prepared_manifest_sha256") != prepared_hash:
