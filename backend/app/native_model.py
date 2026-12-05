@@ -285,6 +285,11 @@ if torch is not None:
             self.final_norm=RMSNorm(config.d_model)
             self.lm_head=nn.Linear(config.d_model,config.vocab_size,bias=False)
             self.lm_head.weight=self.token_embedding.weight
+            self.gradient_checkpointing = False
+        def enable_gradient_checkpointing(self):
+            self.gradient_checkpointing = True
+        def disable_gradient_checkpointing(self):
+            self.gradient_checkpointing = False
         def forward(self,input_ids,labels=None,past_key_values=None,use_cache=False,quantize_kv_cache=False):
             _,length=input_ids.shape
             past_length=0 if past_key_values is None else past_key_values[0][0].size(-2)
@@ -292,7 +297,12 @@ if torch is not None:
             hidden=self.token_embedding(input_ids); presents=[]
             for index,block in enumerate(self.blocks):
                 past=None if past_key_values is None else past_key_values[index]
-                hidden,present=block(hidden,past,use_cache,quantize_kv_cache)
+                if self.gradient_checkpointing and self.training and labels is not None and past_key_values is None and not use_cache:
+                    from torch.utils.checkpoint import checkpoint
+                    hidden=checkpoint(lambda states: block(states,None,False,False)[0], hidden, use_reentrant=False)
+                    present=None
+                else:
+                    hidden,present=block(hidden,past,use_cache,quantize_kv_cache)
                 if use_cache: presents.append(present)
             logits=self.lm_head(self.final_norm(hidden)); loss=None
             if labels is not None:
