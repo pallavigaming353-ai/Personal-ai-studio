@@ -17,7 +17,7 @@ try:
 except ImportError as exc:
     raise SystemExit("Install the local-model extra: pip install -e '.[local-model]'") from exc
 
-from app.native_model import ASTRAConfig, ASTRAForCausalLM, ByteTokenizer
+from app.native_model import (ASTRAConfig, ASTRAForCausalLM, ByteTokenizer, SentencePieceTokenizer, _sha256, CHECKPOINT_FORMAT_VERSION)
 
 
 def sha256_file(path: Path) -> str:
@@ -106,6 +106,8 @@ def main():
     parser.add_argument("--dropout", type=float, default=0.1)
     parser.add_argument("--warmup-steps", type=int, default=25)
     parser.add_argument("--grad-accumulation", type=int, default=1)
+    parser.add_argument("--tokenizer", choices=("sentencepiece", "byte"), default="sentencepiece")
+    parser.add_argument("--tokenizer-vocab-size", type=int, default=1024)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--validation-ratio", type=float, default=0.1)
     parser.add_argument("--save-every", type=int, default=100)
@@ -153,8 +155,39 @@ def main():
         validation_count = max(1, round(len(usable) * args.validation_ratio))
         validation_docs = usable[:validation_count]
         training_docs = usable[validation_count:]
-    tokenizer = ByteTokenizer()
-
+    output = Path(args.output).expanduser().resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    tokenizer_path = output / "tokenizer.model"
+    if args.tokenizer == "sentencepiece":
+        try:
+            import sentencepiece as spm
+        except ImportError as exc:
+            raise SystemExit("Install sentencepiece: pip install sentencepiece") from exc
+        if args.tokenizer_vocab_size < 260:
+            parser.error("SentencePiece vocabulary must be at least 260 with ASTRA's reserved IDs")
+        if args.resume and not tokenizer_path.is_file():
+            parser.error("Cannot resume SentencePiece training: tokenizer.model is missing")
+        if not args.resume:
+            spm.SentencePieceTrainer.train(
+                sentence_iterator=(text for _, text in training_docs),
+                model_prefix=str(output / "tokenizer"),
+                vocab_size=args.tokenizer_vocab_size,
+                model_type="unigram",
+                character_coverage=0.9995,
+                byte_fallback=True,
+                pad_id=256, bos_id=257, eos_id=258, unk_id=259,
+                pad_piece="<pad>", bos_piece="<s>", eos_piece="</s>", unk_piece="<unk>",
+                hard_vocab_limit=False,
+            )
+        tokenizer = SentencePieceTokenizer(tokenizer_path)
+    else:
+        tokenizer = ByteTokenizer()
+    if args.resume and (output / "checkpoint_manifest.json").is_file():
+        previous = json.loads((output / "checkpoint_manifest.json").read_text(encoding="utf-8"))
+        if previous.get("tokenizer", {}).get("type") != args.tokenizer:
+            parser.error("Cannot resume with a different tokenizer type")
+        if args.tokenizer == "sentencepiece" and previous["tokenizer"].get("sha256") != _sha256(tokenizer_path):
+            parser.error("Tokenizer changed since checkpoint; refusing incompatible resume")
     train_stream, train_targets = make_stream(training_docs, tokenizer)
     validation_stream, validation_targets = make_stream(validation_docs, tokenizer)
     if len(train_stream) <= args.sequence_length + 1 or len(validation_stream) <= args.sequence_length + 1:
@@ -163,13 +196,11 @@ def main():
         parser.error("Both dataset splits must contain assistant targets (or plain-text pretraining documents)")
 
     config = ASTRAConfig(
-        d_model=args.d_model, n_heads=args.heads, n_layers=args.layers,
+        vocab_size=tokenizer.vocab_size, d_model=args.d_model, n_heads=args.heads, n_layers=args.layers,
         max_seq_len=args.sequence_length, dropout=args.dropout,
     )
     model = ASTRAForCausalLM(config)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, weight_decay=0.1)
-    output = Path(args.output).expanduser().resolve()
-    output.mkdir(parents=True, exist_ok=True)
     state_path = output / "training_state.pt"
     start_step = 0
     if args.resume:
@@ -217,7 +248,7 @@ def main():
 
     manifest = {
         "architecture": "ASTRAForCausalLM",
-        "tokenizer": "UTF-8 byte-level; vocabulary 259",
+        "tokenizer": tokenizer_manifest,
         "loss_masking": "assistant content and assistant EOS only for role-marked JSONL; plain text documents use all-token loss",
         "training_from_scratch": True,
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -241,8 +272,12 @@ def main():
         "gradient_accumulation": args.grad_accumulation,
         "validation_ratio": args.validation_ratio,
         "seed": args.seed,
+        "checkpoint_format_version": CHECKPOINT_FORMAT_VERSION,
         "warning": "Experimental first base-model release candidate; validation loss is not proof of assistant quality. Evaluate and safety-test before use.",
     }
+    tokenizer_manifest = ({"type": "sentencepiece", "file": "tokenizer.model", "sha256": _sha256(tokenizer_path), "vocab_size": tokenizer.vocab_size} if args.tokenizer == "sentencepiece" else {"type": "byte", "vocab_size": tokenizer.vocab_size})
+    checkpoint_manifest = {"format_version": CHECKPOINT_FORMAT_VERSION, "architecture": config.to_dict(), "tokenizer": tokenizer_manifest, "weights_sha256": _sha256(output / "model.pt"), "training_step": final_step}
+    (output / "checkpoint_manifest.json").write_text(json.dumps(checkpoint_manifest, indent=2), encoding="utf-8")
     (output / "training_manifest.json").write_text(
         json.dumps(manifest, indent=2), encoding="utf-8"
     )
