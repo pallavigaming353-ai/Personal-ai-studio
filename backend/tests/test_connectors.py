@@ -185,7 +185,7 @@ def test_get_tool_is_not_implicitly_read_only(connector_db, monkeypatch):
     assert tool["approval_required"] is True
     monkeypatch.setattr(connector_db, "_assert_public_destination",
                         lambda host: pytest.fail("Approval must be checked before network access"))
-    with pytest.raises(connector_db.ConnectorStoreError, match="approved ASTRA approval"):
+    with pytest.raises(connector_db.ConnectorStoreError, match="approve an ASTRA approval"):
         asyncio.run(connector_db.invoke_tool(connector["id"], "get_items", {}, None))
 
 
