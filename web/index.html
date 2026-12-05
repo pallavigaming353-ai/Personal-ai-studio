@@ -402,7 +402,7 @@ function showChatContextMenu(item,x,y,trigger){
  addItem('×  Delete chat',async()=>{
   if(!confirm('Delete “'+(item.title||'this chat')+'” permanently?'))return;
   try{
-   if(!item.local_only)await apiFetch('/api/conversations/'+encodeURIComponent(item.id),{method:'DELETE'});
+   if(!item.local_only)await request('/api/conversations/'+encodeURIComponent(item.id),undefined,'DELETE');
    const cache=readChatCache();delete cache[item.id];storageSet(CHAT_CACHE_KEY,JSON.stringify(cache));
    if(currentConversationId===item.id){currentConversationId=null;storageRemove('astraConversationId');$('conversationTitle').textContent='New chat';$('conversationProject').value='';showEmptyChat()}
    await loadWorkspace();$('chatStatus').textContent='Chat deleted.';
