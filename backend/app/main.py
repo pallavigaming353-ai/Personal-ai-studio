@@ -471,7 +471,7 @@ async def render_video(
     return FileResponse(
         output_path,
         media_type="video/mp4",
-        filename=f"ASTRA_Documentary_{metadata['render_mode']}_{metadata['aspect_ratio'].replace(':', 'x')}.mp4",
+        filename=f"ASTRA_Documentary_{metadata.get('render_mode', 'final')}_{metadata['aspect_ratio'].replace(':', 'x')}.mp4",
         headers={
             "X-ASTRA-Duration-Seconds": str(metadata["duration_seconds"]),
             "X-ASTRA-Subtitle-Timing": metadata["subtitle_timing"],
