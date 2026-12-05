@@ -70,7 +70,7 @@ def test_video_render_accepts_scene_timeline_form_field(tmp_path, monkeypatch):
     output = tmp_path / "timeline-render.mp4"
     output.write_bytes(b"timeline-mp4")
 
-    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style, background_music=None, sound_effect=None, music_volume=0.18, sfx_volume=0.65, sfx_start_seconds=0.0, duck_music=True, render_mode="final"):
+    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style, background_music=None, sound_effect=None, music_volume=0.18, sfx_volume=0.65, sfx_start_seconds=0.0, duck_music=True, render_mode="final", **kwargs):
         assert scene_timeline_json == '[{"asset_index":0,"duration_seconds":null,"title":"Opening","motion":"slow_zoom"}]'
         assert len(visuals) == 1
         assert caption_style == "cinematic"
@@ -113,7 +113,7 @@ def test_video_render_accepts_optional_music_and_sfx_tracks(tmp_path, monkeypatc
     output.write_bytes(b"multitrack-mp4")
     captured = {}
 
-    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style, background_music=None, sound_effect=None, music_volume=0.18, sfx_volume=0.65, sfx_start_seconds=0.0, duck_music=True, render_mode="final"):
+    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style, background_music=None, sound_effect=None, music_volume=0.18, sfx_volume=0.65, sfx_start_seconds=0.0, duck_music=True, render_mode="final", **kwargs):
         captured.update({
             "background_music": background_music,
             "sound_effect": sound_effect,
@@ -174,7 +174,7 @@ def test_video_render_accepts_preview_mode(tmp_path, monkeypatch):
     output = tmp_path / "preview.mp4"
     output.write_bytes(b"preview-mp4")
 
-    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style, background_music=None, sound_effect=None, music_volume=0.18, sfx_volume=0.65, sfx_start_seconds=0.0, duck_music=True, render_mode="final"):
+    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style, background_music=None, sound_effect=None, music_volume=0.18, sfx_volume=0.65, sfx_start_seconds=0.0, duck_music=True, render_mode="final", **kwargs):
         assert render_mode == "preview"
         return output, {
             "duration_seconds": 2.0,
