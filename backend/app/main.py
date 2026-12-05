@@ -24,7 +24,7 @@ from .memory import (
     recent_turns,
     save_turn,
 )
-from .ollama import chat, list_models, OllamaError
+from .runtime import chat, list_models, OllamaError
 from .prompts import ASTRA_SYSTEM_PROMPT, STUDIO_PROMPTS
 from .schemas import (ChatRequest, ConversationCreateRequest, ConversationMoveRequest, DocumentaryRequest, MemoryCreateRequest, ProjectCreateRequest)
 from .video import MAX_AUDIO_BYTES, render_documentary_video
