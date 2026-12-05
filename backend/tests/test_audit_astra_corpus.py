@@ -6,13 +6,13 @@ from scripts.prepare_astra_corpus import prepare
 from scripts.audit_astra_corpus import audit
 
 
-def make_corpus(tmp_path, texts):
+def make_corpus(tmp_path, texts, seed=7):
     source = tmp_path / "source"
     source.mkdir()
     for index, text in enumerate(texts):
         (source / f"{index}.txt").write_text(text, encoding="utf-8")
     output = tmp_path / "prepared"
-    prepare(source, output, validation_ratio=0.25, seed=7, min_chars=20)
+    prepare(source, output, validation_ratio=0.25, seed=seed, min_chars=20)
     return output
 
 
@@ -74,7 +74,7 @@ def test_near_duplicate_across_splits_blocks_approval(tmp_path):
         shared + " unique validation ending beta",
         "A completely unrelated document about Indian history, art, culture, and literature.",
         "यह हिंदी में स्वतंत्र और अलग विषय पर लिखा गया एक पर्याप्त लंबा दस्तावेज़ है।",
-    ])
+    ], seed=2)
     report = audit(corpus, rights_attested=True, contamination_threshold=0.7)
     assert report["cross_split_contamination"]["matches"]
     assert "train_validation_near_duplicates_detected" in report["blockers"]
