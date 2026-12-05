@@ -399,6 +399,7 @@ def main():
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, weight_decay=args.weight_decay)
     state_path = output / "training_state.pt"
     start_step = 0
+    best_validation_loss = float("inf")
     if args.resume:
         if not state_path.is_file():
             parser.error("--resume requested but training_state.pt does not exist")
@@ -413,6 +414,7 @@ def main():
         if state.get("rng_state") is not None:
             torch.set_rng_state(state["rng_state"])
         start_step = int(state["step"])
+        best_validation_loss = float(state.get("best_validation_loss", float("inf")))
 
     model.train()
     final_step = start_step + args.steps
@@ -437,11 +439,21 @@ def main():
 
         if step == start_step + 1 or step % 25 == 0:
             print(f"step={step}/{final_step} train_loss={loss.item():.4f}")
-        if step % args.eval_every == 0 or step == final_step:
+        should_evaluate = step % args.eval_every == 0 or step == final_step or step % args.save_every == 0
+        validation_loss = float("nan")
+        if should_evaluate:
             validation_loss = evaluate(model, validation_stream, validation_targets, args.sequence_length, args.eval_batches, validation_spans, validation_script_buckets)
             print(f"evaluation step={step} validation_loss={validation_loss:.4f}")
+            if math.isfinite(validation_loss) and validation_loss < best_validation_loss:
+                best_validation_loss = validation_loss
+                atomic_torch_save(model.state_dict(), output / "best_model.pt")
+                atomic_write_json({
+                    "step": step,
+                    "validation_loss": best_validation_loss,
+                    "selection_metric": "lowest_validation_loss",
+                    "warning": "Best validation loss is not proof of assistant quality or safety."
+                }, output / "best_model_manifest.json")
         if step % args.save_every == 0 or step == final_step:
-            validation_loss = evaluate(model, validation_stream, validation_targets, args.sequence_length, args.eval_batches, validation_spans, validation_script_buckets)
             atomic_torch_save({
                 "step": step,
                 "config": config.to_dict(),
@@ -450,10 +462,11 @@ def main():
                 "tokenizer_type": args.tokenizer,
                 "tokenizer_sha256": _sha256(bpe_tokenizer_path) if args.tokenizer == "bpe" else None,
                 "rng_state": torch.get_rng_state(),
+                "best_validation_loss": best_validation_loss,
             }, state_path)
             atomic_torch_save(model.state_dict(), output / "model.pt")
             atomic_write_json(config.to_dict(), output / "config.json")
-            print(f"checkpoint step={step} validation_loss={validation_loss:.4f}")
+            print(f"checkpoint step={step} validation_loss={validation_loss:.4f} best_validation_loss={best_validation_loss:.4f}")
 
     if args.tokenizer == "bpe":
         tokenizer_manifest = {"type": "astra_bpe", "file": "astra_bpe.json", "sha256": _sha256(bpe_tokenizer_path), "vocab_size": tokenizer.vocab_size}
@@ -490,6 +503,7 @@ def main():
         "script_balanced_sampling": args.script_balanced_sampling,
         "token_cache": "disk-backed int64 memory map; document-bounded sampling",
         "gradient_accumulation": args.grad_accumulation,
+        "best_validation_loss": best_validation_loss if math.isfinite(best_validation_loss) else None,
         "validation_ratio": args.validation_ratio,
         "seed": args.seed,
         "checkpoint_format_version": CHECKPOINT_FORMAT_VERSION,
