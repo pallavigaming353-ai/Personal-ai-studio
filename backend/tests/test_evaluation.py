@@ -60,14 +60,14 @@ def test_held_out_evaluation_uses_overlapping_context_without_document_join():
     torch.manual_seed(102)
     model = ASTRAForCausalLM(ASTRAConfig(
         vocab_size=259, d_model=32, n_heads=4, n_layers=1,
-        max_seq_len=4, dropout=0.0,
+        max_seq_len=32, dropout=0.0,
     )).eval()
     from scripts.train_astra_native import encode_document
     tokenizer = ByteTokenizer()
-    ids_a, targets_a = encode_document("alpha", tokenizer)
-    ids_b, targets_b = encode_document("beta", tokenizer)
-    loss_a, count_a = evaluate_document(model, ids_a, targets_a, 4)
-    loss_b, count_b = evaluate_document(model, ids_b, targets_b, 4)
+    ids_a, targets_a = encode_document("alpha " * 12, tokenizer)
+    ids_b, targets_b = encode_document("beta " * 12, tokenizer)
+    loss_a, count_a = evaluate_document(model, ids_a, targets_a, 32)
+    loss_b, count_b = evaluate_document(model, ids_b, targets_b, 32)
     assert count_a == len(ids_a) - 1
     assert count_b == len(ids_b) - 1
     assert loss_a > 0 and loss_b > 0
