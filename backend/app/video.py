@@ -4,6 +4,10 @@ import re
 import shutil
 import subprocess
 import uuid
+import queue
+import tempfile
+import threading
+import time
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -186,6 +190,8 @@ def render_documentary_video(
     sfx_start_seconds: float = 0.0,
     duck_music: bool = True,
     render_mode: str = "final",
+    progress_callback=None,
+    cancel_event: threading.Event | None = None,
 ) -> tuple[Path, dict]:
     if not audio_bytes:
         raise HTTPException(status_code=422, detail="Upload a narration audio file.")
@@ -450,9 +456,67 @@ def render_documentary_video(
         "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags",
         "+faststart", str(output_path),
     ])
-    result = subprocess.run(command, cwd=job_dir, capture_output=True, text=True, timeout=7200, check=False)
-    if result.returncode != 0 or not output_path.exists():
-        message = result.stderr[-1600:] if result.stderr else "Unknown FFmpeg error."
+    command.extend(["-progress", "pipe:1", "-stats_period", "1", "-nostats"])
+    progress_queue: queue.Queue = queue.Queue()
+    with tempfile.TemporaryFile(mode="w+b") as error_log:
+        process = subprocess.Popen(
+            command, cwd=job_dir, stdout=subprocess.PIPE, stderr=error_log,
+            text=True, encoding="utf-8", errors="replace", bufsize=1,
+        )
+        def _read_progress():
+            try:
+                for line in process.stdout:
+                    progress_queue.put(line.rstrip("\\r\\n"))
+            finally:
+                progress_queue.put(None)
+        reader = threading.Thread(target=_read_progress, daemon=True)
+        reader.start()
+        reported = 0
+        started = time.monotonic()
+        try:
+            while process.poll() is None:
+                if cancel_event is not None and cancel_event.is_set():
+                    process.terminate()
+                    try:
+                        process.wait(timeout=8)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=5)
+                    raise HTTPException(status_code=409, detail="Render cancelled by user.")
+                if time.monotonic() - started > 7200:
+                    process.kill()
+                    process.wait(timeout=5)
+                    raise HTTPException(status_code=504, detail="FFmpeg render exceeded the two-hour execution limit.")
+                try:
+                    line = progress_queue.get(timeout=0.25)
+                except queue.Empty:
+                    continue
+                if line is None:
+                    continue
+                if line.startswith("out_time_ms="):
+                    try:
+                        elapsed = int(line.split("=", 1)[1]) / 1_000_000
+                        percent = max(1, min(99, int(elapsed / duration * 100)))
+                        if percent > reported:
+                            reported = percent
+                            if progress_callback:
+                                progress_callback(percent, "Encoding video")
+                    except (ValueError, ZeroDivisionError):
+                        pass
+                elif line == "progress=end":
+                    reported = 100
+                    if progress_callback:
+                        progress_callback(100, "Finalizing MP4")
+            reader.join(timeout=2)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
+        error_log.seek(0)
+        error_text = error_log.read().decode("utf-8", errors="replace")
+        return_code = process.returncode
+    if return_code != 0 or not output_path.exists():
+        message = error_text[-1600:] if error_text else "Unknown FFmpeg error."
         raise HTTPException(
             status_code=500,
             detail="FFmpeg could not render this project. Confirm the backend FFmpeg build includes libass, drawtext, drawgrid, zoompan, showwaves and libx264. " + message,
