@@ -108,6 +108,9 @@ if torch is not None:
                 v=torch.cat((past_key_value[1],v),dim=-2)
             present=(k,v) if use_cache else None
             key_len=k.size(-2)
+            # Keep cache compact; expand KV heads only for the attention calculation.
+            k_attn=k.repeat_interleave(self.groups,dim=1)
+            v_attn=v.repeat_interleave(self.groups,dim=1)
             query_positions=torch.arange(past_len,past_len+q_len,device=x.device).unsqueeze(1)
             key_positions=torch.arange(key_len,device=x.device).unsqueeze(0)
             allowed=key_positions<=query_positions
