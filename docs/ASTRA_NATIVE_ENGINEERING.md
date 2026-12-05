@@ -7,9 +7,10 @@ ASTRA Native is an original, locally trainable decoder-only language model. It i
 ## Current implementation
 
 - SentencePiece Unigram tokenizer is now the default training tokenizer, with byte-fallback coverage for Unicode and reserved ASTRA IDs: PAD=256, BOS=257, EOS=258, UNK=259. A legacy byte tokenizer remains available with 259 IDs.
-- Causal Transformer with learned token/position embeddings, pre-norm Transformer blocks, GELU feed-forward layers, final LayerNorm and tied embeddings/output.
+- Decoder-only Transformer with rotary position embeddings (RoPE), RMSNorm pre-normalization, SwiGLU feed-forward blocks and tied token/output embeddings.
+- Per-layer key/value caching for incremental autoregressive decoding; the cache is rebuilt from the sliding context when the configured context window is full.
 - Role-marked conversation training masks system/user tokens and learns assistant content plus assistant EOS. Plain text remains supported for base-model pretraining.
-- Versioned checkpoint manifest (format 2) records architecture, tokenizer type/file/vocabulary, training step and SHA-256 hashes for weights and tokenizer.
+- Versioned checkpoint manifest (format 3) records architecture, tokenizer type/file/vocabulary, training step and SHA-256 hashes for weights and tokenizer.
 - Loader verifies manifest version, model weights and tokenizer integrity. Legacy checkpoints without a manifest are treated as v1 byte-tokenizer checkpoints.
 - Runtime formats role markers in lowercase to match training serialization.
 - Local CPU inference and sampled/greedy decoding.
@@ -32,11 +33,11 @@ This starter run validates the pipeline; it is not enough to create a capable as
 
 The preparation tool accepts one JSON object per JSONL line with a `messages` array. Each message has `role` (system/user/assistant) and non-empty string `content`. It deduplicates exact conversations and splits whole conversations into train/validation. Its credential scan is basic, not comprehensive PII detection. Human review and a clear legal basis for each training source are mandatory. Exclude private chats, credentials, personal data and unlicensed material. Keep a separate test set outside training and tuning.
 
-## Checkpoint format 2
+## Checkpoint format 3
 
 A trained output directory contains `config.json`, `model.pt`, `training_state.pt`, `training_manifest.json`, `checkpoint_manifest.json`, and (for SentencePiece) `tokenizer.model`.
 
-The checkpoint manifest binds model weights and tokenizer assets using SHA-256. Loader compatibility: manifest format 2 is verified; manifest-free legacy checkpoints are loaded as byte-tokenizer v1. Unknown manifest versions, mismatched vocabularies or modified assets fail closed.
+The checkpoint manifest binds model weights and tokenizer assets using SHA-256. Loader compatibility: format 3 is required for the RoPE/RMSNorm/SwiGLU architecture. Format 2 and older checkpoints require retraining; automatic weight migration is not supported. Unknown manifest versions, mismatched vocabularies or modified assets fail closed.
 
 ## Benchmark and release gates
 
@@ -45,7 +46,7 @@ Run regression tests in a supported Python/PyTorch environment before release. R
 ## Known limitations
 
 - SentencePiece improves token efficiency but does not itself create language knowledge or assistant competence.
-- Architecture still lacks RoPE, RMSNorm, SwiGLU, grouped-query attention, KV cache and quantization.
+- Architecture still lacks grouped-query attention, quantization and fused/optimized attention kernels. KV cache is a correctness-first implementation and has not yet been performance benchmarked.
 - Training is basic next-token learning, not complete supervised instruction tuning or preference optimization.
 - No trained checkpoint or benchmarked capability is included in this repository.
 - Low validation loss does not prove factual accuracy, reasoning, safety or usefulness.
@@ -53,7 +54,7 @@ Run regression tests in a supported Python/PyTorch environment before release. R
 
 ## Next phases
 
-1. Architecture: RoPE, RMSNorm, SwiGLU, KV-cache and checkpoint migration tests.
+1. Architecture optimization: grouped-query attention, quantization, fused attention and measured KV-cache benchmarks.
 2. Training: correct partial gradient accumulation, deterministic loaders, scheduler, periodic validation and atomic checkpoint writes.
 3. Assistant tuning: licensed instruction data, multilingual balance and adversarial safety tests.
 4. Evaluation: held-out contamination-resistant benchmark, per-language metrics, latency/RAM and regression gates.
