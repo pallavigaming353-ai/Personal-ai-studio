@@ -73,6 +73,44 @@
     }
     @media(max-width:380px){.topbar{gap:4px}.topbar-brand{font-size:11px}.primary-nav button{padding:7px 8px;font-size:11px}.version{display:none}}
 
+  
+    /* Focus mode: collapsible history, centred composer, quiet model controls */
+    .chat-layout{grid-template-columns:250px minmax(0,1fr);transition:grid-template-columns .22s ease}
+    .chat-layout.history-collapsed{grid-template-columns:0 minmax(0,1fr)}
+    .chat-layout.history-collapsed .chat-sidebar{opacity:0;visibility:hidden;padding-left:0;padding-right:0;border:0;overflow:hidden;pointer-events:none}
+    .chat-sidebar{transition:opacity .16s ease,padding .22s ease;min-width:0}
+    .chat-toolbar{min-height:48px}
+    .chat-toolbar-title{display:flex;align-items:center;gap:12px;min-width:0}
+    .chat-toolbar-title h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .sidebar-toggle{width:34px;height:34px;flex:none;font-size:17px}
+    .chat-main{position:relative}
+    .chat-main .chat-log{width:min(820px,100%);margin:0 auto;flex:1}
+    .chat-main .bubble{max-width:min(760px,94%)}
+    .chat-composer{width:min(820px,100%);margin:0 auto;background:#111a28}
+    .model-options{width:100%;padding:0 3px 5px;color:var(--muted);font-size:11px}
+    .model-options summary{cursor:pointer;display:inline-flex;align-items:center;gap:6px;list-style:none;color:#91a0b4;padding:2px 3px}
+    .model-options summary::-webkit-details-marker{display:none}
+    .model-options summary:before{content:"▸";color:var(--gold);font-size:12px}
+    .model-options[open] summary:before{content:"▾"}
+    .model-options-inner{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:7px 3px 2px}
+    .model-options-inner select{width:auto;max-width:240px;padding:6px 9px;font-size:11px}
+    .model-options-inner .form-note{font-size:10px}
+    .chat-composer .composer-input textarea{min-height:54px}
+    @media(max-width:650px){
+      .chat-layout{display:flex;flex-direction:column;min-height:calc(100dvh - 88px)}
+      .chat-layout .chat-sidebar{min-height:0;max-height:230px;border-right:0;border-bottom:1px solid var(--line);padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:8px;opacity:1;visibility:visible;pointer-events:auto}
+      .chat-layout.history-collapsed .chat-sidebar{display:none}
+      .chat-toolbar{flex-direction:row;align-items:center}
+      .chat-toolbar-actions{width:auto}
+      .chat-toolbar-actions select{max-width:145px}
+      .chat-toolbar-title{gap:8px}
+      .chat-toolbar-title h1{font-size:16px}
+      .chat-main .chat-log{min-height:260px;padding:14px 0}
+      .chat-composer{position:sticky;bottom:0}
+      .model-options-inner{align-items:flex-start;flex-direction:column;gap:5px}
+    }
+    @media(prefers-reduced-motion:reduce){.chat-layout,.chat-sidebar{transition:none}}
+
   </style>
 </head>
 <body>
@@ -116,14 +154,14 @@
           </aside>
           <div class="chat-main">
             <div class="chat-toolbar">
-              <div><h1 id="conversationTitle">New chat</h1></div>
+              <div class="chat-toolbar-title"><button class="icon-btn sidebar-toggle" id="toggleHistory" type="button" aria-label="Hide chat history" aria-expanded="true" title="Hide chat history">☰</button><h1 id="conversationTitle">New chat</h1></div>
               <div class="chat-toolbar-actions">
                 <select id="conversationProject" aria-label="Move conversation to project"><option value="">No project</option></select>
               </div>
             </div>
             <div class="chat-log" id="chatLog" aria-live="polite"><div class="empty-state"><div class="empty-symbol">✳</div><h3>What are we working on?</h3><p>Ask ASTRA anything. Start a new chat or open a previous conversation from the sidebar.</p></div></div>
             <div class="composer chat-composer">
-              <div class="composer-tools"><select id="modelSelect" aria-label="Model"><option value="">Default configured model</option></select><span class="form-note" id="chatStatus">Connect a local model to start chatting.</span></div>
+              <details class="model-options"><summary>Model settings</summary><div class="model-options-inner"><select id="modelSelect" aria-label="Model"><option value="">Default configured model</option></select><span class="form-note" id="chatStatus">Connect a local model to start chatting.</span></div></details>
               <div class="composer-input"><textarea id="chatInput" placeholder="Message ASTRA…" aria-label="Message ASTRA"></textarea><button class="btn primary send-button" id="sendChat" aria-label="Send message">↑</button></div>
               <div class="composer-hint">Enter to send · Shift + Enter for a new line</div>
             </div>
@@ -174,6 +212,20 @@ function apiFetch(path,options={}){const headers=new Headers(options.headers||{}
 function showPage(name){document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+name));document.querySelectorAll('.primary-nav [data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));}
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
 document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.go)));
+const historyToggle=$('toggleHistory');
+if(historyToggle){
+ const chatLayout=document.querySelector('#page-assistant .chat-layout');
+ const savedHistoryState=storageGet('astraHistoryCollapsed')==='true';
+ if(savedHistoryState){chatLayout.classList.add('history-collapsed');historyToggle.setAttribute('aria-expanded','false');historyToggle.setAttribute('aria-label','Show chat history');historyToggle.title='Show chat history'}
+ historyToggle.addEventListener('click',()=>{
+  const collapsed=chatLayout.classList.toggle('history-collapsed');
+  historyToggle.setAttribute('aria-expanded',String(!collapsed));
+  historyToggle.setAttribute('aria-label',collapsed?'Show chat history':'Hide chat history');
+  historyToggle.title=collapsed?'Show chat history':'Hide chat history';
+  storageSet('astraHistoryCollapsed',String(collapsed));
+ });
+}
+
 async function request(path,body,method){const headers=body?{'Content-Type':'application/json'}:{};const response=await apiFetch(path,{method:method||(body?'POST':'GET'),headers,body:body?JSON.stringify(body):undefined});let data={};try{data=await response.json()}catch{}if(!response.ok)throw new Error(data.detail||'Request failed ('+response.status+')');return data}
 function setDot(id,state){$(id).className='dot '+(state?'ok':'bad')}
 async function refreshStatus(){
