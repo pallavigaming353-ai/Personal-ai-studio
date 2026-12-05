@@ -7,6 +7,7 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=20000)
     model: str | None = None
     conversation_id: str | None = None
+    reasoning_mode: str = Field(default="normal", pattern="^(normal|think)$")
 
 
 class MemoryCreateRequest(BaseModel):
