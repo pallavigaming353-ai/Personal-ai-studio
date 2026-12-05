@@ -740,6 +740,11 @@ function renderSceneTimelineEditor(){
     const motion=document.createElement('select');motion.dataset.sceneMotion='';
     [['slow_zoom','Slow zoom'],['pan_left','Pan left'],['pan_right','Pan right'],['static','Static frame']].forEach(([value,label])=>{const option=document.createElement('option');option.value=value;option.textContent=label;motion.append(option)});
     motionWrap.append(motionLabel,motion);fields.append(durationWrap,motionWrap);card.append(fields);
+    const transitionLabel=document.createElement('label');transitionLabel.textContent='TRANSITION INTO THIS SCENE';
+    const transition=document.createElement('select');transition.dataset.sceneTransition='';
+    [['cut','Hard cut'],['fade','Crossfade'],['wipeleft','Wipe left'],['dissolve','Dissolve']].forEach(([value,label])=>{const option=document.createElement('option');option.value=value;option.textContent=label;transition.append(option)});
+    if(index===0){transition.disabled=true;transition.title='The first scene has no incoming transition'}
+    card.append(transitionLabel,transition);
     const graphicLabel=document.createElement('label');graphicLabel.textContent='MOTION GRAPHIC OVERLAY';
     const graphic=document.createElement('select');graphic.dataset.sceneGraphic='';
     [['none','No overlay'],['notification','Security notification'],['message_reveal','Message reveal'],['evidence_highlight','Evidence highlight'],['data_chart','Data chart']].forEach(([value,label])=>{const option=document.createElement('option');option.value=value;option.textContent=label;graphic.append(option)});
@@ -763,12 +768,14 @@ function buildSceneTimelinePayload(){
   const motions=Array.from(editor.querySelectorAll('[data-scene-motion]'));
   const titles=Array.from(editor.querySelectorAll('[data-scene-title]'));
   const graphics=Array.from(editor.querySelectorAll('[data-scene-graphic]'));
+  const transitions=Array.from(editor.querySelectorAll('[data-scene-transition]'));
   return JSON.stringify(sceneFiles.map((file,index)=>({
     asset_index:index,
     duration_seconds:durations[index].value.trim()===''?null:Number(durations[index].value),
     title:titles[index].value.trim(),
     motion:motions[index].value,
-    graphic:graphics[index].value
+    graphic:graphics[index].value,
+    transition:transitions[index].value
   })));
 }
 $('generateSceneAssets').addEventListener('click',async()=>{
