@@ -480,6 +480,8 @@ def main():
         "training_from_scratch": True,
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "corpus_file_count": len(usable),
+        "prepared_manifest_sha256": sha256_file(corpus_dir / "prepared_manifest.json") if prepared_layout else None,
+        "quality_report_sha256": sha256_file(corpus_dir / "quality_report.json") if prepared_layout else None,
         "training_file_count": len(training_docs),
         "validation_file_count": len(validation_docs),
         "corpus_files": [
