@@ -213,3 +213,24 @@ def test_astra_native_rejects_other_model_override(monkeypatch):
     ))
     with pytest.raises(runtime.OllamaError, match="does not match ASTRA Native"):
         asyncio.run(runtime.chat([{"role": "user", "content": "hello"}], model="qwen2.5:3b"))
+
+
+def test_astra_native_status_reports_missing_checkpoint(tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
+        model_provider="astra_native", native_model_dir=str(tmp_path),
+    ))
+    result = asyncio.run(runtime.list_models())
+    assert result["ready"] is False
+    assert result["status"] == "checkpoint_missing"
+    assert result["models"][0]["status"] == "checkpoint_missing"
+
+
+def test_astra_native_status_reports_incomplete_checkpoint(tmp_path, monkeypatch):
+    (tmp_path / "config.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "model.pt").write_bytes(b"weights")
+    monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
+        model_provider="astra_native", native_model_dir=str(tmp_path),
+    ))
+    result = asyncio.run(runtime.list_models())
+    assert result["ready"] is False
+    assert result["status"] == "checkpoint_incomplete"
