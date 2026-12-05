@@ -360,7 +360,7 @@
             <div class="status-line" id="videoStatus" aria-live="polite">Requires FFmpeg and FFprobe on the connected ASTRA backend. The browser does not render the video.</div>
             <a id="videoDownload" class="btn small" hidden download="ASTRA_Documentary_1080p.mp4">Download rendered MP4</a>
           </div>
-          <div class="notice">Renderer: branded title treatment, editable scene timeline, procedural illustrative graphics, audio-pause-aware scene cuts when clear pauses are detected, animated waveform, word-timed multi-colour captions and subtle text transitions. Scene graphics are not photographs or evidence. Caption timing is estimated from script word weights, not speech recognition or forced alignment. Verify every visual and claim before publication.</div>
+          <div class="notice">Renderer: branded title treatment, editable scene timeline, animated notification/message/evidence/chart overlays, procedural illustrative graphics, audio-pause-aware scene cuts when clear pauses are detected, animated waveform, word-timed multi-colour captions and subtle text transitions. Scene graphics are not photographs or evidence. Caption timing is estimated from script word weights, not speech recognition or forced alignment. Verify every visual and claim before publication.</div>
         </div></div><aside class="workspace-aside"><div class="side-card"><h3>PRODUCTION PIPELINE</h3><ul><li>Research brief</li><li>Investigative script</li><li>Motion-graphics scene plan</li><li>Shorts concepts</li><li>YouTube SEO</li></ul></div><div class="side-card"><h3>EDITORIAL STANDARD</h3><p>Direct opening. Explain the technical mechanism. Separate evidence from allegations. Mark claims requiring verification. Human approval before publication.</p></div></aside></div>
       </section>
       <section class="page" id="page-scheduled">
@@ -738,11 +738,15 @@ function renderSceneTimelineEditor(){
     const motion=document.createElement('select');motion.dataset.sceneMotion='';
     [['slow_zoom','Slow zoom'],['pan_left','Pan left'],['pan_right','Pan right'],['static','Static frame']].forEach(([value,label])=>{const option=document.createElement('option');option.value=value;option.textContent=label;motion.append(option)});
     motionWrap.append(motionLabel,motion);fields.append(durationWrap,motionWrap);card.append(fields);
+    const graphicLabel=document.createElement('label');graphicLabel.textContent='MOTION GRAPHIC OVERLAY';
+    const graphic=document.createElement('select');graphic.dataset.sceneGraphic='';
+    [['none','No overlay'],['notification','Security notification'],['message_reveal','Message reveal'],['evidence_highlight','Evidence highlight'],['data_chart','Data chart']].forEach(([value,label])=>{const option=document.createElement('option');option.value=value;option.textContent=label;graphic.append(option)});
+    card.append(graphicLabel,graphic);
     const titleLabel=document.createElement('label');titleLabel.textContent='ON-SCREEN SCENE HEADING · OPTIONAL';
     const sceneTitle=document.createElement('input');sceneTitle.type='text';sceneTitle.maxLength=100;sceneTitle.placeholder='e.g. The fake KYC message';sceneTitle.dataset.sceneTitle='';
     card.append(titleLabel,sceneTitle);editor.append(card);
   });
-  const note=document.createElement('div');note.className='form-note';note.textContent='Scene order follows the image upload order. Set each scene duration; leave the final duration blank to extend that scene to the end of the narration.';editor.append(note);
+  const note=document.createElement('div');note.className='form-note';note.textContent='Scene order follows the image upload order. Choose a motion-graphic overlay per scene; notification, message, evidence and chart overlays are illustrative. Leave the final duration blank to fill narration.';editor.append(note);
 }
 $('visualAssets').addEventListener('change',()=>{
   sceneFiles=Array.from($('visualAssets').files||[]);scenePreviewDataUrls=[];
@@ -756,6 +760,7 @@ function buildSceneTimelinePayload(){
   const durations=Array.from(editor.querySelectorAll('[data-scene-duration]'));
   const motions=Array.from(editor.querySelectorAll('[data-scene-motion]'));
   const titles=Array.from(editor.querySelectorAll('[data-scene-title]'));
+  const graphics=Array.from(editor.querySelectorAll('[data-scene-graphic]'));
   return JSON.stringify(sceneFiles.map((file,index)=>({
     asset_index:index,
     duration_seconds:durations[index].value.trim()===''?null:Number(durations[index].value),
