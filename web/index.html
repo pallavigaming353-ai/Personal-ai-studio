@@ -145,12 +145,50 @@
       .chat-sidebar .chat-side-heading{margin:10px 2px 4px}
       .chat-context-menu{min-width:220px}
     }
+
+    /* ASTRA workspace navigation: ChatGPT-inspired information architecture */
+    .shell{display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100vh}
+    .sidebar{width:auto;min-width:0;position:sticky;top:0;height:100vh;overflow-y:auto;padding:18px 13px;display:flex;flex-direction:column;gap:17px}
+    .sidebar-workspace{display:grid;gap:5px}
+    .sidebar-group-label{padding:13px 9px 5px;color:#8190a5;font-size:9px;font-weight:800;letter-spacing:.15em}
+    .workspace-nav{width:100%;display:flex;align-items:center;gap:11px;padding:10px 11px;border:1px solid transparent;border-radius:9px;background:transparent;color:#bdc8d7;text-align:left;font-size:12px;cursor:pointer}
+    .workspace-nav:hover{background:#ffffff09;color:#fff}
+    .workspace-nav.active{background:#d9b66f15;border-color:#8d754a55;color:var(--gold-2)}
+    .workspace-nav .nav-glyph{width:18px;text-align:center;font-size:16px}
+    .workspace-nav .nav-note{margin-left:auto;color:#8190a5;font-size:9px}
+    .sidebar-divider{height:1px;background:var(--line);margin:3px 4px}
+    .sidebar-bottom{margin-top:auto}
+    .sidebar .brand{padding:4px 5px 13px;border-bottom:1px solid var(--line)}
+    .main{min-width:0}
+    .topbar{justify-content:space-between}
+    .topbar .primary-nav{display:none}
+    .workspace-nav[disabled]{opacity:.5;cursor:not-allowed}
+    .scheduled-page-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:20px}
+    .scheduled-card{border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:19px;min-height:155px}
+    .scheduled-card h3{margin:0 0 8px;font-size:14px}
+    .scheduled-card p{margin:0;color:var(--muted);font-size:12px;line-height:1.65}
+    .scheduled-card .feature-icon{margin-bottom:13px}
+    @media(max-width:760px){.shell{grid-template-columns:68px minmax(0,1fr)}.sidebar{padding:13px 7px}.sidebar .brand{justify-content:center;padding:4px 0 12px}.sidebar .brand-copy,.sidebar-group-label,.workspace-nav .nav-label,.workspace-nav .nav-note,.sidebar .runtime-card{display:none}.workspace-nav{justify-content:center;padding:12px 4px}.workspace-nav .nav-glyph{font-size:19px}.sidebar-bottom{display:none}.scheduled-page-grid{grid-template-columns:1fr}.topbar{padding-left:10px}}
+    @media(max-width:430px){.shell{grid-template-columns:54px minmax(0,1fr)}.sidebar{padding:10px 5px}.workspace-nav{padding:11px 2px}}
   </style>
 </head>
 <body>
 <div class="shell">
   <aside class="sidebar" aria-label="ASTRA identity">
     <div class="brand"><div class="brand-mark">✳</div><div class="brand-copy"><div class="brand-name">ASTRA AI <span style="color:var(--gold)">6.2</span></div><div class="brand-sub">PERSONAL INTELLIGENCE</div></div></div>
+    <div class="sidebar-workspace" aria-label="Workspace navigation">
+      <button class="workspace-nav active" data-workspace-page="assistant"><span class="nav-glyph">＋</span><span class="nav-label">New chat</span></button>
+      <button class="workspace-nav" id="globalSearchButton"><span class="nav-glyph">⌕</span><span class="nav-label">Search chats</span><span class="nav-note">⌘K</span></button>
+      <div class="sidebar-group-label">WORKSPACE</div>
+      <button class="workspace-nav" data-workspace-page="assistant" data-scroll-target="projectList"><span class="nav-glyph">▣</span><span class="nav-label">Projects</span></button>
+      <button class="workspace-nav" data-workspace-page="assistant" data-scroll-target="historyList"><span class="nav-glyph">◷</span><span class="nav-label">Recent chats</span></button>
+      <div class="sidebar-divider"></div>
+      <div class="sidebar-group-label">TOOLS</div>
+      <button class="workspace-nav" data-workspace-page="connectors"><span class="nav-glyph">⌘</span><span class="nav-label">Plugins</span></button>
+      <button class="workspace-nav" data-workspace-page="scheduled"><span class="nav-glyph">◷</span><span class="nav-label">Scheduled tasks</span><span class="nav-note">Soon</span></button>
+      <button class="workspace-nav" data-workspace-page="studio"><span class="nav-glyph">▤</span><span class="nav-label">Work studio</span></button>
+      <button class="workspace-nav" data-workspace-page="system"><span class="nav-glyph">⚙</span><span class="nav-label">Settings</span></button>
+    </div>
     <div class="sidebar-bottom"><div class="runtime-card"><div class="runtime-top"><span><i class="dot" id="sideDot"></i>Runtime</span><span id="sideRuntime">Checking</span></div><div class="runtime-detail" id="sideModel">Checking model connection…</div></div></div>
   </aside>
   <div class="main">
@@ -223,6 +261,17 @@
           </div>
           <div class="notice">This first renderer creates a navy motion background, animated audio waveform and script-based subtitles. Subtitle timing is estimated by word count, not speech recognition or forced alignment. It does not yet generate cinematic AI footage or automatically choose scene-specific visuals.</div>
         </div></div><aside class="workspace-aside"><div class="side-card"><h3>PRODUCTION PIPELINE</h3><ul><li>Research brief</li><li>Investigative script</li><li>Motion-graphics scene plan</li><li>Shorts concepts</li><li>YouTube SEO</li></ul></div><div class="side-card"><h3>EDITORIAL STANDARD</h3><p>Direct opening. Explain the technical mechanism. Separate evidence from allegations. Mark claims requiring verification. Human approval before publication.</p></div></aside></div>
+      </section>
+      <section class="page" id="page-scheduled">
+        <div class="eyebrow">Automation workspace</div>
+        <div class="page-heading"><div><h1>Scheduled tasks</h1><p>Manage recurring research, scheduled searches and reminders from one place.</p></div></div>
+        <div class="notice">Scheduled execution is not connected to ASTRA's backend yet. No task is running or scheduled from this screen.</div>
+        <div class="scheduled-page-grid">
+          <article class="scheduled-card"><div class="feature-icon">⌕</div><h3>Scheduled search</h3><p>Plan recurring searches for topics, news, security advisories or industry updates. Search scheduling is not enabled yet.</p></article>
+          <article class="scheduled-card"><div class="feature-icon">◷</div><h3>Reminders</h3><p>View and manage future reminders here once the automation service is integrated.</p></article>
+          <article class="scheduled-card"><div class="feature-icon">⟳</div><h3>Recurring research</h3><p>Prepare daily or weekly research briefs with clear sources and delivery history.</p></article>
+          <article class="scheduled-card"><div class="feature-icon">▤</div><h3>Task history</h3><p>Review completed runs, failed executions and the next scheduled run when automation is available.</p></article>
+        </div>
       </section>
       <section class="page" id="page-connectors">
         <div class="eyebrow">Integrations & extensions</div>
@@ -300,7 +349,18 @@ window.addEventListener('error',event=>{const status=$('connectionStatus');if(st
 window.addEventListener('unhandledrejection',event=>{const status=$('connectionStatus');if(status)status.textContent='Interface error: '+(event.reason?.message||String(event.reason||'Unknown error'))});
 function apiUrl(path){const base=apiBaseUrl?(apiBaseUrl.endsWith('/')?apiBaseUrl.slice(0,-1):apiBaseUrl):window.location.origin;return base+path}
 function apiFetch(path,options={}){const headers=new Headers(options.headers||{});if(apiAccessKey)headers.set('X-ASTRA-KEY',apiAccessKey);return fetch(apiUrl(path),{...options,headers,mode:'cors'})}
-function showPage(name){document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+name));document.querySelectorAll('.primary-nav [data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));}
+function showPage(name){
+ document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+name));
+ document.querySelectorAll('.primary-nav [data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));
+ document.querySelectorAll('[data-workspace-page]').forEach(b=>b.classList.toggle('active',b.dataset.workspacePage===name&&!b.dataset.scrollTarget));
+ document.querySelectorAll('[data-workspace-page]').forEach(b=>{if(b.dataset.workspacePage===name&&b.dataset.scrollTarget)b.classList.remove('active')});
+}
+document.querySelectorAll('[data-workspace-page]').forEach(button=>button.addEventListener('click',()=>{
+ const page=button.dataset.workspacePage;showPage(page);
+ if(page==='assistant'&&button.dataset.scrollTarget){requestAnimationFrame(()=>document.getElementById(button.dataset.scrollTarget)?.scrollIntoView({behavior:'smooth',block:'nearest'}));}
+ if(page==='assistant'&&!button.dataset.scrollTarget&&button.textContent.includes('New chat'))$('newChat')?.click();
+}));
+$('globalSearchButton')?.addEventListener('click',()=>{showPage('assistant');const input=$('historySearch');input?.focus();input?.scrollIntoView({behavior:'smooth',block:'nearest'})});
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
 document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.go)));
 const historyToggle=$('toggleHistory');
