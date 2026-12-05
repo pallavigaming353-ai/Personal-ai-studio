@@ -174,6 +174,18 @@ def list_projects() -> list[dict]:
     return [dict(row) for row in rows]
 
 
+def rename_conversation(conversation_id: str, title: str) -> bool:
+    clean = " ".join(title.strip().split())
+    if not clean or len(clean) > 80:
+        raise ValueError("Conversation title must be between 1 and 80 characters")
+    with _db() as db:
+        cursor = db.execute(
+            "UPDATE conversations SET title = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (clean, conversation_id),
+        )
+    return cursor.rowcount > 0
+
+
 def move_conversation(conversation_id: str, project_id: str | None) -> bool:
     with _db() as db:
         if not db.execute("SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)).fetchone():
