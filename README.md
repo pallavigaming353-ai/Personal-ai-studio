@@ -256,3 +256,18 @@ For remote use while keeping inference on the laptop:
 To install the web app on iPhone, open its HTTPS website in Safari and use Share → Add to Home Screen. On Android, use the browser's Install app / Add to Home screen option. This PWA shell does not provide background model inference or cloud-synced storage.
 
 Security: the backend checks `X-ASTRA-KEY` on `/api/*` routes when `ASTRA_ACCESS_KEY` is configured. The health endpoint is intentionally public for connection testing. CORS is enabled for the standalone web origin; keep the access key private and use HTTPS only.
+
+
+## ASTRA Intelligence Core — provider-independent runtime
+
+The backend supports two explicitly selected inference modes:
+- `MODEL_PROVIDER=ollama`: local Ollama (default).
+- `MODEL_PROVIDER=openai_compatible`: a cloud endpoint implementing the OpenAI Chat Completions contract. Groq's documented base URL is `https://api.groq.com/openai/v1`.
+
+For Groq, configure these values in the hosting provider's environment settings:
+- `MODEL_PROVIDER=openai_compatible`
+- `COMPATIBLE_API_BASE_URL=https://api.groq.com/openai/v1`
+- `COMPATIBLE_API_KEY`: secret value; never commit it or put it in browser storage.
+- `COMPATIBLE_MODEL=openai/gpt-oss-20b`
+
+ASTRA does not automatically fall back to another provider. A missing key, authentication failure, rate limit or provider outage returns an actionable error rather than silently consuming another service. Free-tier access and quotas are controlled by the provider and can change; check the account's live limits before relying on it. No paid upgrade is required or enabled by this code.
