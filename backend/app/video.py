@@ -179,6 +179,12 @@ def render_documentary_video(
     visuals: list[tuple[bytes, str]] | None = None,
     scene_timeline_json: str | None = None,
     caption_style: str = "cinematic",
+    background_music: tuple[bytes, str] | None = None,
+    sound_effect: tuple[bytes, str] | None = None,
+    music_volume: float = 0.18,
+    sfx_volume: float = 0.65,
+    sfx_start_seconds: float = 0.0,
+    duck_music: bool = True,
 ) -> tuple[Path, dict]:
     if not audio_bytes:
         raise HTTPException(status_code=422, detail="Upload a narration audio file.")
@@ -195,6 +201,17 @@ def render_documentary_video(
     width, height, wave_width, wave_height, wave_y = _canvas_for_aspect_ratio(aspect_ratio)
     visual_assets = visuals or []
     _validate_visual_assets(visual_assets)
+    for track, label in ((background_music, "Background music"), (sound_effect, "Sound effect")):
+        if track is not None:
+            track_bytes, track_name = track
+            if Path(track_name).suffix.lower() not in ALLOWED_AUDIO_SUFFIXES:
+                raise HTTPException(status_code=415, detail=f"{label} must be MP3, WAV, M4A, AAC, OGG or FLAC.")
+            if not track_bytes or len(track_bytes) > MAX_AUDIO_BYTES:
+                raise HTTPException(status_code=413, detail=f"{label} must be between 1 byte and 100 MB.")
+    if not 0 <= music_volume <= 1.5 or not 0 <= sfx_volume <= 1.5:
+        raise HTTPException(status_code=422, detail="Music and SFX volume must be between 0 and 1.5.")
+    if not 0 <= sfx_start_seconds <= 86400:
+        raise HTTPException(status_code=422, detail="SFX start time must be between 0 and 86400 seconds.")
     ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
     if not ffmpeg or not ffprobe:
         raise HTTPException(
@@ -208,8 +225,18 @@ def render_documentary_video(
     title_path = job_dir / "title.txt"
     output_path = job_dir / f"astra_documentary_{aspect_ratio.replace(':', 'x')}.mp4"
     audio_path.write_bytes(audio_bytes)
+    music_path = None
+    sfx_path = None
+    if background_music is not None:
+        music_path = job_dir / f"background_music{Path(background_music[1]).suffix.lower()}"
+        music_path.write_bytes(background_music[0])
+    if sound_effect is not None:
+        sfx_path = job_dir / f"sound_effect{Path(sound_effect[1]).suffix.lower()}"
+        sfx_path.write_bytes(sound_effect[0])
     title_path.write_text(title, encoding="utf-8")
     duration = _probe_duration(audio_path, ffprobe)
+    if sfx_start_seconds > duration:
+        raise HTTPException(status_code=422, detail="SFX start time cannot be later than the narration duration.")
     timeline = build_scene_timeline(scene_timeline_json, len(visual_assets), duration)
     silence_midpoints = _detect_silence_midpoints(audio_path, ffmpeg) if timeline else []
     timeline, aligned_cut_count = align_scene_timeline_to_silence(timeline, silence_midpoints, duration)
@@ -318,6 +345,51 @@ def render_documentary_video(
         audio_index = 1
 
     command.extend(["-i", str(audio_path)])
+    music_index = None
+    sfx_index = None
+    next_input_index = audio_index + 1
+    if music_path is not None:
+        music_index = next_input_index
+        command.extend(["-stream_loop", "-1", "-i", str(music_path)])
+        next_input_index += 1
+    if sfx_path is not None:
+        sfx_index = next_input_index
+        command.extend(["-i", str(sfx_path)])
+    audio_filters = [f"[{audio_index}:a]aresample=48000,asetpts=PTS-STARTPTS[narration]"]
+    audio_label = "narration"
+    if music_index is not None:
+        audio_filters.append(
+            f"[{music_index}:a]aresample=48000,volume={music_volume:.3f},"
+            f"atrim=duration={duration:.3f},asetpts=PTS-STARTPTS[music]"
+        )
+        if duck_music:
+            audio_filters.append(
+                "[music][narration]sidechaincompress=threshold=0.025:ratio=8:"
+                "attack=20:release=450[ducked_music]"
+            )
+            audio_filters.append(
+                "[narration][ducked_music]amix=inputs=2:duration=first:"
+                "dropout_transition=0[mixed_audio]"
+            )
+        else:
+            audio_filters.append(
+                "[narration][music]amix=inputs=2:duration=first:"
+                "dropout_transition=0[mixed_audio]"
+            )
+        audio_label = "mixed_audio"
+    if sfx_index is not None:
+        delay_ms = round(sfx_start_seconds * 1000)
+        audio_filters.append(
+            f"[{sfx_index}:a]aresample=48000,volume={sfx_volume:.3f},"
+            f"adelay=delays={delay_ms}:all=1,atrim=duration={duration:.3f},"
+            "asetpts=PTS-STARTPTS[sfx_track]"
+        )
+        audio_filters.append(
+            f"[{audio_label}][sfx_track]amix=inputs=2:duration=first:"
+            "dropout_transition=0[final_audio]"
+        )
+        audio_label = "final_audio"
+    filter_parts.extend(audio_filters)
     font_size = 26 if aspect_ratio == "16:9" else 34
     brand_size = 20 if aspect_ratio == "16:9" else 25
     filter_parts.append(
@@ -329,7 +401,8 @@ def render_documentary_video(
         "x=(w-text_w)/2:y=h*0.15:box=1:boxcolor=0x101827@0.78:boxborderw=22[base]"
     )
     filter_parts.append(
-        f"[{audio_index}:a]showwaves=s={wave_width}x{wave_height}:mode=line:rate=30:"
+        f"[{audio_label}]asplit=2[wave_audio][output_audio];"
+        f"[wave_audio]showwaves=s={wave_width}x{wave_height}:mode=line:rate=30:"
         "colors=0xD9B66F,format=rgba[waves]"
     )
     filter_parts.append(
@@ -338,7 +411,7 @@ def render_documentary_video(
     )
     command.extend([
         "-filter_complex", ";".join(filter_parts),
-        "-map", "[v]", "-map", f"{audio_index}:a:0", "-c:v", "libx264",
+        "-map", "[v]", "-map", "[output_audio]", "-c:v", "libx264",
         "-preset", "veryfast", "-pix_fmt", "yuv420p", "-r", "30",
         "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags",
         "+faststart", str(output_path),
