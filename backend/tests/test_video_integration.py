@@ -162,7 +162,8 @@ def test_manual_scene_timeline_renders_different_scene_durations_and_headings(tm
 
     assert output_path.exists()
     assert metadata["scene_count"] == 2
+    assert metadata["motion_graphics"] == ["notification"]
     assert metadata["scene_timeline"][0]["start_seconds"] == 0.0
     assert metadata["scene_timeline"][0]["end_seconds"] == 0.7
     assert metadata["scene_timeline"][1]["end_seconds"] == metadata["duration_seconds"]
-    assert metadata["render_style"] == "timed_scene_timeline_motion_graphics_with_animated_captions"
+    assert metadata["render_style"] == "timed_scene_timeline_with_animated_motion_graphics_and_animated_captions"
