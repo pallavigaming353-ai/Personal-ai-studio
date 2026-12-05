@@ -170,3 +170,33 @@ def test_tool_catalog_exposes_enabled_tool_schemas_without_credentials(connector
         assert item["function"]["name"] == "demo_api__get_user"
         assert item["approval_required"] is False
         assert "secret" not in response.text
+
+
+def test_get_tool_is_not_implicitly_read_only(connector_db, monkeypatch):
+    connector = connector_db.create_connector(
+        name="read_api", base_url="https://api.example.com", auth_type="none", secret=None,
+    )
+    tool = connector_db.create_tool(
+        connector["id"], name="get_items", description="List items",
+        method="GET", path="/items",
+        input_schema={"type": "object", "properties": {}, "required": [],
+                      "additionalProperties": False},
+    )
+    assert tool["approval_required"] is True
+    monkeypatch.setattr(connector_db, "_assert_public_destination",
+                        lambda host: pytest.fail("Approval must be checked before network access"))
+    with pytest.raises(connector_db.ConnectorStoreError, match="approved ASTRA approval"):
+        asyncio.run(connector_db.invoke_tool(connector["id"], "get_items", {}, None))
+
+
+def test_non_get_tool_cannot_be_marked_read_only(connector_db):
+    connector = connector_db.create_connector(
+        name="write_api", base_url="https://api.example.com", auth_type="none", secret=None,
+    )
+    with pytest.raises(connector_db.ConnectorStoreError, match="Only GET"):
+        connector_db.create_tool(
+            connector["id"], name="create_item", description="Create item",
+            method="POST", path="/items", read_only=True,
+            input_schema={"type": "object", "properties": {}, "required": [],
+                          "additionalProperties": False},
+        )
