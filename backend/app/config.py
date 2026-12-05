@@ -1,6 +1,7 @@
 from functools import lru_cache
+from urllib.parse import urlparse
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,7 +14,7 @@ class Settings(BaseSettings):
     compatible_model: str = "openai/gpt-oss-20b"
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen2.5:3b"
-    request_timeout_seconds: float = 180.0
+    request_timeout_seconds: float = Field(default=180.0, gt=0, le=600)
     model_max_output_tokens: int = Field(default=2048, ge=128, le=8192)
     model_temperature: float = Field(default=0.35, ge=0.0, le=2.0)
     model_top_p: float = Field(default=0.9, gt=0.0, le=1.0)
@@ -21,6 +22,32 @@ class Settings(BaseSettings):
     workspace_dir: str = "../workspaces"
     astra_access_key: str = ""
     cors_allowed_origins: str = ""
+
+    @field_validator("model_provider")
+    @classmethod
+    def validate_model_provider(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"ollama", "openai_compatible"}:
+            raise ValueError("MODEL_PROVIDER must be ollama or openai_compatible")
+        return normalized
+
+    @field_validator("compatible_api_base_url", "ollama_base_url")
+    @classmethod
+    def validate_provider_url(cls, value: str) -> str:
+        parsed = urlparse(value.strip())
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("Provider base URL must be an absolute HTTP(S) URL")
+        if parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise ValueError("Provider base URL cannot contain credentials, query, or fragment")
+        return value.strip().rstrip("/")
+
+    @field_validator("compatible_model", "ollama_model")
+    @classmethod
+    def validate_model_name(cls, value: str) -> str:
+        clean = value.strip()
+        if not clean or len(clean) > 256:
+            raise ValueError("Configured model name must contain 1 to 256 characters")
+        return clean
 
     @property
     def cors_allowed_origins_list(self) -> list[str]:
