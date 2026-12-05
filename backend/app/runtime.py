@@ -58,6 +58,7 @@ async def chat(messages: list[dict[str, str]], model: str | None = None) -> str:
         "temperature": settings.model_temperature,
         "top_p": settings.model_top_p,
         "stream": False,
+        "max_tokens": settings.model_max_output_tokens,
     }
     try:
         async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
