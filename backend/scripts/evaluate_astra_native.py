@@ -86,7 +86,7 @@ def verify_evaluation_corpus(corpus_dir: Path, model_dir: Path):
     }
     validation_dir = corpus_dir / "validation"
     current = {
-        str(path.relative_to(corpus_dir)): _sha256(path)
+        path.relative_to(corpus_dir).as_posix(): _sha256(path)
         for path in sorted(validation_dir.rglob("*.txt")) if path.is_file()
     }
     expected = {name: digest for name, digest in recorded.items() if name.startswith("validation/")}
