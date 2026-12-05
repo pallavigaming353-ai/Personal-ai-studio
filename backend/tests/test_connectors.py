@@ -153,3 +153,20 @@ def test_connector_rejects_reserved_api_key_header(connector_db):
             name="header_api", base_url="https://api.example.com",
             auth_type="api_key", secret="token", auth_header="Host",
         )
+
+
+def test_tool_catalog_exposes_enabled_tool_schemas_without_credentials(connector_db):
+    connector = create_api_connector(connector_db)
+    connector_db.create_tool(
+        connector["id"], name="get_user", description="Read profile",
+        method="GET", path="/user",
+        input_schema={"type": "object", "properties": {}, "required": [],
+                      "additionalProperties": False},
+    )
+    with TestClient(app) as client:
+        response = client.get("/api/connectors/catalog")
+        assert response.status_code == 200
+        item = response.json()["items"][0]
+        assert item["function"]["name"] == "demo_api__get_user"
+        assert item["approval_required"] is False
+        assert "secret" not in response.text
