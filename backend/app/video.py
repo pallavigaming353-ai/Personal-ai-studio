@@ -76,7 +76,24 @@ def _probe_duration(audio_path: Path, ffprobe: str) -> float:
     return duration
 
 
-def render_documentary_video(audio_bytes: bytes, audio_name: str, script: str) -> tuple[Path, dict]:
+def _canvas_for_aspect_ratio(aspect_ratio: str) -> tuple[int, int, int, int, int]:
+    layouts = {
+        "16:9": (1920, 1080, 1500, 180, 760),
+        "9:16": (1080, 1920, 840, 160, 1390),
+        "1:1": (1080, 1080, 840, 150, 730),
+    }
+    if aspect_ratio not in layouts:
+        raise HTTPException(status_code=422, detail="Aspect ratio must be 16:9, 9:16 or 1:1.")
+    return layouts[aspect_ratio]
+
+
+def render_documentary_video(
+    audio_bytes: bytes,
+    audio_name: str,
+    script: str,
+    title: str = "Decode Cyber Crime Documentary",
+    aspect_ratio: str = "16:9",
+) -> tuple[Path, dict]:
     if not audio_bytes:
         raise HTTPException(status_code=422, detail="Upload a narration audio file.")
     if len(audio_bytes) > MAX_AUDIO_BYTES:
@@ -85,7 +102,11 @@ def render_documentary_video(audio_bytes: bytes, audio_name: str, script: str) -
     if suffix not in ALLOWED_AUDIO_SUFFIXES:
         raise HTTPException(status_code=415, detail="Supported audio formats: MP3, WAV, M4A, AAC, OGG and FLAC.")
     if not script.strip():
-        raise HTTPException(status_code=422, detail="Paste the documentary script to generate subtitles.")
+        raise HTTPException(status_code=422, detail="Paste the documentary narration to generate subtitles.")
+    title = re.sub(r"\\s+", " ", title).strip()[:120]
+    if not title:
+        raise HTTPException(status_code=422, detail="Enter a documentary title.")
+    width, height, wave_width, wave_height, wave_y = _canvas_for_aspect_ratio(aspect_ratio)
     ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
     if not ffmpeg or not ffprobe:
         raise HTTPException(
@@ -96,20 +117,30 @@ def render_documentary_video(audio_bytes: bytes, audio_name: str, script: str) -
     job_dir.mkdir(parents=True, exist_ok=False)
     audio_path = job_dir / f"narration{suffix}"
     subtitle_path = job_dir / "captions.srt"
-    output_path = job_dir / "astra_documentary_1080p.mp4"
+    title_path = job_dir / "title.txt"
+    output_path = job_dir / f"astra_documentary_{aspect_ratio.replace(':', 'x')}.mp4"
     audio_path.write_bytes(audio_bytes)
+    title_path.write_text(title, encoding="utf-8")
     duration = _probe_duration(audio_path, ffprobe)
     subtitle_path.write_text(build_estimated_subtitles(script, duration), encoding="utf-8")
+    font_size = 26 if aspect_ratio == "16:9" else 34
+    brand_size = 20 if aspect_ratio == "16:9" else 25
     filter_graph = (
-        "[1:a]showwaves=s=1500x180:mode=line:rate=30:colors=0xD9B66F,format=rgba[waves];"
-        "[0:v][waves]overlay=(W-w)/2:760,"
-        "subtitles=captions.srt:force_style='FontName=Arial,FontSize=26,"
+        "[0:v]drawgrid=width=80:height=80:thickness=1:color=0x26354b@0.28,"
+        "drawbox=x=0:y=0:w=iw:h=7:color=0xD9B66F@0.95:t=fill,"
+        f"drawtext=text='DECODE CYBER CRIME':fontcolor=0xD9B66F:fontsize={brand_size}:"
+        "x=70:y=60:shadowcolor=black@0.6:shadowx=2:shadowy=2,"
+        f"drawtext=textfile=title.txt:fontcolor=white:fontsize={font_size + 12}:"
+        "x=(w-text_w)/2:y=h*0.15:box=1:boxcolor=0x101827@0.78:boxborderw=22[base];"
+        f"[1:a]showwaves=s={wave_width}x{wave_height}:mode=line:rate=30:colors=0xD9B66F,format=rgba[waves];"
+        f"[base][waves]overlay=(W-w)/2:{wave_y},"
+        f"subtitles=captions.srt:force_style='FontName=Arial,FontSize={font_size},"
         "PrimaryColour=&H00FFFFFF,OutlineColour=&H00101828,BorderStyle=1,"
-        "Outline=2,Shadow=0,Alignment=2,MarginV=65'[v]"
+        f"Outline=2,Shadow=0,Alignment=2,MarginV={65 if aspect_ratio == '16:9' else 100}'[v]"
     )
     command = [
         ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
-        "-f", "lavfi", "-i", f"color=c=0x0B1422:s=1920x1080:r=30:d={duration:.3f}",
+        "-f", "lavfi", "-i", f"color=c=0x0B1422:s={width}x{height}:r=30:d={duration:.3f}",
         "-i", str(audio_path), "-filter_complex", filter_graph,
         "-map", "[v]", "-map", "1:a:0", "-c:v", "libx264",
         "-preset", "veryfast", "-pix_fmt", "yuv420p", "-r", "30",
@@ -125,7 +156,9 @@ def render_documentary_video(audio_bytes: bytes, audio_name: str, script: str) -
         )
     return output_path, {
         "duration_seconds": round(duration, 2),
-        "resolution": "1920x1080",
+        "resolution": f"{width}x{height}",
+        "aspect_ratio": aspect_ratio,
+        "title": title,
         "frame_rate": 30,
         "subtitle_timing": "estimated_from_script_word_count",
         "render_style": "navy_background_animated_audio_waveform",
