@@ -221,6 +221,14 @@
           <div class="form-actions"><button class="btn primary" id="registerConnectorTool">Register tool</button><span class="form-note" id="connectorToolStatus">Tool schemas accept string, integer, number and boolean properties.</span></div>
           <div id="connectorToolsList" class="status-line" aria-live="polite">Select a connector to view its tools.</div>
         </div>
+        <div class="section-title"><h3>Run a connector tool</h3><span>Manual test console</span></div>
+        <div class="card">
+          <div class="field-row"><div><label for="invokeConnector">CONNECTOR</label><select id="invokeConnector"><option value="">Select connector</option></select></div><div><label for="invokeToolName">TOOL NAME</label><input id="invokeToolName" placeholder="list_items"></div></div>
+          <label for="invokeArguments">ARGUMENTS (JSON)</label><textarea id="invokeArguments" style="min-height:100px;font-family:ui-monospace,monospace" spellcheck="false">{}</textarea>
+          <label for="invokeApprovalToken">ONE-TIME APPROVAL TOKEN <span class="muted">(WRITE TOOLS ONLY)</span></label><input id="invokeApprovalToken" type="password" autocomplete="off" placeholder="Paste token from approved request">
+          <div class="form-actions"><button class="btn primary" id="invokeConnectorTool">Run tool</button><span class="form-note" id="invokeStatus">GET tools run read-only. Write tools require an approved one-time token.</span></div>
+          <pre class="output placeholder" id="invokeOutput" aria-live="polite">Tool output will appear here.</pre>
+        </div>
         <div class="section-title"><h3>How write approvals work</h3></div>
         <div class="notice">Before invoking a write tool, create an approval request at POST /api/approvals using action_type external.account.modify, target connector:{connector_id}:{tool_name}, parameters containing the exact method, path and arguments, and scope connector:{connector_id}. Approve it, then supply the returned one-time token to the invoke endpoint. The token is consumed once and bound to that exact payload.</div>
         <div class="section-title"><h3>Developer tools</h3><span>Connect your workspaces</span></div>
