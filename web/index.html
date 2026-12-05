@@ -357,7 +357,8 @@
             <div class="form-actions"><button class="btn" id="createScenePlan" type="button">Build scene plan from script</button><button class="btn small" id="applyScenePlan" type="button" disabled>Apply plan to timeline</button><button class="btn small" id="generateSceneAssets" type="button" disabled>Generate illustrative visuals</button></div>
             <div id="scenePlanPreview" class="scene-timeline-editor" aria-live="polite"><div class="form-note">Scene planning is local-rule based. Add narration, then build a first-pass scene breakdown.</div></div>
             <label for="videoScript">DOCUMENTARY SCRIPT</label><textarea id="videoScript" maxlength="100000" placeholder="Paste the exact narration script here…"></textarea>
-            <div class="form-actions"><button class="btn" id="useDraft">Use generated narration</button><button class="btn small" id="copyNarration">Copy narration</button><button class="btn primary" id="renderVideo">Render 1080p MP4 ↗</button></div>
+            <div class="form-actions"><button class="btn" id="useDraft">Use generated narration</button><button class="btn small" id="copyNarration">Copy narration</button><button class="btn" id="previewVideo">Render low-res preview</button><button class="btn primary" id="renderVideo">Render final MP4 ↗</button></div>
+            <video id="videoPreview" controls playsinline hidden style="width:100%;max-height:420px;border-radius:12px;background:#05080d;margin-top:12px"></video>
             <div class="status-line" id="videoStatus" aria-live="polite">Requires FFmpeg and FFprobe on the connected ASTRA backend. The browser does not render the video.</div>
             <a id="videoDownload" class="btn small" hidden download="ASTRA_Documentary_1080p.mp4">Download rendered MP4</a>
           </div>
@@ -788,23 +789,29 @@ $('copyNarration').addEventListener('click',async()=>{
   try{await copyStudioText($('videoScript').value.trim());$('videoStatus').textContent='Narration copied to clipboard.'}
   catch(error){$('videoStatus').textContent=error.message}
 });
-$('renderVideo').addEventListener('click',async()=>{
-  const audio=$('narrationFile').files[0],script=$('videoScript').value.trim(),button=$('renderVideo');
+async function runDocumentaryRender(mode,button){
+  const audio=$('narrationFile').files[0],script=$('videoScript').value.trim();
   if(!audio){$('videoStatus').textContent='Choose a narration audio file first.';return}
   if(!script){$('videoStatus').textContent='Paste your documentary script first.';return}
-  const form=new FormData();form.append('audio',audio);form.append('script',script);form.append('title',$('videoTitle').value.trim()||'Decode Cyber Crime Documentary');form.append('aspect_ratio',$('videoAspect').value);form.append('caption_style',$('captionStyle').value);const timelinePayload=buildSceneTimelinePayload();if(timelinePayload)form.append('scene_timeline',timelinePayload);sceneFiles.forEach(file=>form.append('visual_files',file));const music=$('backgroundMusic').files[0],sfx=$('soundEffect').files[0];if(music)form.append('background_music',music);if(sfx)form.append('sound_effect',sfx);form.append('music_volume',$('musicVolume').value);form.append('sfx_volume',$('sfxVolume').value);form.append('sfx_start_seconds',$('sfxStart').value||'0');form.append('duck_music','true');
-  button.disabled=true;$('videoDownload').hidden=true;$('videoStatus').textContent='Rendering on the connected ASTRA backend. Longer narration can take several minutes…';
+  const form=new FormData();form.append('audio',audio);form.append('script',script);form.append('title',$('videoTitle').value.trim()||'Decode Cyber Crime Documentary');form.append('aspect_ratio',$('videoAspect').value);form.append('caption_style',$('captionStyle').value);form.append('render_mode',mode);const timelinePayload=buildSceneTimelinePayload();if(timelinePayload)form.append('scene_timeline',timelinePayload);sceneFiles.forEach(file=>form.append('visual_files',file));const music=$('backgroundMusic').files[0],sfx=$('soundEffect').files[0];if(music)form.append('background_music',music);if(sfx)form.append('sound_effect',sfx);form.append('music_volume',$('musicVolume').value);form.append('sfx_volume',$('sfxVolume').value);form.append('sfx_start_seconds',$('sfxStart').value||'0');form.append('duck_music','true');
+  button.disabled=true;$('renderVideo').disabled=true;$('previewVideo').disabled=true;if(mode==='final')$('videoDownload').hidden=true;$('videoStatus').textContent=(mode==='preview'?'Building a faster 540p preview…':'Rendering final-resolution MP4…')+' Longer narration can take several minutes.';
   try{
     const response=await apiFetch('/api/video/render',{method:'POST',body:form});
     if(!response.ok){let data={};try{data=await response.json()}catch{}throw new Error(data.detail||'Render failed ('+response.status+')')}
-    const blob=await response.blob(),url=URL.createObjectURL(blob),link=$('videoDownload');
-    if(link.dataset.url)URL.revokeObjectURL(link.dataset.url);
-    link.href=url;link.dataset.url=url;link.download='ASTRA_Documentary_'+$('videoAspect').value.replace(':','x')+'.mp4';link.hidden=false;
+    const blob=await response.blob(),url=URL.createObjectURL(blob),resolution=response.headers.get('X-ASTRA-Resolution')||'';
+    if(mode==='preview'){
+      const player=$('videoPreview');if(player.dataset.url)URL.revokeObjectURL(player.dataset.url);player.src=url;player.dataset.url=url;player.hidden=false;
+    }else{
+      const link=$('videoDownload');if(link.dataset.url)URL.revokeObjectURL(link.dataset.url);link.href=url;link.dataset.url=url;link.download='ASTRA_Documentary_'+$('videoAspect').value.replace(':','x')+'.mp4';link.hidden=false;
+    }
     const duration=response.headers.get('X-ASTRA-Duration-Seconds');
-    $('videoStatus').textContent='Render complete · '+(duration?duration+' seconds · ':'')+($('videoAspect').value==='9:16'?'1080×1920':$('videoAspect').value==='1:1'?'1080×1080':'1920×1080')+' MP4 · '+(response.headers.get('X-ASTRA-Visual-Assets')||'0')+' scene images across '+(response.headers.get('X-ASTRA-Scene-Count')||'0')+' timed scenes · '+(response.headers.get('X-ASTRA-Audio-Alignment')==='silence_aware'?'silence-aware scene cuts':'estimated scene cuts')+' · '+($('captionStyle').selectedOptions[0]?.textContent||'Animated captions')+' captions · word-timed, not speech-recognized.'+(response.headers.get('X-ASTRA-Background-Music')==='true'?' · background music mixed':'')+(response.headers.get('X-ASTRA-Music-Ducking')==='true'?' with narration ducking':'')+(response.headers.get('X-ASTRA-Sound-Effect')==='true'?' · SFX mixed':'');
+    $('videoStatus').textContent=(mode==='preview'?'Preview ready':'Final render complete')+' · '+(duration?duration+' seconds · ':'')+resolution+' MP4 · '+(response.headers.get('X-ASTRA-Visual-Assets')||'0')+' scene images across '+(response.headers.get('X-ASTRA-Scene-Count')||'0')+' timed scenes · '+(response.headers.get('X-ASTRA-Audio-Alignment')==='silence_aware'?'silence-aware scene cuts':'estimated scene cuts')+' · '+($('captionStyle').selectedOptions[0]?.textContent||'Animated captions')+' captions · word-timed, not speech-recognized.'+(response.headers.get('X-ASTRA-Background-Music')==='true'?' · background music mixed':'')+(response.headers.get('X-ASTRA-Music-Ducking')==='true'?' with narration ducking':'')+(response.headers.get('X-ASTRA-Sound-Effect')==='true'?' · SFX mixed':'');
   }catch(e){$('videoStatus').textContent='Render failed: '+e.message}
-  finally{button.disabled=false}
-});
+  finally{$('renderVideo').disabled=false;$('previewVideo').disabled=false}
+}
+$('renderVideo').addEventListener('click',()=>runDocumentaryRender('final',$('renderVideo')));
+$('previewVideo').addEventListener('click',()=>runDocumentaryRender('preview',$('previewVideo')));
+
 async function loadConnectors(){
  const list=$('connectorList'),select=$('connectorToolTarget'),invokeSelect=$('invokeConnector');if(!list||!select)return;
  try{
