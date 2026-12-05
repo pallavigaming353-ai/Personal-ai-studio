@@ -9,7 +9,7 @@ def test_video_render_returns_mp4_and_metadata_headers(tmp_path, monkeypatch):
     output = tmp_path / "rendered.mp4"
     output.write_bytes(b"fake-mp4-content")
 
-    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style, background_music=None, sound_effect=None, music_volume=0.18, sfx_volume=0.65, sfx_start_seconds=0.0, duck_music=True):
+    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style, background_music=None, sound_effect=None, music_volume=0.18, sfx_volume=0.65, sfx_start_seconds=0.0, duck_music=True, render_mode="final"):
         assert audio_bytes == b"fake-audio"
         assert audio_name == "voice.mp3"
         assert script == "A verified test script."
@@ -63,7 +63,7 @@ def test_video_render_accepts_scene_timeline_form_field(tmp_path, monkeypatch):
     output = tmp_path / "timeline-render.mp4"
     output.write_bytes(b"timeline-mp4")
 
-    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style, background_music=None, sound_effect=None, music_volume=0.18, sfx_volume=0.65, sfx_start_seconds=0.0, duck_music=True):
+    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style, background_music=None, sound_effect=None, music_volume=0.18, sfx_volume=0.65, sfx_start_seconds=0.0, duck_music=True, render_mode="final"):
         assert scene_timeline_json == '[{"asset_index":0,"duration_seconds":null,"title":"Opening","motion":"slow_zoom"}]'
         assert len(visuals) == 1
         assert caption_style == "cinematic"
@@ -104,7 +104,7 @@ def test_video_render_accepts_optional_music_and_sfx_tracks(tmp_path, monkeypatc
     output.write_bytes(b"multitrack-mp4")
     captured = {}
 
-    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style, background_music=None, sound_effect=None, music_volume=0.18, sfx_volume=0.65, sfx_start_seconds=0.0, duck_music=True):
+    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style, background_music=None, sound_effect=None, music_volume=0.18, sfx_volume=0.65, sfx_start_seconds=0.0, duck_music=True, render_mode="final"):
         captured.update({
             "background_music": background_music,
             "sound_effect": sound_effect,
@@ -112,6 +112,7 @@ def test_video_render_accepts_optional_music_and_sfx_tracks(tmp_path, monkeypatc
             "sfx_volume": sfx_volume,
             "sfx_start_seconds": sfx_start_seconds,
             "duck_music": duck_music,
+            "render_mode": render_mode,
         })
         return output, {
             "duration_seconds": 2.0,
@@ -124,6 +125,8 @@ def test_video_render_accepts_optional_music_and_sfx_tracks(tmp_path, monkeypatc
             "background_music": True,
             "music_ducking": True,
             "sound_effect": True,
+            "render_mode": render_mode,
+            "resolution": "960x540" if render_mode == "preview" else "1920x1080",
         }
 
     monkeypatch.setattr("app.main.render_documentary_video", fake_render)
@@ -150,6 +153,36 @@ def test_video_render_accepts_optional_music_and_sfx_tracks(tmp_path, monkeypatc
     assert captured["sfx_volume"] == 0.75
     assert captured["sfx_start_seconds"] == 1.2
     assert captured["duck_music"] is True
+    assert captured["render_mode"] == "final"
     assert response.headers["x-astra-background-music"] == "true"
     assert response.headers["x-astra-music-ducking"] == "true"
     assert response.headers["x-astra-sound-effect"] == "true"
+
+
+def test_video_render_accepts_preview_mode(tmp_path, monkeypatch):
+    output = tmp_path / "preview.mp4"
+    output.write_bytes(b"preview-mp4")
+
+    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style, background_music=None, sound_effect=None, music_volume=0.18, sfx_volume=0.65, sfx_start_seconds=0.0, duck_music=True, render_mode="final"):
+        assert render_mode == "preview"
+        return output, {
+            "duration_seconds": 2.0,
+            "aspect_ratio": "16:9",
+            "resolution": "960x540",
+            "render_mode": "preview",
+            "subtitle_timing": "estimated_word_weighted_karaoke",
+            "caption_style": "cinematic",
+            "render_style": "preview",
+            "visual_assets": 0,
+            "scene_count": 0,
+        }
+
+    monkeypatch.setattr("app.main.render_documentary_video", fake_render)
+    response = client.post(
+        "/api/video/render",
+        files={"audio": ("voice.mp3", b"voice", "audio/mpeg")},
+        data={"script": "Preview this documentary.", "render_mode": "preview"},
+    )
+    assert response.status_code == 200
+    assert response.headers["x-astra-render-mode"] == "preview"
+    assert response.headers["x-astra-resolution"] == "960x540"
