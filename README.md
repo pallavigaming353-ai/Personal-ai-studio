@@ -26,6 +26,28 @@
 
 ASTRA Native is the intended language generator. Its Transformer architecture, byte-fallback BPE tokenizer, training script, checkpoint format and inference loader are maintained in this repository. The model starts from random initialization and requires a separately prepared, legally usable corpus and substantial training before it can become useful.
 
+The trainer records SHA-256 hashes for the exact prepared manifest, quality report and corpus files. The standalone evaluator refuses to score a checkpoint against a different or modified validation split.
+
+### ASTRA Native evaluation
+
+After a training run, execute from `backend/`:
+
+```bash
+python scripts/evaluate_astra_native.py --model ../workspaces/astra-native --corpus ./training_prepared --output ../workspaces/astra-native/evaluation_report.json
+```
+
+The evaluator loads only the ASTRA Native checkpoint, verifies its integrity and corpus provenance, and reports supervised-token-weighted cross-entropy and perplexity over the held-out validation documents. It also reports results grouped by each document's dominant Unicode script; these labels are not language identification.
+
+Optional operator-authored prompt checks use JSONL records such as:
+
+```json
+{"id":"hindi_001","prompt":"SIM swap fraud ko Hindi mein samjhao.","expected_contains":["SIM"],"forbidden_contains":["guaranteed"]}
+```
+
+Run them with `--cases ./evaluation_cases.jsonl --max-new-tokens 96`. These substring checks are transparent smoke tests only. They are not validated reasoning, factuality, safety or instruction-following benchmarks. The separate benchmark manifest in `app/evaluation.py` provides human-review criteria; ASTRA must never grade its own answers.
+
+A low perplexity does not establish factual accuracy, reasoning ability, safe behaviour or production readiness. Keep evaluation reports with the checkpoint and review generated answers independently.
+
 No pretrained third-party model weights or external LLM API are required by the ASTRA Native runtime. Legacy Ollama and OpenAI-compatible adapter code remains in the repository for compatibility, but the default `MODEL_PROVIDER=astra_native` path does not call those services or fall back to them.
 
 ## Model and application flow
