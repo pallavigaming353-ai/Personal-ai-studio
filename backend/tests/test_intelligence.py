@@ -69,7 +69,8 @@ def test_failed_model_call_still_persists_user_message(tmp_path, monkeypatch):
     monkeypatch.setattr(memory, "DB_PATH", tmp_path / "memory.sqlite3")
 
     async def failing_chat(messages, model=None):
-        from app.runtime import OllamaError\n        raise OllamaError("provider timeout")
+        from app.runtime import OllamaError
+        raise OllamaError("provider timeout")
 
     monkeypatch.setattr("app.main.chat", failing_chat)
     response = client.post("/api/chat", json={"message": "Please save this before inference."})
