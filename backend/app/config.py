@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen2.5:3b"
     request_timeout_seconds: float = 180.0
+    model_max_output_tokens: int = Field(default=2048, ge=128, le=8192)
     model_temperature: float = Field(default=0.35, ge=0.0, le=2.0)
     model_top_p: float = Field(default=0.9, gt=0.0, le=1.0)
     model_repeat_penalty: float = Field(default=1.08, ge=0.5, le=2.0)
