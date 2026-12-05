@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     workspace_dir: str = "../workspaces"
     native_model_dir: str = "../workspaces/astra-native"
     astra_access_key: str = ""
-    cors_allowed_origins: str = ""
+    cors_allowed_origins: str = "https://astra-ai-vxvy.onrender.com"
 
     @field_validator("model_provider")
     @classmethod
