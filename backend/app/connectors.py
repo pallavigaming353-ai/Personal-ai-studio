@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import math
 import re
 import socket
 import sqlite3
@@ -313,7 +314,7 @@ def create_tool(connector_id: str, *, name: str, description: str,
                 (id,connector_id,name,description,method,path,input_schema_json,read_only,created_at)
                 VALUES (?,?,?,?,?,?,?,?,?)""",
                 (identifier, connector_id, clean_name, description.strip(), verb, clean_path,
-                 json.dumps(schema, separators=(",", ":"), ensure_ascii=False), int(read_only), now),
+                 json.dumps(schema, separators=(",", ":"), ensure_ascii=False, allow_nan=False), int(read_only), now),
             )
         except sqlite3.IntegrityError as exc:
             raise ConnectorStoreError("A tool with this name already exists on the connector.") from exc
@@ -355,12 +356,12 @@ def _validate_arguments(schema: dict, arguments: dict) -> None:
         )
         if not valid:
             raise ConnectorStoreError(f"Tool argument '{key}' must be {kind}.")
-        if kind == "number" and not __import__("math").isfinite(value):
+        if kind == "number" and not math.isfinite(value):
             raise ConnectorStoreError(f"Tool argument '{key}' must be a finite number.")
         if "enum" in spec and value not in spec["enum"]:
             raise ConnectorStoreError(f"Tool argument '{key}' is not an allowed value.")
     try:
-        encoded_arguments = json.dumps(arguments, ensure_ascii=False, allow_nan=False)
+        encoded_arguments = json.dumps(arguments, ensure_ascii=True, allow_nan=False)
     except (TypeError, ValueError) as exc:
         raise ConnectorStoreError("Tool arguments must be finite JSON-compatible values.") from exc
     if len(encoded_arguments.encode("utf-8")) > 65536:
