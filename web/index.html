@@ -765,7 +765,8 @@ function buildSceneTimelinePayload(){
     asset_index:index,
     duration_seconds:durations[index].value.trim()===''?null:Number(durations[index].value),
     title:titles[index].value.trim(),
-    motion:motions[index].value
+    motion:motions[index].value,
+    graphic:graphics[index].value
   })));
 }
 $('generateSceneAssets').addEventListener('click',async()=>{
