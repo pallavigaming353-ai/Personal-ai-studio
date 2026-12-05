@@ -83,12 +83,12 @@ def test_claim_status_update_rejects_unknown_status(ledger):
         ledger.update_claim(claim["id"], status="CONFIRMED")
 
 
-def test_evidence_api_allows_explicit_claim_review():
-    client = TestClient(app)
-    created = client.post("/api/evidence/claims", json={"text": "Claim to review"})
-    assert created.status_code == 200
-    reviewed = client.patch(f"/api/evidence/claims/{created.json()['id']}", json={
-        "status": "DISPUTED", "rationale": "Conflicting source material needs review."
-    })
-    assert reviewed.status_code == 200
-    assert reviewed.json()["status"] == "DISPUTED"
+def test_evidence_api_allows_explicit_claim_review(ledger):
+    with TestClient(app) as client:
+        created = client.post("/api/evidence/claims", json={"text": "Claim to review"})
+        assert created.status_code == 200
+        reviewed = client.patch(f"/api/evidence/claims/{created.json()['id']}", json={
+            "status": "DISPUTED", "rationale": "Conflicting source material needs review."
+        })
+        assert reviewed.status_code == 200
+        assert reviewed.json()["status"] == "DISPUTED"
