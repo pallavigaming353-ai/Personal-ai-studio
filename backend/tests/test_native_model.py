@@ -30,6 +30,8 @@ def test_native_config_rejects_invalid_architecture():
         ASTRAConfig(d_model=250, n_heads=4)
     with pytest.raises(ValueError):
         ASTRAConfig(n_layers=0)
+    with pytest.raises(ValueError):
+        ASTRAConfig(d_model=34, n_heads=2)
 
 
 def test_native_transformer_is_causal_and_returns_finite_loss():
@@ -93,3 +95,48 @@ def test_checkpoint_loader_rejects_unknown_format(tmp_path):
         pytest.skip("PyTorch optional dependency is not installed")
     with pytest.raises(NativeModelUnavailable, match="format version"):
         load_native_model(tmp_path)
+
+
+def test_rope_decoder_kv_cache_matches_full_prefix_logits():
+    try:
+        import torch
+    except ImportError:
+        pytest.skip("PyTorch optional dependency is not installed")
+    from app.native_model import ASTRAConfig, ASTRAForCausalLM
+    torch.manual_seed(23)
+    model = ASTRAForCausalLM(ASTRAConfig(vocab_size=300, d_model=32, n_heads=4,
+                                         n_layers=2, max_seq_len=32, dropout=0.0)).eval()
+    tokens = torch.tensor([[257, 12, 45, 78, 91]])
+    with torch.inference_mode():
+        full = model(tokens)["logits"][:, -1, :]
+        prefix = model(tokens[:, :-1], use_cache=True)
+        incremental = model(tokens[:, -1:], past_key_values=prefix["past_key_values"],
+                            use_cache=True)["logits"][:, -1, :]
+    assert torch.allclose(full, incremental, atol=1e-5, rtol=1e-5)
+
+
+def test_kv_cache_generation_respects_context_and_stops():
+    try:
+        import torch
+    except ImportError:
+        pytest.skip("PyTorch optional dependency is not installed")
+    from app.native_model import ASTRAConfig, ASTRAForCausalLM
+    model = ASTRAForCausalLM(ASTRAConfig(vocab_size=300, d_model=32, n_heads=4,
+                                         n_layers=1, max_seq_len=32, dropout=0.0)).eval()
+    prompt = torch.tensor([[257, 10, 11]])
+    output = model.generate(prompt, max_new_tokens=4, temperature=0)
+    assert output.shape[1] == prompt.shape[1] + 4
+    assert torch.all(output[:, :prompt.shape[1]] == prompt)
+
+
+def test_rmsnorm_and_swiglu_preserve_shape_and_finite_values():
+    try:
+        import torch
+    except ImportError:
+        pytest.skip("PyTorch optional dependency is not installed")
+    from app.native_model import RMSNorm, SwiGLU
+    x = torch.randn(2, 5, 32)
+    assert RMSNorm(32)(x).shape == x.shape
+    y = SwiGLU(32)(x)
+    assert y.shape == x.shape
+    assert torch.isfinite(y).all()
