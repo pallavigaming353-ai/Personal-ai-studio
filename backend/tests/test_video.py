@@ -1,60 +1,74 @@
-from app.video import build_estimated_subtitles
+import json
+
+import pytest
+from fastapi import HTTPException
+
+from app.scene_timeline import build_scene_timeline
 
 
-def test_estimated_subtitles_cover_audio_duration():
-    result = build_estimated_subtitles("First sentence. Second sentence.", 10)
-    assert "00:00:00,000 -->" in result
-    assert "00:00:10,000" in result
-    assert "First sentence." in result
-    assert "Second sentence." in result
+def test_scene_timeline_resolves_last_scene_to_remaining_audio():
+    timeline = build_scene_timeline(
+        json.dumps([
+            {"asset_index": 0, "duration_seconds": 4, "title": "The alert", "motion": "slow_zoom"},
+            {"asset_index": 1, "duration_seconds": None, "title": "The investigation", "motion": "pan_left"},
+        ]),
+        visual_count=2,
+        audio_duration=11.5,
+    )
+
+    assert timeline == [
+        {
+            "asset_index": 0,
+            "start_seconds": 0.0,
+            "end_seconds": 4.0,
+            "title": "The alert",
+            "motion": "slow_zoom",
+        },
+        {
+            "asset_index": 1,
+            "start_seconds": 4.0,
+            "end_seconds": 11.5,
+            "title": "The investigation",
+            "motion": "pan_left",
+        },
+    ]
 
 
-def test_estimated_subtitles_split_long_text():
-    result = build_estimated_subtitles(" ".join(f"word{i}" for i in range(30)), 15)
-    cue_text = [line for line in result.splitlines() if line and not line.isdigit() and "-->" not in line]
-    assert all(len(line.split()) <= 12 for line in cue_text)
+def test_scene_timeline_legacy_mode_distributes_images_evenly():
+    timeline = build_scene_timeline(None, visual_count=2, audio_duration=10)
+
+    assert timeline[0]["start_seconds"] == 0
+    assert timeline[0]["end_seconds"] == 5
+    assert timeline[1]["start_seconds"] == 5
+    assert timeline[1]["end_seconds"] == 10
 
 
-def test_empty_script_is_rejected():
-    import pytest
-    with pytest.raises(ValueError):
-        build_estimated_subtitles("   ", 10)
+@pytest.mark.parametrize(
+    "raw,visual_count,duration",
+    [
+        ("not-json", 1, 10),
+        ("{}", 1, 10),
+        ("[]", 1, 10),
+        (json.dumps([{"asset_index": 3, "duration_seconds": None}]), 1, 10),
+        (json.dumps([{"asset_index": 0, "duration_seconds": 0}]), 1, 10),
+        (json.dumps([{"asset_index": 0, "duration_seconds": None, "motion": "spin"}]), 1, 10),
+        (json.dumps([{"asset_index": 0, "duration_seconds": 3}]), 1, 10),
+        (json.dumps([{"asset_index": 0, "duration_seconds": 12}]), 1, 10),
+    ],
+)
+def test_invalid_scene_timelines_are_rejected(raw, visual_count, duration):
+    with pytest.raises(HTTPException):
+        build_scene_timeline(raw, visual_count, duration)
 
 
-
-def test_canvas_presets_cover_landscape_portrait_and_square():
-    from app.video import _canvas_for_aspect_ratio
-
-    assert _canvas_for_aspect_ratio("16:9")[:2] == (1920, 1080)
-    assert _canvas_for_aspect_ratio("9:16")[:2] == (1080, 1920)
-    assert _canvas_for_aspect_ratio("1:1")[:2] == (1080, 1080)
-
-
-def test_invalid_canvas_preset_is_rejected():
-    import pytest
-    from fastapi import HTTPException
-    from app.video import _canvas_for_aspect_ratio
-
+def test_scene_timeline_requires_images():
     with pytest.raises(HTTPException) as error:
-        _canvas_for_aspect_ratio("4:3")
+        build_scene_timeline(json.dumps([{"asset_index": 0, "duration_seconds": None}]), 0, 10)
     assert error.value.status_code == 422
 
 
-def test_visual_asset_validation_rejects_unsupported_files():
-    import pytest
-    from fastapi import HTTPException
-    from app.video import _validate_visual_assets
-
+def test_scene_timeline_caps_scene_count():
+    raw = json.dumps([{"asset_index": 0, "duration_seconds": None}] * 21)
     with pytest.raises(HTTPException) as error:
-        _validate_visual_assets([(b"data", "payload.svg")])
-    assert error.value.status_code == 415
-
-
-def test_visual_asset_validation_rejects_oversized_files():
-    import pytest
-    from fastapi import HTTPException
-    from app.video import MAX_VISUAL_BYTES, _validate_visual_assets
-
-    with pytest.raises(HTTPException) as error:
-        _validate_visual_assets([(b"x" * (MAX_VISUAL_BYTES + 1), "scene.jpg")])
-    assert error.value.status_code == 413
+        build_scene_timeline(raw, 1, 10)
+    assert error.value.status_code == 422
