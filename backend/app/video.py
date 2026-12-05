@@ -185,6 +185,7 @@ def render_documentary_video(
     sfx_volume: float = 0.65,
     sfx_start_seconds: float = 0.0,
     duck_music: bool = True,
+    render_mode: str = "final",
 ) -> tuple[Path, dict]:
     if not audio_bytes:
         raise HTTPException(status_code=422, detail="Upload a narration audio file.")
@@ -198,7 +199,12 @@ def render_documentary_video(
     title = re.sub(r"\s+", " ", title).strip()[:120]
     if not title:
         raise HTTPException(status_code=422, detail="Enter a documentary title.")
+    if render_mode not in {"preview", "final"}:
+        raise HTTPException(status_code=422, detail="Render mode must be preview or final.")
     width, height, wave_width, wave_height, wave_y = _canvas_for_aspect_ratio(aspect_ratio)
+    if render_mode == "preview":
+        width, height = width // 2, height // 2
+        wave_width, wave_height, wave_y = wave_width // 2, wave_height // 2, wave_y // 2
     visual_assets = visuals or []
     _validate_visual_assets(visual_assets)
     for track, label in ((background_music, "Background music"), (sound_effect, "Sound effect")):
@@ -427,6 +433,7 @@ def render_documentary_video(
     return output_path, {
         "duration_seconds": round(duration, 2),
         "resolution": f"{width}x{height}",
+        "render_mode": render_mode,
         "aspect_ratio": aspect_ratio,
         "title": title,
         "frame_rate": 30,
