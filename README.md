@@ -417,6 +417,17 @@ The evidence database is `astra_evidence.sqlite3` under the configured workspace
 The server validates provider selection (`ollama` or `openai_compatible`), absolute HTTP(S) provider base URLs, configured model identifiers and a positive request timeout capped at 600 seconds. Model output is capped by `MODEL_MAX_OUTPUT_TOKENS` (128–8192; default 2048). Arbitrary request-time model overrides are rejected; provider/model changes must be made in server configuration. Cloud authentication, rate-limit, HTTP and malformed-response failures are returned as generic safe errors without reflecting provider response bodies or secrets.
 
 
+## OpenRouter connection (explicit provider)
+
+To route assistant and Documentary Studio generation through OpenRouter, configure the backend environment (not the browser):
+
+- `MODEL_PROVIDER=openai_compatible`
+- `COMPATIBLE_API_BASE_URL=https://openrouter.ai/api/v1`
+- `COMPATIBLE_API_KEY`: your OpenRouter key, stored as a server-side secret
+- `COMPATIBLE_MODEL`: an exact model slug enabled in your OpenRouter account
+
+The OpenAI-compatible adapter sends Chat Completions requests to `/chat/completions`. The server does not expose the key to the frontend. Model availability, free/paid status, rate limits and context limits are controlled by OpenRouter and the selected model; verify them in your account. ASTRA does not silently switch providers if OpenRouter fails. This connection is independent of ASTRA Native development: selecting OpenRouter does not train or improve the native weights.
+
 ## ASTRA Native — first from-scratch model engineering milestone
 
 ASTRA now has an experimental decoder-only Transformer architecture implemented directly in this repository. It does not load Qwen, Llama, GPT, Ollama or a hosted model. The architecture uses:
@@ -438,10 +449,10 @@ python -m pip install -e ".[local-model]"
 Place licensed plain-text training documents in a local folder, then run:
 
 ```bash
-python scripts/train_astra_native.py --corpus ./training_corpus --output ../workspaces/astra-native --steps 2000 --batch-size 8 --sequence-length 256
+python scripts/train_astra_native.py --corpus ./training_corpus --output ../workspaces/astra-native --steps 500 --batch-size 2 --sequence-length 128 --save-every 100
 ```
 
-The checkpoint is saved locally as `config.json`, `model.pt` and `training_manifest.json`. Keep training data and checkpoints out of Git unless there is a deliberate, reviewed reason to version them. Never use private user conversations, personal data or copyrighted material without a valid legal basis and explicit authorization.
+The checkpoint is saved locally as `config.json`, `model.pt`, `training_state.pt` and `training_manifest.json`. Training uses a deterministic file-level held-out validation split, reports validation loss, records source-file SHA-256 hashes, and saves resumable optimizer/model state at the configured interval. Continue an interrupted run with `--resume`; the `--steps` value is the number of additional steps for that run. Keep training data and checkpoints out of Git unless there is a deliberate, reviewed reason to version them. Never use private user conversations, personal data or copyrighted material without a valid legal basis and explicit authorization.
 
 The default runtime is now `astra_native`. Until a checkpoint exists, chat returns an explicit “training required” error; it does not silently fall back to Ollama or a cloud API. Optional Ollama and OpenAI-compatible adapters remain available only when explicitly configured.
 
