@@ -38,7 +38,7 @@ from .schemas import (
     MemoryCreateRequest,
     ProjectCreateRequest,
 )
-from .video import MAX_AUDIO_BYTES, render_documentary_video
+from .video import MAX_AUDIO_BYTES, MAX_VISUAL_BYTES, MAX_VISUAL_FILES, render_documentary_video
 from .approval_store import initialize_approval_store
 from .approvals import router as approvals_router
 from .evidence_store import initialize_evidence_store
@@ -377,10 +377,23 @@ async def render_video(
     script: str = Form(..., min_length=1, max_length=100000),
     title: str = Form(default="Decode Cyber Crime Documentary", max_length=120),
     aspect_ratio: str = Form(default="16:9"),
+    visual_files: list[UploadFile] = File(default=[]),
 ):
     audio_name = Path(audio.filename or "narration.mp3").name
     audio_bytes = await audio.read(MAX_AUDIO_BYTES + 1)
     await audio.close()
+    if len(visual_files) > MAX_VISUAL_FILES:
+        raise HTTPException(status_code=413, detail=f"Upload no more than {MAX_VISUAL_FILES} visual assets.")
+    visuals = []
+    total_visual_bytes = 0
+    for visual in visual_files:
+        visual_name = Path(visual.filename or "visual.jpg").name
+        visual_bytes = await visual.read(MAX_VISUAL_BYTES + 1)
+        await visual.close()
+        total_visual_bytes += len(visual_bytes)
+        if total_visual_bytes > 100 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Visual assets exceed the 100 MB combined upload limit.")
+        visuals.append((visual_bytes, visual_name))
     output_path, metadata = await run_in_threadpool(
         render_documentary_video,
         audio_bytes,
@@ -388,6 +401,7 @@ async def render_video(
         script,
         title,
         aspect_ratio,
+        visuals,
     )
     return FileResponse(
         output_path,
@@ -398,6 +412,7 @@ async def render_video(
             "X-ASTRA-Subtitle-Timing": metadata["subtitle_timing"],
             "X-ASTRA-Render-Style": metadata["render_style"],
             "X-ASTRA-Aspect-Ratio": metadata["aspect_ratio"],
+            "X-ASTRA-Visual-Assets": str(metadata["visual_assets"]),
         },
     )
 
