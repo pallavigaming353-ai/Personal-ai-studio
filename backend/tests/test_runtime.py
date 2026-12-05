@@ -116,3 +116,71 @@ def test_runtime_rejects_unconfigured_model_override_without_provider_call(monke
         asyncio.run(runtime.chat([{"role": "user", "content": "hello"}], model="unapproved-model"))
 
     assert called["value"] is False
+
+
+
+def test_cloud_gateway_maps_auth_rate_limit_and_server_errors_safely(monkeypatch):
+    class FakeResponse:
+        def __init__(self, status):
+            self.status_code = status
+
+        def raise_for_status(self):
+            import httpx
+            request = httpx.Request("POST", "https://provider.example/v1/chat/completions")
+            response = httpx.Response(self.status_code, request=request)
+            response.raise_for_status()
+
+        def json(self):
+            return {"choices": [{"message": {"content": "ok"}}]}
+
+    class FakeClient:
+        status = 500
+        def __init__(self, timeout): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return None
+        async def post(self, *args, **kwargs): return FakeResponse(self.status)
+
+    monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
+        model_provider="openai_compatible", compatible_api_key="secret",
+        compatible_model="test-model", compatible_api_base_url="https://provider.example/v1",
+        request_timeout_seconds=5, model_temperature=0.2, model_top_p=0.9,
+        model_max_output_tokens=512,
+    ))
+    monkeypatch.setattr(runtime.httpx, "AsyncClient", FakeClient)
+    for status, expected in [(401, "authentication failed"), (429, "rate limit"), (503, "request failed")]:
+        FakeClient.status = status
+        with pytest.raises(runtime.OllamaError, match=expected):
+            asyncio.run(runtime.chat([{"role": "user", "content": "hello"}]))
+
+
+def test_cloud_gateway_rejects_malformed_response_without_leaking_provider_body(monkeypatch):
+    class FakeResponse:
+        status_code = 200
+        def raise_for_status(self): return None
+        def json(self): return {"unexpected": "private provider detail"}
+    class FakeClient:
+        def __init__(self, timeout): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return None
+        async def post(self, *args, **kwargs): return FakeResponse()
+    monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
+        model_provider="openai_compatible", compatible_api_key="secret",
+        compatible_model="test-model", compatible_api_base_url="https://provider.example/v1",
+        request_timeout_seconds=5, model_temperature=0.2, model_top_p=0.9,
+        model_max_output_tokens=512,
+    ))
+    monkeypatch.setattr(runtime.httpx, "AsyncClient", FakeClient)
+    with pytest.raises(runtime.OllamaError, match="Cloud model request failed") as error:
+        asyncio.run(runtime.chat([{"role": "user", "content": "hello"}]))
+    assert "private provider detail" not in str(error.value)
+
+
+def test_settings_reject_invalid_provider_url_and_timeout():
+    from pydantic import ValidationError
+    from app.config import Settings
+    with pytest.raises(ValidationError):
+        Settings(model_provider="mystery")
+    with pytest.raises(ValidationError):
+        Settings(compatible_api_base_url="file:///tmp/key")
+    with pytest.raises(ValidationError):
+        Settings(request_timeout_seconds=0)
