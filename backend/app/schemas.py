@@ -37,3 +37,8 @@ class DocumentaryRequest(BaseModel):
     tone: str = Field(default="investigative documentary", max_length=100)
     context: str = Field(default="", max_length=12000)
     model: str | None = None
+
+
+class ScenePlanRequest(BaseModel):
+    script: str = Field(min_length=1, max_length=100000)
+    visual_count: int = Field(default=0, ge=0, le=20)
