@@ -379,7 +379,7 @@ function showChatContextMenu(item,x,y,trigger){
   const title=prompt('Rename chat:',item.title||'New chat');if(title===null)return;
   const clean=title.trim().replace(/\s+/g,' ');if(!clean)return;
   try{
-   await request('/api/conversations/'+encodeURIComponent(item.id),{title:clean},'PATCH');
+   if(!item.local_only)await request('/api/conversations/'+encodeURIComponent(item.id),{title:clean},'PATCH');
    const cache=readChatCache();if(cache[item.id]){cache[item.id].title=clean;storageSet(CHAT_CACHE_KEY,JSON.stringify(cache))}
    if(currentConversationId===item.id)$('conversationTitle').textContent=clean;
    await loadWorkspace();$('chatStatus').textContent='Chat renamed.';
@@ -389,7 +389,7 @@ function showChatContextMenu(item,x,y,trigger){
  const subtitle=document.createElement('div');subtitle.className='menu-subtitle';subtitle.textContent='Move to project';menu.append(subtitle);
  const projectChoice=(name,id)=>addItem('▸  '+name,async()=>{
   try{
-   await request('/api/conversations/'+encodeURIComponent(item.id)+'/project',{project_id:id||null},'PATCH');
+   if(!item.local_only)await request('/api/conversations/'+encodeURIComponent(item.id)+'/project',{project_id:id||null},'PATCH');
    const cache=readChatCache();if(cache[item.id]){cache[item.id].project_id=id||null;storageSet(CHAT_CACHE_KEY,JSON.stringify(cache))}
    await loadWorkspace();$('chatStatus').textContent=id?'Moved to '+name+'.':'Moved to Chats.';
   }catch(err){$('chatStatus').textContent='Could not move chat: '+err.message}
@@ -401,7 +401,7 @@ function showChatContextMenu(item,x,y,trigger){
  addItem('×  Delete chat',async()=>{
   if(!confirm('Delete “'+(item.title||'this chat')+'” permanently?'))return;
   try{
-   await apiFetch('/api/conversations/'+encodeURIComponent(item.id),{method:'DELETE'});
+   if(!item.local_only)await apiFetch('/api/conversations/'+encodeURIComponent(item.id),{method:'DELETE'});
    const cache=readChatCache();delete cache[item.id];storageSet(CHAT_CACHE_KEY,JSON.stringify(cache));
    if(currentConversationId===item.id){currentConversationId=null;storageRemove('astraConversationId');$('conversationTitle').textContent='New chat';$('conversationProject').value='';showEmptyChat()}
    await loadWorkspace();$('chatStatus').textContent='Chat deleted.';
