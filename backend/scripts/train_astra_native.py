@@ -238,8 +238,13 @@ def main():
         state = torch.load(state_path, map_location="cpu", weights_only=True)
         if state.get("config") != config.to_dict():
             parser.error("Checkpoint architecture differs from current sequence-length/config")
+        expected_tokenizer_hash = _sha256(tokenizer_path) if args.tokenizer == "sentencepiece" else None
+        if state.get("tokenizer_type") != args.tokenizer or state.get("tokenizer_sha256") != expected_tokenizer_hash:
+            parser.error("Resume tokenizer does not match the saved training state")
         model.load_state_dict(state["model"])
         optimizer.load_state_dict(state["optimizer"])
+        if state.get("rng_state") is not None:
+            torch.set_rng_state(state["rng_state"])
         start_step = int(state["step"])
 
     model.train()
