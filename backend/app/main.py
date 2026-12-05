@@ -41,7 +41,6 @@ from .schemas import (
 )
 from .video import MAX_AUDIO_BYTES, MAX_VISUAL_BYTES, MAX_VISUAL_FILES, render_documentary_video
 from .scene_planner import build_scene_plan
-from .scene_planner import build_scene_plan
 from .approval_store import initialize_approval_store
 from .approvals import router as approvals_router
 from .evidence_store import initialize_evidence_store
