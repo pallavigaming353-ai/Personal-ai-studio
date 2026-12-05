@@ -29,6 +29,7 @@ async def chat(messages: list[dict[str, str]], model: str | None = None) -> str:
         "messages": messages,
         "stream": False,
         "options": {
+            "num_predict": settings.model_max_output_tokens,
             "temperature": settings.model_temperature,
             "top_p": settings.model_top_p,
             "repeat_penalty": settings.model_repeat_penalty,
