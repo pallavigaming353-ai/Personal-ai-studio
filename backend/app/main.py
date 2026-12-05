@@ -37,6 +37,8 @@ from .schemas import (
     ProjectCreateRequest,
 )
 from .video import MAX_AUDIO_BYTES, render_documentary_video
+from .approval_store import initialize_approval_store
+from .approvals import router as approvals_router
 
 settings = get_settings()
 
@@ -44,6 +46,7 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     initialize_store()
+    initialize_approval_store()
     yield
 
 
@@ -316,3 +319,4 @@ async def render_video(
 from .verification import router as verification_router
 
 app.include_router(verification_router)
+app.include_router(approvals_router)
