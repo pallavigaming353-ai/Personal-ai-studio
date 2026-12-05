@@ -11,9 +11,9 @@ ASTRA Native is an original, locally trainable decoder-only language model. It i
 - Per-layer compact key/value caching for incremental autoregressive decoding. GQA stores fewer KV heads than query heads; KV heads are expanded only for attention computation. The cache is rebuilt from the sliding context when the configured context window is full.
 - Role-marked conversation training masks system/user tokens and learns assistant content plus assistant EOS. Plain text remains supported for base-model pretraining.
 - Versioned checkpoint manifest (format 3) records architecture, tokenizer type/file/vocabulary, training step and SHA-256 hashes for weights and tokenizer. Model, optimizer/RNG training state and JSON manifests are written through temporary files and atomically replaced; the integrity manifest is published last.
-- Loader verifies manifest version, model weights and tokenizer integrity. Legacy checkpoints without a manifest are treated as v1 byte-tokenizer checkpoints.
+- Loader verifies manifest version, model weights and tokenizer integrity. Checkpoints without a manifest are rejected; automatic migration is not supported.
 - Runtime formats role markers in lowercase to match training serialization.
-- Local CPU inference and sampled/greedy decoding.
+- Local CPU inference and sampled/greedy decoding. Attention uses PyTorch scaled-dot-product attention when available, with a manual correctness fallback and an offset-aware mask for cached decoding. Dynamic INT8 quantization of Linear layers is available in the benchmark path.
 
 ## Training setup
 
@@ -41,12 +41,12 @@ The checkpoint manifest binds model weights and tokenizer assets using SHA-256. 
 
 ## Benchmark and release gates
 
-Run regression tests in a supported Python/PyTorch environment before release. Run the CPU benchmark with `python scripts/benchmark_astra_native.py --model-dir ../workspaces/astra-native --new-tokens 64 --warmup 2 --runs 5`. It records mean latency, generated tokens/second, parameter count and process peak RSS. Peak RSS is process-wide, not model-only memory; compare only on the same hardware/software stack. Run the benchmark suite with fixed prompts/settings and record latency, peak RAM, tokens/second, validation loss, factuality, instruction following, Hindi/English and other language results, and safety review. No test or benchmark result is claimed until actually executed.
+Run regression tests in a supported Python/PyTorch environment before release. Run the CPU benchmark with `python scripts/benchmark_astra_native.py --model-dir ../workspaces/astra-native --new-tokens 64 --warmup 2 --runs 5`. It records mean latency, generated tokens/second, parameter count and process peak RSS. Add `--compare-int8` to measure FP32 against dynamic INT8 Linear layers in the same run; the report includes throughput and latency ratios. Peak RSS is process-wide, not model-only memory; compare only on the same hardware/software stack. Run the benchmark suite with fixed prompts/settings and record latency, peak RAM, tokens/second, validation loss, factuality, instruction following, Hindi/English and other language results, and safety review. No test or benchmark result is claimed until actually executed.
 
 ## Known limitations
 
 - SentencePiece improves token efficiency but does not itself create language knowledge or assistant competence.
-- Architecture still lacks grouped-query attention, quantization and fused/optimized attention kernels. KV cache is a correctness-first implementation and has not yet been performance benchmarked.
+- GQA and SDPA code paths are implemented, but no performance benefit is claimed until measured on target hardware. SDPA backend selection is controlled by PyTorch/device support. Dynamic INT8 quantizes Linear layers only; embeddings and KV cache remain unquantized, and speedups are not guaranteed.
 - Training is basic next-token learning, not complete supervised instruction tuning or preference optimization.
 - No trained checkpoint or benchmarked capability is included in this repository.
 - Low validation loss does not prove factual accuracy, reasoning, safety or usefulness.
@@ -54,7 +54,7 @@ Run regression tests in a supported Python/PyTorch environment before release. R
 
 ## Next phases
 
-1. Architecture optimization: quantization, fused/SDPA attention kernels and measured GQA/KV-cache comparisons. The current GQA path repeats compact KV heads for attention math and has not yet been performance-benchmarked.
+1. Architecture optimization: benchmark SDPA/GQA on target CPUs, evaluate weight-only and KV-cache quantization, and compare memory/latency against the FP32 baseline.
 2. Training: correct partial gradient accumulation, deterministic loaders, scheduler, periodic validation and atomic checkpoint writes.
 3. Assistant tuning: licensed instruction data, multilingual balance and adversarial safety tests.
 4. Evaluation: held-out contamination-resistant benchmark, per-language metrics, latency/RAM and regression gates.
