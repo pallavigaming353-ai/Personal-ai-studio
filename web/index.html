@@ -256,7 +256,7 @@ async function refreshStatus(){
     setDot('ollamaDot',ready);setDot('sideDot',ready);
     $('chatStatus').textContent=ready?'Ready · '+providerLabel+' · '+modelSummary:(d.status==='training_required'?'ASTRA Native checkpoint is not trained yet. Select a configured cloud/local provider on the backend to test chat.':'Model provider is not ready.');
     const select=$('modelSelect');const previous=select.value;select.innerHTML='<option value="">Default configured model</option>';
-    models.forEach(m=>{const o=document.createElement('option');o.value=m.model||m.name;o.textContent=m.name||m.model;select.append(o)});
+    models.forEach(m=>{const o=document.createElement('option');o.value=m.model||m.name;o.textContent=(m.name||m.model)+(m.ready===false?' — Training required':'');o.disabled=m.ready===false;select.append(o)});
     if(models.some(m=>(m.model||m.name)===previous))select.value=previous;
     $('defaultModel').textContent='Provider: '+providerLabel+' · '+(d.status||'ready');
   }catch(e){
@@ -308,16 +308,34 @@ async function createProjectFolder(){
 $('newChat').addEventListener('click',startNewChat);$('newProject').addEventListener('click',createProjectFolder);$('refreshHistory').addEventListener('click',loadWorkspace);$('historySearch').addEventListener('input',renderHistory);
 $('conversationProject').addEventListener('change',async()=>{if(!currentConversationId){$('chatStatus').textContent='Start a chat before assigning it to a project.';return}try{await request('/api/conversations/'+encodeURIComponent(currentConversationId)+'/project',{project_id:$('conversationProject').value||null},'PATCH');await loadWorkspace();$('chatStatus').textContent='Project assignment updated.'}catch(err){$('chatStatus').textContent='Could not update project: '+err.message}});
 document.querySelectorAll('[data-mode]').forEach(button=>button.addEventListener('click',()=>{if(button.dataset.mode==='work'){showPage('studio');return}document.querySelectorAll('[data-mode]').forEach(item=>item.classList.toggle('mode-active',item===button));showPage('assistant')}));
+async function waitForChatJob(jobId,responseBody,message){
+ let delay=1200;
+ while(true){
+  const job=await request('/api/chat/jobs/'+encodeURIComponent(jobId));
+  if(job.status==='completed'){
+   responseBody.textContent=job.answer||'The model returned an empty response.';
+   cacheChatTurn(currentConversationId,'assistant',responseBody.textContent,message.replace(/\\s+/g,' ').slice(0,72)||'New chat');
+   $('conversationTitle').textContent=message.replace(/\\s+/g,' ').slice(0,72);
+   storageSet('astraPendingChatJob','');await loadWorkspace();return;
+  }
+  if(job.status==='failed'){storageSet('astraPendingChatJob','');throw new Error(job.error||'Model job failed.')}
+  responseBody.textContent='ASTRA is processing on the server. You can switch apps and return later…';
+  await new Promise(resolve=>setTimeout(resolve,delay));delay=Math.min(4000,Math.round(delay*1.35));
+ }
+}
 async function sendChat(){
  const message=$('chatInput').value.trim();if(!message||busy)return;busy=true;$('sendChat').disabled=true;$('chatInput').disabled=true;
- addBubble('user',message);$('chatInput').value='';resizeChatInput();const responseBody=addBubble('assistant','Thinking…');
- try{if(!currentConversationId){const created=await request('/api/conversations',{title:'New chat',project_id:activeProjectFilter||null});currentConversationId=created.id;storageSet('astraConversationId',currentConversationId)}
- cacheChatTurn(currentConversationId,'user',message,message.replace(/\\s+/g,' ').slice(0,72)||'New chat');
- const data=await request('/api/chat',{message,model:$('modelSelect').value||null,conversation_id:currentConversationId});currentConversationId=data.conversation_id;storageSet('astraConversationId',currentConversationId);responseBody.textContent=data.answer||'The model returned an empty response.';cacheChatTurn(currentConversationId,'assistant',responseBody.textContent,message.replace(/\\s+/g,' ').slice(0,72)||'New chat');$('conversationTitle').textContent=message.replace(/\\s+/g,' ').slice(0,72);await loadWorkspace()
- }catch(e){responseBody.textContent='Unable to get a model response. '+e.message;if(currentConversationId)cacheChatTurn(currentConversationId,'assistant','[No response saved] '+e.message);}
- finally{busy=false;$('sendChat').disabled=false;$('chatInput').disabled=false;$('chatInput').focus()}
+ addBubble('user',message);$('chatInput').value='';resizeChatInput();const responseBody=addBubble('assistant','Sending request to ASTRA…');
+ try{
+  if(!currentConversationId){const created=await request('/api/conversations',{title:'New chat',project_id:activeProjectFilter||null});currentConversationId=created.id;storageSet('astraConversationId',currentConversationId)}
+  cacheChatTurn(currentConversationId,'user',message,message.replace(/\\s+/g,' ').slice(0,72)||'New chat');
+  const accepted=await request('/api/chat/jobs',{message,model:$('modelSelect').value||null,conversation_id:currentConversationId});
+  storageSet('astraPendingChatJob',accepted.job_id);
+  await waitForChatJob(accepted.job_id,responseBody,message);
+ }catch(e){responseBody.textContent='Unable to get a model response. '+e.message;}
+ finally{busy=false;$('sendChat').disabled=false;$('chatInput').disabled=false;}
 }
-$('sendChat').addEventListener('click',sendChat);$('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendChat()}});
+$('sendChat').addEventListener('click',sendChat);$('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendChat()}});document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'){const pending=storageGet('astraPendingChatJob');if(pending&&!busy){busy=true;$('sendChat').disabled=true;const body=addBubble('assistant','Reconnecting to pending ASTRA response…');try{await waitForChatJob(pending,body,'Recovered response')}catch(e){body.textContent='Pending response: '+e.message}finally{busy=false;$('sendChat').disabled=false}}}});
 function resizeChatInput(){const input=$('chatInput');if(!input)return;input.style.height='auto';input.style.height=Math.min(input.scrollHeight,180)+'px'}
 $('chatInput').addEventListener('input',resizeChatInput);
 
