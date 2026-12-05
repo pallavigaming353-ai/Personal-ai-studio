@@ -137,3 +137,19 @@ def test_connector_api_rejects_unknown_fields_and_lists_safe_metadata(connector_
         listed = client.get("/api/connectors")
         assert listed.status_code == 200
         assert listed.json()["items"][0]["name"] == "public_api"
+
+
+def test_connector_hostname_must_be_explicitly_allowlisted(connector_db):
+    with pytest.raises(connector_db.ConnectorStoreError, match="ASTRA_CONNECTOR_ALLOWED_HOSTS"):
+        connector_db.create_connector(
+            name="other_api", base_url="https://unapproved.example.net",
+            auth_type="none", secret=None,
+        )
+
+
+def test_connector_rejects_reserved_api_key_header(connector_db):
+    with pytest.raises(connector_db.ConnectorStoreError, match="reserved"):
+        connector_db.create_connector(
+            name="header_api", base_url="https://api.example.com",
+            auth_type="api_key", secret="token", auth_header="Host",
+        )
