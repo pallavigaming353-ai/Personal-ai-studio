@@ -28,7 +28,6 @@ SCRIPT_RANGES = {
     "malayalam": ((0x0D00, 0x0D7F),),
     "arabic_urdu_script": ((0x0600, 0x06FF), (0x0750, 0x077F), (0x08A0, 0x08FF)),
 }
-ROLE_PATTERN = re.compile(r"(?m)^<\\|(system|user|assistant)\\|>\\n")
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -36,10 +35,10 @@ def sha256_bytes(data: bytes) -> str:
 
 
 def normalize_text(value: str) -> str:
-    value = unicodedata.normalize("NFKC", value.replace("\\r\\n", "\\n").replace("\\r", "\\n"))
-    lines = [line.rstrip() for line in value.split("\\n")]
-    value = "\\n".join(lines).strip()
-    return re.sub(r"\\n{3,}", "\\n\\n", value)
+    value = unicodedata.normalize("NFKC", value.replace("\r\n", "\n").replace("\r", "\n"))
+    lines = [line.rstrip() for line in value.split("\n")]
+    value = "\n".join(lines).strip()
+    return re.sub(r"\n{3,}", "\n\n", value)
 
 
 def script_counts(value: str) -> dict[str, int]:
@@ -67,10 +66,10 @@ def jsonl_document(record: object, source: str, line_number: int) -> str:
             content = message.get("content")
             if not isinstance(content, str):
                 raise ValueError(f"{source}:{line_number}: message content must be a string")
-            chunks.append(f"<|{message['role']}|>\\n{content}")
-        return "\\n\\n".join(chunks)
+            chunks.append(f"<|{message['role']}|>\n{content}")
+        return "\n\n".join(chunks)
     if record.get("role") in ROLE_ORDER and isinstance(record.get("content"), str):
-        return f"<|{record['role']}|>\\n{record['content']}"
+        return f"<|{record['role']}|>\n{record['content']}"
     raise ValueError(f"{source}:{line_number}: expected text, role/content, or messages[] schema")
 
 
@@ -103,7 +102,7 @@ def prepare(input_dir: Path, output_dir: Path, validation_ratio: float = 0.1,
         raise ValueError("No .txt, .md, or .jsonl source files found")
 
     accepted, rejected = [], []
-    seen = {}
+    seen = set()
     duplicate_count = 0
     source_records = []
     for path in files:
@@ -124,7 +123,7 @@ def prepare(input_dir: Path, output_dir: Path, validation_ratio: float = 0.1,
             if key in seen:
                 duplicate_count += 1
                 continue
-            seen[key] = (relative, line_number or index + 1)
+            seen.add(key)
             accepted.append({"source": relative, "source_record": line_number or index + 1,
                              "text": text, "sha256": sha256_bytes(text.encode("utf-8")),
                              "characters": len(text), "scripts": script_counts(text)})
@@ -147,7 +146,7 @@ def prepare(input_dir: Path, output_dir: Path, validation_ratio: float = 0.1,
         for stale in split_dir.glob("*.txt"):
             stale.unlink()
         for index, document in enumerate(docs, 1):
-            (split_dir / f"doc_{index:06d}.txt").write_text(document["text"] + "\\n", encoding="utf-8")
+            (split_dir / f"doc_{index:06d}.txt").write_text(document["text"] + "\n", encoding="utf-8")
 
     output_files = []
     for split in ("train", "validation"):
@@ -178,7 +177,7 @@ def prepare(input_dir: Path, output_dir: Path, validation_ratio: float = 0.1,
         "warning": "Script counts are Unicode-block indicators, not language identification or proof of language quality. Use only material you have rights to train on.",
     }
     (output_dir / "prepared_manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8"
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     return manifest
 
