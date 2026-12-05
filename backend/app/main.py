@@ -185,6 +185,16 @@ async def create_chat_job(request: ChatRequest, background_tasks: BackgroundTask
         )
     messages = [{"role": "system", "content": ASTRA_SYSTEM_PROMPT + memory_context}]
     messages.extend(recent_turns(conversation_id))
+    if request.reasoning_mode == "think":
+        messages.append({
+            "role": "system",
+            "content": (
+                "Use the higher-deliberation mode: carefully check assumptions, compare plausible "
+                "approaches, and verify the answer for consistency before responding. Do not "
+                "reveal private chain-of-thought; provide the answer with a concise rationale "
+                "and important caveats when useful."
+            ),
+        })
     messages.append({"role": "user", "content": request.message})
     save_turn(conversation_id, "user", request.message)
     job_id = str(uuid4())
