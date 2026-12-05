@@ -10,10 +10,10 @@ from .native_model import NativeModelUnavailable, generate_local
 def _native_prompt(messages: list[dict[str, str]]) -> str:
     parts = []
     for message in messages:
-        role = message.get("role", "user").strip().upper()
+        role = message.get("role", "user").strip().lower()
         content = message.get("content", "")
         parts.append(f"<|{role}|>\n{content}\n")
-    parts.append("<|ASSISTANT|>\n")
+    parts.append("<|assistant|>\n")
     return "\n".join(parts)
 
 
