@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import math
 import json
 import os
 import random
@@ -197,13 +198,13 @@ def make_stream(documents, tokenizer):
 
 
 @torch.no_grad()
-def evaluate(model, stream: torch.Tensor, targets: torch.Tensor, sequence_length: int, batches: int = 8) -> float:
+def evaluate(model, stream: torch.Tensor, targets: torch.Tensor, sequence_length: int, batches: int = 8, document_spans=None, script_buckets=None) -> float:
     if len(stream) <= sequence_length + 1:
         return float("nan")
     model.eval()
     losses = []
     for _ in range(batches):
-        batch, labels = sample_batch(stream, targets, 1, sequence_length)
+        batch, labels = sample_batch(stream, targets, 1, sequence_length, document_spans, script_buckets)
         losses.append(float(model(batch, labels=labels)["loss"].item()))
     model.train()
     return sum(losses) / len(losses)
@@ -290,6 +291,12 @@ def main():
     parser.add_argument("--kv-heads", type=int, default=2, help="Grouped-query attention KV heads; must divide --heads")
     parser.add_argument("--dropout", type=float, default=0.1)
     parser.add_argument("--warmup-steps", type=int, default=25)
+    parser.add_argument("--min-lr-ratio", type=float, default=0.1)
+    parser.add_argument("--weight-decay", type=float, default=0.1)
+    parser.add_argument("--grad-clip", type=float, default=1.0)
+    parser.add_argument("--eval-every", type=int, default=50)
+    parser.add_argument("--eval-batches", type=int, default=8)
+    parser.add_argument("--script-balanced-sampling", action="store_true", help="Sample dominant Unicode-script groups evenly; this is not language identification")
     parser.add_argument("--grad-accumulation", type=int, default=1)
     parser.add_argument("--tokenizer", choices=("bpe", "byte"), default="bpe", help="ASTRA-owned byte-fallback BPE tokenizer by default; byte mode is for compatibility and smoke tests")
     parser.add_argument("--tokenizer-vocab-size", type=int, default=1024)
@@ -304,6 +311,10 @@ def main():
         parser.error("d-model must be >=32 and divisible by positive heads; layers must be positive")
     if not 0 <= args.dropout < 1 or args.warmup_steps < 0 or args.grad_accumulation < 1:
         parser.error("invalid dropout, warmup-steps or grad-accumulation")
+    if not 0.0 <= args.min_lr_ratio <= 1.0 or args.weight_decay < 0 or args.grad_clip <= 0:
+        parser.error("invalid min-lr-ratio, weight-decay or grad-clip")
+    if args.eval_every < 1 or args.eval_batches < 1:
+        parser.error("eval-every and eval-batches must be positive")
     if not 0.05 <= args.validation_ratio <= 0.4 or args.save_every < 1:
         parser.error("validation-ratio must be 0.05..0.4 and save-every must be positive")
 
@@ -369,8 +380,12 @@ def main():
             parser.error("Cannot resume with a different tokenizer type")
         if args.tokenizer == "bpe" and previous["tokenizer"].get("sha256") != _sha256(bpe_tokenizer_path):
             parser.error("Tokenizer changed since checkpoint; refusing incompatible resume")
-    train_stream, train_targets = make_stream(training_docs, tokenizer)
-    validation_stream, validation_targets = make_stream(validation_docs, tokenizer)
+    cache_dir = output / "token_cache"
+    train_stream, train_targets, train_spans, train_script_buckets = make_mapped_stream(training_docs, tokenizer, cache_dir / "train")
+    validation_stream, validation_targets, validation_spans, validation_script_buckets = make_mapped_stream(validation_docs, tokenizer, cache_dir / "validation")
+    if not args.script_balanced_sampling:
+        train_script_buckets = None
+        validation_script_buckets = None
     if len(train_stream) <= args.sequence_length + 1 or len(validation_stream) <= args.sequence_length + 1:
         parser.error("Training and validation partitions must each exceed sequence-length + 1 tokens")
     if not torch.any(train_targets != -100) or not torch.any(validation_targets != -100):
@@ -381,7 +396,7 @@ def main():
         max_seq_len=args.sequence_length, dropout=args.dropout, n_kv_heads=args.kv_heads,
     )
     model = ASTRAForCausalLM(config)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, weight_decay=0.1)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, weight_decay=args.weight_decay)
     state_path = output / "training_state.pt"
     start_step = 0
     if args.resume:
@@ -405,7 +420,7 @@ def main():
         group_start, group_size = accumulation_window(
             step, start_step, final_step, args.grad_accumulation
         )
-        batch, labels = sample_batch(train_stream, train_targets, args.batch_size, args.sequence_length)
+        batch, labels = sample_batch(train_stream, train_targets, args.batch_size, args.sequence_length, train_spans, train_script_buckets)
         if step == group_start:
             optimizer.zero_grad(set_to_none=True)
         loss = model(batch, labels=labels)["loss"]
@@ -413,16 +428,20 @@ def main():
             raise RuntimeError(f"Non-finite training loss at step {step}; checkpoint not advanced")
         (loss / group_size).backward()
         if step == group_start + group_size - 1:
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            if args.warmup_steps and step <= args.warmup_steps:
-                for group in optimizer.param_groups:
-                    group["lr"] = args.learning_rate * step / args.warmup_steps
+            torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip)
+            run_step = step - start_step
+            scheduled_lr = learning_rate_at_step(run_step, args.steps, args.learning_rate, args.warmup_steps, args.min_lr_ratio)
+            for group in optimizer.param_groups:
+                group["lr"] = scheduled_lr
             optimizer.step()
 
         if step == start_step + 1 or step % 25 == 0:
             print(f"step={step}/{final_step} train_loss={loss.item():.4f}")
+        if step % args.eval_every == 0 or step == final_step:
+            validation_loss = evaluate(model, validation_stream, validation_targets, args.sequence_length, args.eval_batches, validation_spans, validation_script_buckets)
+            print(f"evaluation step={step} validation_loss={validation_loss:.4f}")
         if step % args.save_every == 0 or step == final_step:
-            validation_loss = evaluate(model, validation_stream, validation_targets, args.sequence_length)
+            validation_loss = evaluate(model, validation_stream, validation_targets, args.sequence_length, args.eval_batches, validation_spans, validation_script_buckets)
             atomic_torch_save({
                 "step": step,
                 "config": config.to_dict(),
@@ -463,6 +482,13 @@ def main():
         "architecture": config.to_dict(),
         "parameter_count": sum(parameter.numel() for parameter in model.parameters()),
         "warmup_steps": args.warmup_steps,
+        "min_lr_ratio": args.min_lr_ratio,
+        "weight_decay": args.weight_decay,
+        "gradient_clip_norm": args.grad_clip,
+        "evaluation_interval": args.eval_every,
+        "evaluation_batches": args.eval_batches,
+        "script_balanced_sampling": args.script_balanced_sampling,
+        "token_cache": "disk-backed int64 memory map; document-bounded sampling",
         "gradient_accumulation": args.grad_accumulation,
         "validation_ratio": args.validation_ratio,
         "seed": args.seed,
