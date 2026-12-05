@@ -146,12 +146,14 @@ async def assistant_chat(request: ChatRequest):
     messages.extend(recent_turns(conversation_id))
     messages.append({"role": "user", "content": request.message})
 
+    # Persist the user turn before inference so refreshes or provider timeouts
+    # cannot silently discard the message. The assistant turn is saved only on success.
+    save_turn(conversation_id, "user", request.message)
     try:
         answer = await chat(messages, request.model)
     except OllamaError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    save_turn(conversation_id, "user", request.message)
     save_turn(conversation_id, "assistant", answer)
     return {
         "conversation_id": conversation_id,
