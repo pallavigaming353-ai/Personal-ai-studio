@@ -299,7 +299,7 @@ if torch is not None:
                 past=None if past_key_values is None else past_key_values[index]
                 if self.gradient_checkpointing and self.training and labels is not None and past_key_values is None and not use_cache:
                     from torch.utils.checkpoint import checkpoint
-                    hidden=checkpoint(lambda states: block(states,None,False,False)[0], hidden, use_reentrant=False)
+                    hidden=checkpoint(lambda states, layer=block: layer(states,None,False,False)[0], hidden, use_reentrant=False)
                     present=None
                 else:
                     hidden,present=block(hidden,past,use_cache,quantize_kv_cache)
