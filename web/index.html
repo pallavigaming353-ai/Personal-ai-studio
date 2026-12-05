@@ -122,7 +122,7 @@
 const $=id=>document.getElementById(id);
 let models=[],apiOnline=false,ollamaOnline=false,busy=false,lastGeneratedDraft='',currentConversationId=localStorage.getItem('astraConversationId')||null,projects=[],conversations=[],activeProjectFilter=null;
 let apiBaseUrl=localStorage.getItem('astraApiBaseUrl')||'',apiAccessKey=localStorage.getItem('astraApiAccessKey')||'';
-function apiUrl(path){return (apiBaseUrl?apiBaseUrl.replace(/\\/$/,''):window.location.origin)+path}
+function apiUrl(path){const base=apiBaseUrl?(apiBaseUrl.endsWith('/')?apiBaseUrl.slice(0,-1):apiBaseUrl):window.location.origin;return base+path}
 function apiFetch(path,options={}){const headers=new Headers(options.headers||{});if(apiAccessKey)headers.set('X-ASTRA-KEY',apiAccessKey);return fetch(apiUrl(path),{...options,headers,mode:'cors'})}
 function showPage(name){document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+name));document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===name));$('crumb').textContent=({home:'Overview',assistant:'AI Assistant',studio:'Documentary Studio',system:'System status'})[name]||'Overview';}
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
