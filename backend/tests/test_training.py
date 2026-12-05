@@ -1,5 +1,6 @@
 import pytest
 
+pytest.importorskip("torch")
 from scripts.train_astra_native import accumulation_window
 
 
