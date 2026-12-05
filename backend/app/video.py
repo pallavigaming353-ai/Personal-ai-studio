@@ -257,7 +257,7 @@ def render_documentary_video(
         raise HTTPException(status_code=422, detail="Caption style must be cinematic, investigative, breaking_news or minimal.")
     subtitle_path.write_text(build_animated_ass(script, duration, aspect_ratio, caption_style), encoding="utf-8")
 
-    command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
+    command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-stats_period", "1", "-nostats", "-y"]
     filter_parts: list[str] = []
     if timeline:
         scene_labels = []
@@ -457,7 +457,6 @@ def render_documentary_video(
         "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags",
         "+faststart", str(output_path),
     ])
-    command.extend(["-progress", "pipe:1", "-stats_period", "1", "-nostats"])
     progress_queue: queue.Queue = queue.Queue()
     with tempfile.TemporaryFile(mode="w+b") as error_log:
         process = subprocess.Popen(
