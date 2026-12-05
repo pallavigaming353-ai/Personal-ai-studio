@@ -170,6 +170,32 @@
     .scheduled-card .feature-icon{margin-bottom:13px}
     @media(max-width:760px){.shell{grid-template-columns:68px minmax(0,1fr)}.sidebar{padding:13px 7px}.sidebar .brand{justify-content:center;padding:4px 0 12px}.sidebar .brand-copy,.sidebar-group-label,.workspace-nav .nav-label,.workspace-nav .nav-note,.sidebar .runtime-card{display:none}.workspace-nav{justify-content:center;padding:12px 4px}.workspace-nav .nav-glyph{font-size:19px}.sidebar-bottom{display:none}.scheduled-page-grid{grid-template-columns:1fr}.topbar{padding-left:10px}}
     @media(max-width:430px){.shell{grid-template-columns:54px minmax(0,1fr)}.sidebar{padding:10px 5px}.workspace-nav{padding:11px 2px}}
+
+    /* One unified navigation rail: projects and chat history live in the app sidebar */
+    .sidebar .chat-sidebar{background:transparent;border:0;border-radius:0;padding:0;min-height:0;max-height:none;flex:1;overflow:visible;gap:0}
+    .sidebar .chat-sidebar .chat-side-heading{margin:15px 7px 7px}
+    .sidebar .chat-sidebar .side-list{max-height:175px}
+    .sidebar .chat-sidebar .history-list{max-height:min(36vh,330px)}
+    .sidebar .chat-sidebar .chat-side-foot{display:none}
+    .sidebar .chat-sidebar .history-search{width:100%;}
+    #page-assistant .chat-layout{grid-template-columns:minmax(0,1fr)}
+    #page-assistant .chat-layout .chat-sidebar{display:none}
+    #page-assistant .chat-layout.history-collapsed{grid-template-columns:minmax(0,1fr)}
+    @media(max-width:760px){
+      .sidebar{z-index:40}
+      .sidebar .chat-sidebar{display:flex!important}
+      .sidebar .chat-sidebar .side-list{max-height:110px}
+      .sidebar .chat-sidebar .history-list{max-height:24vh}
+      .sidebar .chat-sidebar .side-item{font-size:10px;padding:7px 4px;gap:4px}
+      .sidebar .chat-sidebar .chat-row-menu{width:24px;height:26px}
+      .sidebar.sidebar-mobile-collapsed{width:0;padding-left:0;padding-right:0;overflow:hidden;border:0}
+      .sidebar.sidebar-mobile-collapsed>*{visibility:hidden}
+      .sidebar:not(.sidebar-mobile-collapsed){width:min(248px,82vw);position:fixed;left:0;top:0;bottom:0;height:100dvh;box-shadow:18px 0 55px #0009}
+      .shell{grid-template-columns:minmax(0,1fr)}
+      .main{grid-column:1}
+      .topbar{padding-left:52px}
+      #page-assistant .chat-layout{min-height:calc(100dvh - 88px)}
+    }
   </style>
 </head>
 <body>
@@ -227,7 +253,7 @@
           </aside>
           <div class="chat-main">
             <div class="chat-toolbar">
-              <div class="chat-toolbar-title"><button class="icon-btn sidebar-toggle" id="toggleHistory" type="button" aria-label="Hide chat history" aria-expanded="true" title="Hide chat history">☰</button><h1 id="conversationTitle">New chat</h1><button class="btn small new-chat-top" id="newChat" type="button">＋ New chat</button></div>
+              <div class="chat-toolbar-title"><button class="icon-btn sidebar-toggle" id="toggleHistory" type="button" aria-label="Toggle navigation" aria-expanded="true" title="Toggle navigation">☰</button><h1 id="conversationTitle">New chat</h1><button class="btn small new-chat-top" id="newChat" type="button">＋ New chat</button></div>
               <div class="chat-toolbar-actions">
                 <select id="conversationProject" aria-label="Move conversation to project"><option value="">No project</option></select>
               </div>
@@ -363,17 +389,20 @@ document.querySelectorAll('[data-workspace-page]').forEach(button=>button.addEve
 $('globalSearchButton')?.addEventListener('click',()=>{showPage('assistant');const input=$('historySearch');input?.focus();input?.scrollIntoView({behavior:'smooth',block:'nearest'})});
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
 document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.go)));
+const sharedChatSidebar=document.querySelector('#page-assistant .chat-sidebar');
+const appSidebar=document.querySelector('.shell > .sidebar');
+if(sharedChatSidebar&&appSidebar){
+ appSidebar.insertBefore(sharedChatSidebar,appSidebar.querySelector('.sidebar-bottom'));
+ document.querySelector('#page-assistant .chat-layout')?.classList.add('workspace-sidebar-moved');
+}
 const historyToggle=$('toggleHistory');
 if(historyToggle){
- const chatLayout=document.querySelector('#page-assistant .chat-layout');
- const savedHistoryState=storageGet('astraHistoryCollapsed')==='true';
- if(savedHistoryState){chatLayout.classList.add('history-collapsed');historyToggle.setAttribute('aria-expanded','false');historyToggle.setAttribute('aria-label','Show chat history');historyToggle.title='Show chat history'}
+ const appSidebar=document.querySelector('.shell > .sidebar');
  historyToggle.addEventListener('click',()=>{
-  const collapsed=chatLayout.classList.toggle('history-collapsed');
+  const collapsed=appSidebar.classList.toggle('sidebar-mobile-collapsed');
   historyToggle.setAttribute('aria-expanded',String(!collapsed));
-  historyToggle.setAttribute('aria-label',collapsed?'Show chat history':'Hide chat history');
-  historyToggle.title=collapsed?'Show chat history':'Hide chat history';
-  storageSet('astraHistoryCollapsed',String(collapsed));
+  historyToggle.setAttribute('aria-label',collapsed?'Show navigation':'Hide navigation');
+  historyToggle.title=collapsed?'Show navigation':'Hide navigation';
  });
 }
 
