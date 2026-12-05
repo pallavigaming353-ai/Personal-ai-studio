@@ -1,6 +1,7 @@
 name: ASTRA backend tests
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - feature/astra-ai-6.2-hybrid
