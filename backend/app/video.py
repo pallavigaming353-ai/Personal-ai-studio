@@ -298,19 +298,19 @@ def render_documentary_video(
                 label_path.write_text(label_text, encoding="utf-8")
                 if graphic == "evidence_highlight":
                     visual_filter += (
-                        f",drawbox=x=w*0.09:y=h*0.28:w=w*0.82:h=h*0.34:"
+                        f",drawbox=x={int(width * 0.09)}:y={int(height * 0.28)}:w={int(width * 0.82)}:h={int(height * 0.34)}:"
                         f"color=0xFF3B4E@0.95:t=6:enable='{graphic_enable}'"
                     )
                 elif graphic == "data_chart":
                     visual_filter += (
-                        f",drawbox=x=w*0.14:y=h*0.60:w=w*0.18:h=h*0.19:color=0xD9B66F@0.90:t=fill:enable='{graphic_enable}'"
-                        f",drawbox=x=w*0.40:y=h*0.48:w=w*0.18:h=h*0.31:color=0x35C5D8@0.90:t=fill:enable='{graphic_enable}'"
-                        f",drawbox=x=w*0.66:y=h*0.34:w=w*0.18:h=h*0.45:color=0xFF5364@0.90:t=fill:enable='{graphic_enable}'"
+                        f",drawbox=x={int(width * 0.14)}:y={int(height * 0.60)}:w={int(width * 0.18)}:h={int(height * 0.19)}:color=0xD9B66F@0.90:t=fill:enable='{graphic_enable}'"
+                        f",drawbox=x={int(width * 0.40)}:y={int(height * 0.48)}:w={int(width * 0.18)}:h={int(height * 0.31)}:color=0x35C5D8@0.90:t=fill:enable='{graphic_enable}'"
+                        f",drawbox=x={int(width * 0.66)}:y={int(height * 0.34)}:w={int(width * 0.18)}:h={int(height * 0.45)}:color=0xFF5364@0.90:t=fill:enable='{graphic_enable}'"
                     )
                 else:
                     slide_x = "w*0.06"
                     visual_filter += (
-                        f",drawbox=x={slide_x}:y=h*0.12:w=w*0.88:h=h*0.25:"
+                        f",drawbox=x={int(width * 0.06)}:y={int(height * 0.12)}:w={int(width * 0.88)}:h={int(height * 0.25)}:"
                         f"color=0x101827@0.94:t=fill:enable='{graphic_enable}'"
                     )
                 text_x = "'-w*0.84+w*0.94*min(t*30/14,1)'" if graphic in {"notification", "message_reveal"} else "w*0.10"
