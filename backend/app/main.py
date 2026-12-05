@@ -38,9 +38,12 @@ from .schemas import (
     MemoryCreateRequest,
     ProjectCreateRequest,
     ScenePlanRequest,
+    SceneAssetsRequest,
 )
 from .video import MAX_AUDIO_BYTES, MAX_VISUAL_BYTES, MAX_VISUAL_FILES, render_documentary_video
 from .scene_planner import build_scene_plan
+from .scene_assets import generate_scene_visual
+import base64
 from .approval_store import initialize_approval_store
 from .approvals import router as approvals_router
 from .evidence_store import initialize_evidence_store
@@ -380,6 +383,28 @@ def create_documentary_scene_plan(request: ScenePlanRequest):
         return build_scene_plan(request.script, request.visual_count)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/documentary/scene-assets", tags=["documentary-studio"])
+def create_documentary_scene_assets(request: SceneAssetsRequest):
+    assets = []
+    for index, scene in enumerate(request.scenes, start=1):
+        try:
+            png_bytes = generate_scene_visual(scene.title, scene.visual_direction, index)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        assets.append({
+            "asset_index": index - 1,
+            "filename": f"astra_scene_{index:02d}.png",
+            "mime_type": "image/png",
+            "base64": base64.b64encode(png_bytes).decode("ascii"),
+            "label": "Illustrative graphic — not verified evidence",
+        })
+    return {
+        "generator": "astra_procedural_graphics_v1",
+        "note": "Original vector-style illustrative graphics. Not real screenshots, photographs, evidence or AI-generated footage.",
+        "assets": assets,
+    }
 
 @app.post("/api/video/render", tags=["documentary-video"])
 async def render_video(
