@@ -337,16 +337,17 @@
           <label for="context">YOUR RESEARCH NOTES <span class="muted">(OPTIONAL)</span></label><textarea id="context" maxlength="12000" placeholder="Paste source notes, verified facts or a rough outline. Treat pasted material as unverified until checked."></textarea>
           <div class="form-actions"><button class="btn primary" id="generate">Generate production draft ↗</button><span class="form-note" id="studioStatus">AI output is a draft, not verified research.</span></div>
           <div class="output placeholder" id="studioOutput" aria-live="polite">Your generated draft will appear here.</div>
-          <div class="section-title"><h3>Audio-to-video renderer</h3><span>Local MP4 export</span></div>
+          <div class="form-actions" id="draftActions"><button class="btn small" id="copyDraft" disabled>Copy generated draft</button><button class="btn small" id="downloadDraft" disabled>Download .txt</button><span class="form-note" id="draftCopyStatus" aria-live="polite">Generate a draft to enable copy and export.</span></div>
+          <div class="section-title"><h3>Documentary video renderer</h3><span>Backend MP4 export</span></div>
           <div class="card" style="padding:16px">
-            <p class="muted" style="font-size:12px;margin:0 0 10px">Upload your narration and paste the matching script. ASTRA will create estimated subtitles and render a 1080p animated waveform video.</p>
+            <p class="muted" style="font-size:12px;margin:0 0 10px">Upload your narration and use the approved narration script. ASTRA renders a branded 1080p motion-graphics video with estimated subtitles.</p>
             <label for="narrationFile">NARRATION AUDIO</label><input id="narrationFile" type="file" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,audio/*">
             <label for="videoScript">DOCUMENTARY SCRIPT</label><textarea id="videoScript" maxlength="100000" placeholder="Paste the exact narration script here…"></textarea>
             <div class="form-actions"><button class="btn" id="useDraft">Use generated draft</button><button class="btn primary" id="renderVideo">Render 1080p MP4 ↗</button></div>
-            <div class="status-line" id="videoStatus" aria-live="polite">Requires FFmpeg and FFprobe installed on this computer.</div>
+            <div class="status-line" id="videoStatus" aria-live="polite">Requires FFmpeg and FFprobe on the connected ASTRA backend. The browser does not render the video.</div>
             <a id="videoDownload" class="btn small" hidden download="ASTRA_Documentary_1080p.mp4">Download rendered MP4</a>
           </div>
-          <div class="notice">This first renderer creates a navy motion background, animated audio waveform and script-based subtitles. Subtitle timing is estimated by word count, not speech recognition or forced alignment. It does not yet generate cinematic AI footage or automatically choose scene-specific visuals.</div>
+          <div class="notice">Current renderer: branded motion background, animated audio waveform and script-based subtitles. Subtitle timing is estimated by word count, not speech recognition or forced alignment. Scene-specific footage and AI-generated cinematic shots are a separate production stage; do not treat this render as a finished evidence-checked documentary.</div>
         </div></div><aside class="workspace-aside"><div class="side-card"><h3>PRODUCTION PIPELINE</h3><ul><li>Research brief</li><li>Investigative script</li><li>Motion-graphics scene plan</li><li>Shorts concepts</li><li>YouTube SEO</li></ul></div><div class="side-card"><h3>EDITORIAL STANDARD</h3><p>Direct opening. Explain the technical mechanism. Separate evidence from allegations. Mark claims requiring verification. Human approval before publication.</p></div></aside></div>
       </section>
       <section class="page" id="page-scheduled">
@@ -676,7 +677,24 @@ loadMemories();
 $('apiBaseInput').value=apiBaseUrl;$('apiKeyInput').value=apiAccessKey;
 $('saveConnection').addEventListener('click',()=>{try{apiBaseUrl=$('apiBaseInput').value.trim();while(apiBaseUrl.endsWith('/'))apiBaseUrl=apiBaseUrl.slice(0,-1);apiAccessKey=$('apiKeyInput').value.trim();if(!apiBaseUrl||!apiAccessKey){$('connectionStatus').textContent='Enter both the backend URL and access key.';return}const urlSaved=storageSet('astraApiBaseUrl',apiBaseUrl),keySaved=storageSet('astraApiAccessKey',apiAccessKey);if(!urlSaved||!keySaved){$('connectionStatus').textContent='Browser storage is blocked. Open this site in Safari (not Private Browsing) and try again.';return}$('connectionStatus').textContent='Settings saved. Checking backend…';refreshStatus();loadWorkspace().then(()=>loadMemories())}catch(error){$('connectionStatus').textContent='Save failed: '+error.message}});
 $('testConnection').addEventListener('click',async()=>{apiBaseUrl=$('apiBaseInput').value.trim();if(apiBaseUrl.endsWith('/'))apiBaseUrl=apiBaseUrl.slice(0,-1);apiAccessKey=$('apiKeyInput').value.trim();try{const h=await request('/health');if(h.status!=='ok')throw new Error('Unexpected health response');$('connectionStatus').textContent='Backend reachable · '+(h.version||'version unknown');}catch(e){$('connectionStatus').textContent='Connection failed: '+e.message}});
-$('generate').addEventListener('click',async()=>{const topic=$('topic').value.trim();if(topic.length<3){$('studioStatus').textContent='Enter a topic of at least 3 characters.';$('topic').focus();return}const button=$('generate');button.disabled=true;$('studioOutput').classList.remove('placeholder');$('studioOutput').textContent='Generating your draft…';$('studioStatus').textContent='Working…';try{const data=await request('/api/documentary/generate',{topic,stage:$('stage').value,language:$('language').value,context:$('context').value});lastGeneratedDraft=data.draft||'';$('studioOutput').textContent=lastGeneratedDraft+'\n\nSTATUS: '+data.publication_status;$('studioStatus').textContent='Draft generated · Model: '+data.model}catch(e){$('studioOutput').textContent='Draft generation failed. '+e.message;$('studioStatus').textContent='Check model connection and try again.'}finally{button.disabled=false}});
+async function copyStudioText(text){
+  if(!text){throw new Error('There is no generated draft to copy.')}
+  if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(text);return}
+  const field=document.createElement('textarea');field.value=text;field.setAttribute('readonly','');field.style.position='fixed';field.style.opacity='0';document.body.appendChild(field);field.select();
+  const copied=document.execCommand('copy');field.remove();if(!copied)throw new Error('Clipboard access is unavailable in this browser.');
+}
+$('copyDraft').addEventListener('click',async()=>{
+  try{await copyStudioText(lastGeneratedDraft);$('draftCopyStatus').textContent='Draft copied to clipboard.'}
+  catch(error){$('draftCopyStatus').textContent=error.message}
+});
+$('downloadDraft').addEventListener('click',()=>{
+  if(!lastGeneratedDraft)return;
+  const blob=new Blob([lastGeneratedDraft],{type:'text/plain;charset=utf-8'}),url=URL.createObjectURL(blob),link=document.createElement('a');
+  const topic=($('topic').value.trim()||'astra-documentary').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60)||'astra-documentary';
+  link.href=url;link.download=topic+'-'+$('stage').value+'.txt';document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+  $('draftCopyStatus').textContent='Text file download started.';
+});
+$('generate').addEventListener('click',async()=>{const topic=$('topic').value.trim();if(topic.length<3){$('studioStatus').textContent='Enter a topic of at least 3 characters.';$('topic').focus();return}const button=$('generate');button.disabled=true;$('studioOutput').classList.remove('placeholder');$('studioOutput').textContent='Generating your draft…';$('studioStatus').textContent='Working…';try{const data=await request('/api/documentary/generate',{topic,stage:$('stage').value,language:$('language').value,context:$('context').value});lastGeneratedDraft=data.draft||'';$('studioOutput').textContent=lastGeneratedDraft+'\n\nSTATUS: '+data.publication_status;$('copyDraft').disabled=!lastGeneratedDraft;$('downloadDraft').disabled=!lastGeneratedDraft;$('draftCopyStatus').textContent=lastGeneratedDraft?'Copy or download this draft.':'No draft was returned.';if($('stage').value==='script'&&lastGeneratedDraft){$('videoScript').value=lastGeneratedDraft;$('videoStatus').textContent='New script inserted into the renderer. Check that it matches your narration audio.'}$('studioStatus').textContent='Draft generated · Model: '+data.model}catch(e){$('studioOutput').textContent='Draft generation failed. '+e.message;$('studioStatus').textContent='Check model connection and try again.'}finally{button.disabled=false}});
 $('useDraft').addEventListener('click',()=>{if(!lastGeneratedDraft){$('videoStatus').textContent='Generate a script draft first, or paste your script manually.';return}$('videoScript').value=lastGeneratedDraft;$('videoStatus').textContent='Latest generated draft inserted. Review it against your actual narration.'});
 $('renderVideo').addEventListener('click',async()=>{
   const audio=$('narrationFile').files[0],script=$('videoScript').value.trim(),button=$('renderVideo');
