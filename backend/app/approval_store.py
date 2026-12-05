@@ -9,6 +9,7 @@ import json
 import secrets
 import sqlite3
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -39,8 +40,17 @@ def _connect() -> sqlite3.Connection:
     return db
 
 
+@contextmanager
+def _db():
+    connection = _connect()
+    try:
+        yield connection
+    finally:
+        connection.close()
+
+
 def initialize_approval_store() -> None:
-    with _connect() as db:
+    with _db() as db:
         db.execute("PRAGMA journal_mode = WAL")
         db.executescript(
             """
@@ -131,7 +141,7 @@ def create_request(*, action_type: str, target: str, parameters: dict[str, Any],
     now = _now()
     expires = now + timedelta(minutes=15)
     identifier = str(uuid.uuid4())
-    with _connect() as db:
+    with _db() as db:
         db.execute("BEGIN IMMEDIATE")
         db.execute(
             """INSERT INTO approval_requests
