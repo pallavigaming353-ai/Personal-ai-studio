@@ -148,6 +148,22 @@ def build_plan(args) -> dict:
         detected_gib * 0.75 if detected_gib is not None else None
     )
     required = estimate["estimated_total_gib"]
+    batch_candidates = []
+    recommended_batch = None
+    if budget is not None:
+        for candidate in range(1, args.max_recommended_batch_size + 1):
+            candidate_estimate = estimate_training_memory(
+                args.vocab_size, args.d_model, args.layers, args.heads, args.kv_heads,
+                args.sequence_length, candidate, args.dtype, args.activation_factor,
+            )
+            fits = candidate_estimate["estimated_total_gib"] <= budget
+            batch_candidates.append({
+                "micro_batch_size": candidate,
+                "estimated_total_gib": candidate_estimate["estimated_total_gib"],
+                "fits_memory_budget": fits,
+            })
+            if fits:
+                recommended_batch = candidate
     return {
         "format": "astra-compute-plan-v1",
         "hardware": hardware,
@@ -161,6 +177,8 @@ def build_plan(args) -> dict:
         "estimate": estimate,
         "available_memory_budget_gib": round(budget, 3) if budget is not None else None,
         "estimated_fit": (required <= budget) if budget is not None else None,
+        "micro_batch_candidates": batch_candidates,
+        "recommended_micro_batch_size": recommended_batch,
         "recommendation": (
             "Estimated to fit with the selected safety budget; run a short measured smoke test first."
             if budget is not None and required <= budget else
@@ -171,7 +189,7 @@ def build_plan(args) -> dict:
         "limitations": [
             "Analytical estimate only; not a throughput benchmark or guarantee of successful allocation.",
             "Gradient accumulation changes effective batch size but not per-step activation memory; reported batch size is micro-batch size.",
-            "The current trainer executes FP32 unless mixed precision is explicitly implemented; dtype estimates other than fp32 are planning-only.",
+            "The trainer defaults to FP32; CUDA FP16 and CUDA/CPU BF16 autocast are opt-in, with FP32 model parameters and gradients.",
             "CPU training can be much slower than accelerator training; this tool does not predict tokens per second.",
         ],
     }
@@ -190,11 +208,12 @@ def main():
     parser.add_argument("--grad-accumulation", type=int, default=1)
     parser.add_argument("--dtype", choices=("fp32", "fp16", "bf16"), default="fp32")
     parser.add_argument("--activation-factor", type=float, default=12.0)
+    parser.add_argument("--max-recommended-batch-size", type=int, default=16)
     parser.add_argument("--memory-budget-gib", type=float)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    if args.grad_accumulation < 1:
-        parser.error("--grad-accumulation must be positive")
+    if args.grad_accumulation < 1 or args.max_recommended_batch_size < 1:
+        parser.error("--grad-accumulation and --max-recommended-batch-size must be positive")
     if args.memory_budget_gib is not None and args.memory_budget_gib <= 0:
         parser.error("--memory-budget-gib must be positive")
     hardware = detect_hardware()
