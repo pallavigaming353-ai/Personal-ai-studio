@@ -39,6 +39,8 @@ from .schemas import (
 from .video import MAX_AUDIO_BYTES, render_documentary_video
 from .approval_store import initialize_approval_store
 from .approvals import router as approvals_router
+from .evidence_store import initialize_evidence_store
+from .evidence import router as evidence_router
 
 settings = get_settings()
 
@@ -47,6 +49,7 @@ settings = get_settings()
 async def lifespan(_: FastAPI):
     initialize_store()
     initialize_approval_store()
+    initialize_evidence_store()
     yield
 
 
@@ -320,3 +323,4 @@ from .verification import router as verification_router
 
 app.include_router(verification_router)
 app.include_router(approvals_router)
+app.include_router(evidence_router)
