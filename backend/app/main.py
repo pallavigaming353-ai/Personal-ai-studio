@@ -459,6 +459,23 @@ async def _run_video_job(job_id: str, render_args: tuple, cancel_event: threadin
         _VIDEO_CANCEL_EVENTS.pop(job_id, None)
 
 
+@app.get("/api/video/jobs", tags=["documentary-video"])
+def list_video_job_statuses():
+    jobs = store_list_video_jobs()[:20]
+    return {"items": [
+        {
+            "job_id": job["job_id"],
+            "status": job["status"],
+            "stage": job["stage"],
+            "progress": job["progress"],
+            "error": job["error"],
+            "created_at": job["created_at"],
+            "download_url": f"/api/video/jobs/{job['job_id']}/download" if job["status"] == "completed" else None,
+        }
+        for job in jobs
+    ]}
+
+
 @app.get("/api/video/jobs/{job_id}", tags=["documentary-video"])
 def get_video_job(job_id: str):
     try:
