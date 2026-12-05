@@ -111,20 +111,35 @@ if torch is not None:
             past_len=0 if past_key_value is None else past_key_value[0].size(-2)
             positions=torch.arange(past_len,past_len+q_len,device=x.device)
             q=_apply_rope(q,positions); k=_apply_rope(k,positions)
-            if past_key_value is not None:
-                if len(past_key_value)==4:
-                    past_k=_dequantize_cache_tensor(past_key_value[0],past_key_value[2],k.dtype)
-                    past_v=_dequantize_cache_tensor(past_key_value[1],past_key_value[3],v.dtype)
-                else:
-                    past_k,past_v=past_key_value
+            if past_key_value is not None and len(past_key_value)==4:
+                past_k_q,past_v_q,past_k_scale,past_v_scale=past_key_value
+                past_k=_dequantize_cache_tensor(past_k_q,past_k_scale,k.dtype)
+                past_v=_dequantize_cache_tensor(past_v_q,past_v_scale,v.dtype)
                 k=torch.cat((past_k,k),dim=-2)
                 v=torch.cat((past_v,v),dim=-2)
-            if use_cache and quantize_kv_cache:
-                k_q,k_scale=_quantize_cache_tensor(k)
-                v_q,v_scale=_quantize_cache_tensor(v)
-                present=(k_q,v_q,k_scale,v_scale)
+                if use_cache and quantize_kv_cache:
+                    new_k_q,new_k_scale=_quantize_cache_tensor(k[:,:,-q_len:,:])
+                    new_v_q,new_v_scale=_quantize_cache_tensor(v[:,:,-q_len:,:])
+                    present=(torch.cat((past_k_q,new_k_q),dim=-2),
+                             torch.cat((past_v_q,new_v_q),dim=-2),
+                             torch.cat((past_k_scale,new_k_scale),dim=-2),
+                             torch.cat((past_v_scale,new_v_scale),dim=-2))
+                else:
+                    present=(k,v) if use_cache else None
             else:
-                present=(k,v) if use_cache else None
+                if past_key_value is not None:
+                    k=torch.cat((past_key_value[0],k),dim=-2)
+                    v=torch.cat((past_key_value[1],v),dim=-2)
+                if use_cache and quantize_kv_cache:
+                    k_q,k_scale=_quantize_cache_tensor(k[:,:,-q_len:,:])
+                    v_q,v_scale=_quantize_cache_tensor(v[:,:,-q_len:,:])
+                    if past_key_value is not None:
+                        past_k_q,past_v_q=_quantize_cache_tensor(past_key_value[0])[0],_quantize_cache_tensor(past_key_value[1])[0]
+                        # Legacy FP32 cache is not expected in a quantized generation; reject mixed cache modes.
+                        raise ValueError("Cannot switch KV-cache precision during generation")
+                    present=(k_q,v_q,k_scale,v_scale)
+                else:
+                    present=(k,v) if use_cache else None
             key_len=k.size(-2)
             # Keep cache compact; expand KV heads only for the attention calculation.
             k_attn=k.repeat_interleave(self.groups,dim=1)
