@@ -78,18 +78,21 @@ def estimate_training_memory(vocab_size: int, d_model: int, layers: int,
 
 def detect_hardware() -> dict:
     info = {"platform": platform.platform(), "python": platform.python_version(),
-            "cpu_count": os.cpu_count(), "system_memory_gib": None, "system_available_memory_gib": None,
-            "torch_available": False, "cuda_available": False,
-            "cuda_devices": [], "mps_available": False}
+            "cpu_count": os.cpu_count(), "system_memory_gib": None,
+            "system_available_memory_gib": None, "torch_available": False,
+            "cuda_available": False, "cuda_devices": [], "mps_available": False}
     try:
         import psutil
-        vm = psutil.virtual_memory()\n        info["system_memory_gib"] = round(vm.total / (1024 ** 3), 2)\n        info["system_available_memory_gib"] = round(vm.available / (1024 ** 3), 2)
+        vm = psutil.virtual_memory()
+        info["system_memory_gib"] = round(vm.total / (1024 ** 3), 2)
+        info["system_available_memory_gib"] = round(vm.available / (1024 ** 3), 2)
     except ImportError:
         if hasattr(os, "sysconf"):
             try:
-                info["system_memory_gib"] = round(
-                    os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / (1024 ** 3), 2
-                )
+                page_size = os.sysconf("SC_PAGE_SIZE")
+                info["system_memory_gib"] = round(page_size * os.sysconf("SC_PHYS_PAGES") / (1024 ** 3), 2)
+                if "SC_AVPHYS_PAGES" in os.sysconf_names:
+                    info["system_available_memory_gib"] = round(page_size * os.sysconf("SC_AVPHYS_PAGES") / (1024 ** 3), 2)
             except (ValueError, OSError):
                 pass
         elif os.name == "nt":
@@ -104,7 +107,8 @@ def detect_hardware() -> dict:
                 status = MemoryStatus()
                 status.length = ctypes.sizeof(status)
                 if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-                    info["system_memory_gib"] = round(status.total_phys / (1024 ** 3), 2)\n                    info["system_available_memory_gib"] = round(status.avail_phys / (1024 ** 3), 2)
+                    info["system_memory_gib"] = round(status.total_phys / (1024 ** 3), 2)
+                    info["system_available_memory_gib"] = round(status.avail_phys / (1024 ** 3), 2)
             except (AttributeError, OSError):
                 pass
     try:
@@ -115,9 +119,11 @@ def detect_hardware() -> dict:
         if info["cuda_available"]:
             for index in range(torch.cuda.device_count()):
                 props = torch.cuda.get_device_properties(index)
+                free_bytes, _total_bytes = torch.cuda.mem_get_info(index)
                 info["cuda_devices"].append({
                     "index": index, "name": props.name,
                     "total_memory_gib": round(props.total_memory / (1024 ** 3), 2),
+                    "free_memory_gib": round(free_bytes / (1024 ** 3), 2),
                     "compute_capability": f"{props.major}.{props.minor}",
                 })
         info["mps_available"] = bool(
