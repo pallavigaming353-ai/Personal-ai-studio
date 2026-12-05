@@ -232,8 +232,11 @@ else:
     ASTRAConfig=ASTRAForCausalLM=RMSNorm=SwiGLU=None
 
 def load_native_model(model_dir,device="cpu"):
-    if torch is None: raise NativeModelUnavailable("ASTRA Native requires optional PyTorch.")
     directory=Path(model_dir); config_path=directory/"config.json"; weights=directory/"model.pt"; manifest_path=directory/"checkpoint_manifest.json"
+    # Report the actual checkpoint state before checking optional runtime dependencies.
+    if not config_path.is_file() or not weights.is_file():
+        raise NativeModelUnavailable("ASTRA Native has no trained checkpoint yet.")
+    if torch is None: raise NativeModelUnavailable("ASTRA Native requires optional PyTorch to load an installed checkpoint.")
     if not config_path.is_file() or not weights.is_file(): raise NativeModelUnavailable("ASTRA Native has no trained checkpoint yet.")
     if not manifest_path.is_file(): raise NativeModelUnavailable("Legacy checkpoint detected. Retrain with ASTRA checkpoint format 4; automatic architecture migration is not supported.")
     manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
