@@ -167,3 +167,55 @@ def test_manual_scene_timeline_renders_different_scene_durations_and_headings(tm
     assert metadata["scene_timeline"][0]["end_seconds"] == 0.7
     assert metadata["scene_timeline"][1]["end_seconds"] == metadata["duration_seconds"]
     assert metadata["render_style"] == "timed_scene_timeline_with_animated_motion_graphics_and_animated_captions"
+
+@pytest.mark.skipif(
+    not shutil.which("ffmpeg") or not shutil.which("ffprobe"),
+    reason="FFmpeg and FFprobe are required for the local renderer integration test.",
+)
+def test_background_music_ducking_and_sfx_are_mixed_into_mp4(tmp_path, monkeypatch):
+    def make_tone(filename, frequency, duration):
+        path = tmp_path / filename
+        result = subprocess.run(
+            [
+                shutil.which("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", f"sine=frequency={frequency}:duration={duration}",
+                "-codec:a", "libmp3lame", str(path),
+            ],
+            capture_output=True, text=True, check=False, timeout=30,
+        )
+        assert result.returncode == 0, result.stderr
+        return path
+
+    narration = make_tone("narration.mp3", 520, 2)
+    music = make_tone("music.mp3", 220, 1)
+    effect = make_tone("effect.mp3", 1100, 0.5)
+    monkeypatch.setattr(video, "VIDEO_JOBS_DIR", tmp_path / "audio-jobs")
+
+    output_path, metadata = video.render_documentary_video(
+        narration.read_bytes(),
+        narration.name,
+        "Narration with background music and a sound effect.",
+        background_music=(music.read_bytes(), music.name),
+        sound_effect=(effect.read_bytes(), effect.name),
+        music_volume=0.16,
+        sfx_volume=0.5,
+        sfx_start_seconds=0.4,
+        duck_music=True,
+    )
+
+    assert output_path.exists()
+    assert metadata["background_music"] is True
+    assert metadata["music_ducking"] is True
+    assert metadata["sound_effect"] is True
+
+    probe = subprocess.run(
+        [
+            shutil.which("ffprobe"), "-v", "error", "-select_streams", "a:0",
+            "-show_entries", "stream=codec_name", "-of", "default=noprint_wrappers=1",
+            str(output_path),
+        ],
+        capture_output=True, text=True, check=False, timeout=30,
+    )
+    assert probe.returncode == 0, probe.stderr
+    assert "codec_name=aac" in probe.stdout
+
