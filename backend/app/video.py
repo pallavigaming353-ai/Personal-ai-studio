@@ -11,6 +11,10 @@ from fastapi import HTTPException
 ROOT_DIR = Path(__file__).resolve().parents[2]
 VIDEO_JOBS_DIR = ROOT_DIR / "workspaces" / "video_jobs"
 MAX_AUDIO_BYTES = 100 * 1024 * 1024
+MAX_VISUAL_FILES = 20
+MAX_VISUAL_BYTES = 15 * 1024 * 1024
+MAX_TOTAL_VISUAL_BYTES = 100 * 1024 * 1024
+ALLOWED_VISUAL_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 ALLOWED_AUDIO_SUFFIXES = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
 
 
@@ -87,12 +91,27 @@ def _canvas_for_aspect_ratio(aspect_ratio: str) -> tuple[int, int, int, int, int
     return layouts[aspect_ratio]
 
 
+def _validate_visual_assets(visuals: list[tuple[bytes, str]]) -> None:
+    if len(visuals) > MAX_VISUAL_FILES:
+        raise HTTPException(status_code=413, detail=f"Upload no more than {MAX_VISUAL_FILES} visual assets.")
+    total = 0
+    for data, name in visuals:
+        if Path(name).suffix.lower() not in ALLOWED_VISUAL_SUFFIXES:
+            raise HTTPException(status_code=415, detail="Visual assets must be JPG, JPEG, PNG or WEBP images.")
+        if not data or len(data) > MAX_VISUAL_BYTES:
+            raise HTTPException(status_code=413, detail="Each visual asset must be between 1 byte and 15 MB.")
+        total += len(data)
+    if total > MAX_TOTAL_VISUAL_BYTES:
+        raise HTTPException(status_code=413, detail="Visual assets exceed the 100 MB combined upload limit.")
+
+
 def render_documentary_video(
     audio_bytes: bytes,
     audio_name: str,
     script: str,
     title: str = "Decode Cyber Crime Documentary",
     aspect_ratio: str = "16:9",
+    visuals: list[tuple[bytes, str]] | None = None,
 ) -> tuple[Path, dict]:
     if not audio_bytes:
         raise HTTPException(status_code=422, detail="Upload a narration audio file.")
@@ -107,11 +126,13 @@ def render_documentary_video(
     if not title:
         raise HTTPException(status_code=422, detail="Enter a documentary title.")
     width, height, wave_width, wave_height, wave_y = _canvas_for_aspect_ratio(aspect_ratio)
+    visual_assets = visuals or []
+    _validate_visual_assets(visual_assets)
     ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
     if not ffmpeg or not ffprobe:
         raise HTTPException(
             status_code=503,
-            detail="FFmpeg and FFprobe are required for local rendering. Install a Windows FFmpeg build, add its bin folder to PATH, then restart the ASTRA backend.",
+            detail="FFmpeg and FFprobe are required on the connected ASTRA backend. Install FFmpeg on the backend host and restart the service.",
         )
     job_dir = VIDEO_JOBS_DIR / uuid.uuid4().hex
     job_dir.mkdir(parents=True, exist_ok=False)
@@ -123,36 +144,67 @@ def render_documentary_video(
     title_path.write_text(title, encoding="utf-8")
     duration = _probe_duration(audio_path, ffprobe)
     subtitle_path.write_text(build_estimated_subtitles(script, duration), encoding="utf-8")
+
+    command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
+    filter_parts: list[str] = []
+    if visual_assets:
+        segment_duration = duration / len(visual_assets)
+        scene_labels = []
+        for index, (data, name) in enumerate(visual_assets):
+            image_path = job_dir / f"visual_{index:02d}{Path(name).suffix.lower()}"
+            image_path.write_bytes(data)
+            current_duration = duration - segment_duration * index if index == len(visual_assets) - 1 else segment_duration
+            command.extend(["-loop", "1", "-framerate", "30", "-t", f"{current_duration:.3f}", "-i", str(image_path)])
+            label = f"scene{index}"
+            filter_parts.append(
+                f"[{index}:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
+                f"crop={width}:{height},zoompan=z='min(zoom+0.00035,1.08)':"
+                f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:"
+                f"s={width}x{height}:fps=30,setsar=1,setpts=PTS-STARTPTS[{label}]"
+            )
+            scene_labels.append(f"[{label}]")
+        filter_parts.append("".join(scene_labels) + f"concat=n={len(visual_assets)}:v=1:a=0[rawbase]")
+        base_label = "[rawbase]"
+        audio_index = len(visual_assets)
+    else:
+        command.extend(["-f", "lavfi", "-i", f"color=c=0x0B1422:s={width}x{height}:r=30:d={duration:.3f}"])
+        base_label = "[0:v]"
+        audio_index = 1
+
+    command.extend(["-i", str(audio_path)])
     font_size = 26 if aspect_ratio == "16:9" else 34
     brand_size = 20 if aspect_ratio == "16:9" else 25
-    filter_graph = (
-        "[0:v]drawgrid=width=80:height=80:thickness=1:color=0x26354b@0.28,"
+    filter_parts.append(
+        f"{base_label}drawgrid=width=80:height=80:thickness=1:color=0x26354b@0.28,"
         "drawbox=x=0:y=0:w=iw:h=7:color=0xD9B66F@0.95:t=fill,"
         f"drawtext=text='DECODE CYBER CRIME':fontcolor=0xD9B66F:fontsize={brand_size}:"
         "x=70:y=60:shadowcolor=black@0.6:shadowx=2:shadowy=2,"
         f"drawtext=textfile=title.txt:fontcolor=white:fontsize={font_size + 12}:"
-        "x=(w-text_w)/2:y=h*0.15:box=1:boxcolor=0x101827@0.78:boxborderw=22[base];"
-        f"[1:a]showwaves=s={wave_width}x{wave_height}:mode=line:rate=30:colors=0xD9B66F,format=rgba[waves];"
+        "x=(w-text_w)/2:y=h*0.15:box=1:boxcolor=0x101827@0.78:boxborderw=22[base]"
+    )
+    filter_parts.append(
+        f"[{audio_index}:a]showwaves=s={wave_width}x{wave_height}:mode=line:rate=30:"
+        "colors=0xD9B66F,format=rgba[waves]"
+    )
+    filter_parts.append(
         f"[base][waves]overlay=(W-w)/2:{wave_y},"
         f"subtitles=captions.srt:force_style='FontName=Arial,FontSize={font_size},"
         "PrimaryColour=&H00FFFFFF,OutlineColour=&H00101828,BorderStyle=1,"
         f"Outline=2,Shadow=0,Alignment=2,MarginV={65 if aspect_ratio == '16:9' else 100}'[v]"
     )
-    command = [
-        ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
-        "-f", "lavfi", "-i", f"color=c=0x0B1422:s={width}x{height}:r=30:d={duration:.3f}",
-        "-i", str(audio_path), "-filter_complex", filter_graph,
-        "-map", "[v]", "-map", "1:a:0", "-c:v", "libx264",
+    command.extend([
+        "-filter_complex", ";".join(filter_parts),
+        "-map", "[v]", "-map", f"{audio_index}:a:0", "-c:v", "libx264",
         "-preset", "veryfast", "-pix_fmt", "yuv420p", "-r", "30",
         "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags",
         "+faststart", str(output_path),
-    ]
+    ])
     result = subprocess.run(command, cwd=job_dir, capture_output=True, text=True, timeout=7200, check=False)
     if result.returncode != 0 or not output_path.exists():
         message = result.stderr[-1600:] if result.stderr else "Unknown FFmpeg error."
         raise HTTPException(
             status_code=500,
-            detail="FFmpeg could not render this project. Confirm your FFmpeg build includes libass and the showwaves filter. " + message,
+            detail="FFmpeg could not render this project. Confirm the backend FFmpeg build includes libass, drawtext, drawgrid, zoompan, showwaves and libx264. " + message,
         )
     return output_path, {
         "duration_seconds": round(duration, 2),
@@ -160,6 +212,7 @@ def render_documentary_video(
         "aspect_ratio": aspect_ratio,
         "title": title,
         "frame_rate": 30,
+        "visual_assets": len(visual_assets),
         "subtitle_timing": "estimated_from_script_word_count",
-        "render_style": "navy_background_animated_audio_waveform",
+        "render_style": "scene_image_motion_graphics_with_audio_waveform" if visual_assets else "navy_motion_background_with_audio_waveform",
     }
