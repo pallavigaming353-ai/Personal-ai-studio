@@ -58,6 +58,7 @@ def test_scene_timeline_legacy_mode_distributes_images_evenly():
         (json.dumps([{"asset_index": 0, "duration_seconds": None, "motion": "spin"}]), 1, 10),
         (json.dumps([{"asset_index": 0, "duration_seconds": 3}]), 1, 10),
         (json.dumps([{"asset_index": 0, "duration_seconds": 12}]), 1, 10),
+        (json.dumps([{"asset_index": 0, "duration_seconds": None, "transition": "spin"}]), 1, 10),
     ],
 )
 def test_invalid_scene_timelines_are_rejected(raw, visual_count, duration):
