@@ -1,6 +1,6 @@
 """ASTRA Native: RoPE + RMSNorm + SwiGLU decoder with KV-cache inference."""
 from __future__ import annotations
-import hashlib, json, math
+import hashlib, json, math, importlib.util
 from pathlib import Path
 try:
     import torch
@@ -231,13 +231,63 @@ if torch is not None:
 else:
     ASTRAConfig=ASTRAForCausalLM=RMSNorm=SwiGLU=None
 
+def inspect_native_checkpoint(model_dir):
+    """Validate checkpoint structure and integrity without loading model weights."""
+    directory = Path(model_dir)
+    required = {
+        "config": directory / "config.json",
+        "weights": directory / "model.pt",
+        "manifest": directory / "checkpoint_manifest.json",
+    }
+    present = {name: path.is_file() for name, path in required.items()}
+    if not any(present.values()):
+        return {"ready": False, "status": "checkpoint_missing", "detail": "No ASTRA Native checkpoint files were found."}
+    if not all(present.values()):
+        missing = [name for name, exists in present.items() if not exists]
+        return {"ready": False, "status": "checkpoint_incomplete", "detail": "Missing checkpoint files: " + ", ".join(missing) + "."}
+    try:
+        config_data = json.loads(required["config"].read_text(encoding="utf-8"))
+        manifest = json.loads(required["manifest"].read_text(encoding="utf-8"))
+        if not isinstance(config_data, dict) or not isinstance(manifest, dict):
+            raise ValueError("Checkpoint config and manifest must be JSON objects.")
+        if manifest.get("format_version") != CHECKPOINT_FORMAT_VERSION:
+            raise ValueError("Unsupported checkpoint format version.")
+        if manifest.get("architecture") != config_data:
+            raise ValueError("Checkpoint architecture manifest does not match config.")
+        if manifest.get("weights_sha256") != _sha256(required["weights"]):
+            raise ValueError("Checkpoint weights failed SHA-256 verification.")
+        tokenizer = manifest.get("tokenizer")
+        if not isinstance(tokenizer, dict):
+            raise ValueError("Checkpoint tokenizer metadata is missing.")
+        tokenizer_type = tokenizer.get("type")
+        if tokenizer_type == "byte":
+            vocab_size = BYTE_VOCAB_SIZE
+        elif tokenizer_type == "sentencepiece":
+            tokenizer_path = directory / tokenizer.get("file", "tokenizer.model")
+            if not tokenizer_path.is_file() or tokenizer.get("sha256") != _sha256(tokenizer_path):
+                raise ValueError("Tokenizer missing or SHA-256 verification failed.")
+            if importlib.util.find_spec("sentencepiece") is None:
+                return {"ready": False, "status": "runtime_dependency_missing", "detail": "This checkpoint requires the optional sentencepiece runtime dependency."}
+            vocab_size = None
+        else:
+            raise ValueError("Unknown checkpoint tokenizer.")
+        configured_vocab = int(config_data.get("vocab_size", -1))
+        if vocab_size is not None and configured_vocab != vocab_size:
+            raise ValueError("Tokenizer vocabulary does not match model configuration.")
+        if tokenizer.get("vocab_size") != configured_vocab:
+            raise ValueError("Tokenizer manifest vocabulary does not match model configuration.")
+        if torch is None:
+            return {"ready": False, "status": "runtime_dependency_missing", "detail": "Install the ASTRA local-model runtime dependency (PyTorch) to load this checkpoint."}
+    except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError, KeyError) as exc:
+        return {"ready": False, "status": "checkpoint_invalid", "detail": str(exc)}
+    return {"ready": True, "status": "checkpoint_present", "detail": "Checkpoint files and integrity metadata are valid."}
+
+
 def load_native_model(model_dir,device="cpu"):
     directory=Path(model_dir); config_path=directory/"config.json"; weights=directory/"model.pt"; manifest_path=directory/"checkpoint_manifest.json"
-    # Report the actual checkpoint state before checking optional runtime dependencies.
-    if not config_path.is_file() or not weights.is_file():
-        raise NativeModelUnavailable("ASTRA Native has no trained checkpoint yet.")
-    if torch is None: raise NativeModelUnavailable("ASTRA Native requires optional PyTorch to load an installed checkpoint.")
-    if not config_path.is_file() or not weights.is_file(): raise NativeModelUnavailable("ASTRA Native has no trained checkpoint yet.")
+    inspection = inspect_native_checkpoint(directory)
+    if not inspection["ready"]:
+        raise NativeModelUnavailable(inspection["detail"])
     if not manifest_path.is_file(): raise NativeModelUnavailable("Legacy checkpoint detected. Retrain with ASTRA checkpoint format 4; automatic architecture migration is not supported.")
     manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("format_version")!=CHECKPOINT_FORMAT_VERSION: raise NativeModelUnavailable("Unsupported checkpoint format version; this architecture requires format 4.")
