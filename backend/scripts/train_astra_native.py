@@ -464,6 +464,8 @@ def main():
         state = torch.load(state_path, map_location="cpu", weights_only=True)
         if state.get("config") != config.to_dict():
             parser.error("Checkpoint architecture differs from current sequence-length/config")
+        if state.get("precision", "fp32") != args.precision:
+            parser.error("Cannot resume with a different precision; use the precision recorded in training_state.pt")
         expected_tokenizer_hash = _sha256(bpe_tokenizer_path) if args.tokenizer == "bpe" else None
         if state.get("tokenizer_type") != args.tokenizer or state.get("tokenizer_sha256") != expected_tokenizer_hash:
             parser.error("Resume tokenizer does not match the saved training state")
@@ -533,6 +535,7 @@ def main():
                 "model": model.state_dict(),
                 "optimizer": optimizer.state_dict(),
                 "scaler": scaler.state_dict(),
+                "precision": args.precision,
                 "tokenizer_type": args.tokenizer,
                 "tokenizer_sha256": _sha256(bpe_tokenizer_path) if args.tokenizer == "bpe" else None,
                 "rng_state": torch.get_rng_state(),
