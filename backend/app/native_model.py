@@ -43,8 +43,14 @@ if torch is not None:
         def __init__(self, vocab_size: int = VOCAB_SIZE, d_model: int = 256,
                      n_heads: int = 4, n_layers: int = 4, max_seq_len: int = 512,
                      dropout: float = 0.1):
-            if d_model % n_heads:
-                raise ValueError("d_model must be divisible by n_heads")
+            if vocab_size < 259:
+                raise ValueError("vocab_size must include all byte and special tokens")
+            if d_model < 32 or d_model % n_heads:
+                raise ValueError("d_model must be >= 32 and divisible by n_heads")
+            if n_heads < 1 or n_layers < 1 or max_seq_len < 32:
+                raise ValueError("n_heads, n_layers and max_seq_len must be positive (context >= 32)")
+            if not 0 <= dropout < 1:
+                raise ValueError("dropout must be in [0, 1)")
             self.vocab_size, self.d_model = vocab_size, d_model
             self.n_heads, self.n_layers = n_heads, n_layers
             self.max_seq_len, self.dropout = max_seq_len, dropout
@@ -94,18 +100,46 @@ if torch is not None:
 
         @torch.inference_mode()
         def generate(self, input_ids, max_new_tokens: int = 128,
-                     temperature: float = 0.8, top_k: int = 40):
+                     temperature: float = 0.8, top_k: int = 40,
+                     top_p: float = 0.92, repetition_penalty: float = 1.08):
+            if max_new_tokens < 1:
+                raise ValueError("max_new_tokens must be positive")
+            if temperature < 0 or top_k < 0 or not 0 < top_p <= 1:
+                raise ValueError("Invalid sampling parameters")
+            if repetition_penalty < 1:
+                raise ValueError("repetition_penalty must be >= 1")
             self.eval()
             for _ in range(max_new_tokens):
                 context = input_ids[:, -self.config.max_seq_len:]
-                logits = self(context)["logits"][:, -1, :] / max(temperature, 1e-5)
-                if top_k > 0:
-                    cutoff = torch.topk(logits, min(top_k, logits.size(-1))).values[:, -1:]
-                    logits = logits.masked_fill(logits < cutoff, float("-inf"))
-                probs = torch.softmax(logits, dim=-1)
-                next_token = torch.multinomial(probs, num_samples=1)
+                logits = self(context)["logits"][:, -1, :]
+                # Never sample structural tokens as user-facing text.
+                logits[:, PAD_ID] = float("-inf")
+                logits[:, BOS_ID] = float("-inf")
+                if repetition_penalty > 1:
+                    for token_id in torch.unique(input_ids):
+                        token = int(token_id.item())
+                        if token < self.config.vocab_size and token not in (PAD_ID, BOS_ID, EOS_ID):
+                            value = logits[:, token]
+                            logits[:, token] = torch.where(value > 0, value / repetition_penalty,
+                                                           value * repetition_penalty)
+                if temperature == 0:
+                    next_token = torch.argmax(logits, dim=-1, keepdim=True)
+                else:
+                    logits = logits / max(temperature, 1e-5)
+                    if top_k > 0:
+                        cutoff = torch.topk(logits, min(top_k, logits.size(-1))).values[:, -1:]
+                        logits = logits.masked_fill(logits < cutoff, float("-inf"))
+                    if top_p < 1:
+                        sorted_logits, sorted_indices = torch.sort(logits, descending=True)
+                        cumulative = torch.softmax(sorted_logits, dim=-1).cumsum(dim=-1)
+                        remove = cumulative - torch.softmax(sorted_logits, dim=-1) >= top_p
+                        sorted_logits[remove] = float("-inf")
+                        filtered = torch.full_like(logits, float("-inf"))
+                        logits = filtered.scatter(1, sorted_indices, sorted_logits)
+                    probs = torch.softmax(logits, dim=-1)
+                    next_token = torch.multinomial(probs, num_samples=1)
                 input_ids = torch.cat((input_ids, next_token), dim=1)
-                if next_token.item() == EOS_ID:
+                if torch.all(next_token == EOS_ID):
                     break
             return input_ids
 else:
