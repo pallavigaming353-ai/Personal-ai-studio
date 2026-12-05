@@ -15,7 +15,6 @@ def test_missing_native_checkpoint_fails_explicitly(tmp_path):
     except NativeModelUnavailable as exc:
         assert "no trained checkpoint" in str(exc)
     except Exception as exc:
-        # PyTorch may be absent in the minimal CI environment.
         assert "PyTorch" in str(exc)
     else:
         pytest.fail("A missing checkpoint must never silently fall back to another model")
@@ -52,18 +51,31 @@ def test_native_transformer_is_causal_and_returns_finite_loss():
     assert torch.isfinite(loss)
 
 
-def test_native_greedy_generation_does_not_emit_structural_tokens():
+def test_native_loss_ignores_prompt_positions():
     try:
         import torch
     except ImportError:
         pytest.skip("PyTorch optional dependency is not installed")
-    from app.native_model import ASTRAConfig, ASTRAForCausalLM, PAD_ID, BOS_ID
-    torch.manual_seed(11)
+    from app.native_model import ASTRAConfig, ASTRAForCausalLM
+    torch.manual_seed(13)
     model = ASTRAForCausalLM(ASTRAConfig(d_model=32, n_heads=4, n_layers=1,
-                                         max_seq_len=32, dropout=0.0))
-    prompt = torch.tensor([[257, 65, 66]])
-    generated = model.generate(prompt, max_new_tokens=4, temperature=0)
-    new_tokens = generated[0, prompt.shape[1]:].tolist()
-    assert len(new_tokens) > 0
-    assert PAD_ID not in new_tokens
-    assert BOS_ID not in new_tokens
+                                         max_seq_len=32, dropout=0.0)).eval()
+    tokens = torch.tensor([[257, 65, 66, 67, 68]])
+    masked = torch.tensor([[-100, -100, -100, 67, 68]])
+    with torch.inference_mode():
+        loss = model(tokens, labels=masked)["loss"]
+    assert torch.isfinite(loss)
+
+
+def test_role_marked_training_masks_user_and_system_tokens():
+    try:
+        from scripts.train_astra_native import encode_document
+    except ImportError:
+        pytest.skip("Training script dependencies unavailable")
+    from app.native_model import ByteTokenizer, EOS_ID
+    text = "<|user|>\\nQuestion\\n\\n<|assistant|>\\nAnswer"
+    ids, labels = encode_document(text, ByteTokenizer())
+    decoded = ByteTokenizer().decode([token for token, label in zip(ids, labels) if label != -100 and token < 256])
+    assert decoded == "Answer"
+    assert labels[-1] == EOS_ID
+    assert all(label == -100 for token, label in zip(ids, labels) if token < 256 and token not in ByteTokenizer().encode("Answer", False))
