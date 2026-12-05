@@ -22,7 +22,7 @@ local-model = ["torch>=2.3,<3.0", "sentencepiece>=0.2.0,<1.0"]
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["app*"]
+include = ["app*", "scripts*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
