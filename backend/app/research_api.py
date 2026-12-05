@@ -1,0 +1,25 @@
+"""API for query planning and local evidence discovery."""
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+from .research import run_research
+
+router = APIRouter(prefix="/api/research", tags=["deep-research"])
+
+
+class ResearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question: str = Field(min_length=1, max_length=4000)
+    project_id: str | None = None
+    max_queries: int = Field(default=6, ge=1, le=12)
+    limit: int = Field(default=20, ge=1, le=100)
+
+
+@router.post("/run")
+def research(request: ResearchRequest):
+    try:
+        return run_research(
+            request.question, request.project_id, request.max_queries, request.limit
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
