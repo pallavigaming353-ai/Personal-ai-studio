@@ -434,6 +434,82 @@ $('renderVideo').addEventListener('click',async()=>{
   }catch(e){$('videoStatus').textContent='Render failed: '+e.message}
   finally{button.disabled=false}
 });
+async function loadConnectors(){
+ const list=$('connectorList'),select=$('connectorToolTarget');if(!list||!select)return;
+ try{
+  const data=await request('/api/connectors');const items=data.items||[];
+  list.replaceChildren();const previous=select.value;select.replaceChildren();
+  const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Select connector';select.append(placeholder);
+  items.forEach(item=>{
+   const option=document.createElement('option');option.value=item.id;option.textContent=item.name+(item.enabled?'':' · disabled');select.append(option);
+   const row=document.createElement('div');row.style.cssText='display:flex;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)';
+   const details=document.createElement('div');details.style.flex='1';details.style.minWidth='0';
+   const title=document.createElement('strong');title.textContent=item.name;title.style.display='block';title.style.fontSize='12px';
+   const sub=document.createElement('span');sub.textContent=item.auth_type+' · '+(item.enabled?'enabled':'disabled')+' · '+item.base_url;sub.style.cssText='display:block;color:var(--muted);font-size:10px;overflow-wrap:anywhere';
+   details.append(title,sub);
+   const toggle=document.createElement('button');toggle.className='btn small';toggle.textContent=item.enabled?'Disable':'Enable';toggle.addEventListener('click',async()=>{try{await request('/api/connectors/'+encodeURIComponent(item.id),{enabled:!item.enabled},'PATCH');await loadConnectors()}catch(e){$('connectorStatus').textContent=e.message}});
+   const remove=document.createElement('button');remove.className='btn small';remove.textContent='Delete';remove.addEventListener('click',async()=>{if(!confirm('Delete connector '+item.name+' and all its tools?'))return;try{await apiFetch('/api/connectors/'+encodeURIComponent(item.id),{method:'DELETE'});await loadConnectors()}catch(e){$('connectorStatus').textContent=e.message}});
+   row.append(details,toggle,remove);list.append(row);
+  });
+  if(!items.length){const empty=document.createElement('div');empty.className='muted';empty.textContent='No custom connectors registered.';list.append(empty)}
+  if(items.some(item=>item.id===previous))select.value=previous;
+  if(select.value)await loadConnectorTools();
+  else $('connectorToolsList').textContent='Select a connector to view its tools.';
+ }catch(e){list.textContent='Connector registry unavailable: '+e.message;$('connectorStatus').textContent='Check backend configuration and access key.'}
+}
+async function loadConnectorTools(){
+ const id=$('connectorToolTarget').value,target=$('connectorToolsList');if(!id){target.textContent='Select a connector to view its tools.';return}
+ try{
+  const data=await request('/api/connectors/'+encodeURIComponent(id)+'/tools');target.replaceChildren();
+  const tools=data.items||[];
+  if(!tools.length){target.textContent='No tools registered on this connector.';return}
+  tools.forEach(tool=>{
+   const row=document.createElement('div');row.style.cssText='padding:8px 0;border-bottom:1px solid var(--line);font-size:11px';
+   const title=document.createElement('strong');title.textContent=tool.name+' · '+tool.method;title.style.color='var(--gold)';
+   const detail=document.createElement('div');detail.textContent=tool.description+' · '+tool.path+(tool.approval_required?' · approval required':' · read-only');detail.style.color='var(--muted)';
+   row.append(title,detail);target.append(row);
+  });
+ }catch(e){target.textContent='Could not load tools: '+e.message}
+}
+$('addConnector').addEventListener('click',async()=>{
+ const button=$('addConnector'),authType=$('connectorAuthType').value,secret=$('connectorSecret').value;
+ button.disabled=true;$('connectorStatus').textContent='Saving connector securely…';
+ try{
+  const result=await request('/api/connectors',{
+   name:$('connectorName').value.trim(),base_url:$('connectorBaseUrl').value.trim(),
+   auth_type:authType,secret:authType==='none'?null:secret,
+   auth_header:$('connectorAuthHeader').value.trim()||'X-API-Key'
+  });
+  $('connectorSecret').value='';$('connectorName').value='';$('connectorStatus').textContent='Connector saved. Credentials are not returned to the browser.';
+  await loadConnectors();$('connectorToolTarget').value=result.id;await loadConnectorTools();
+ }catch(e){$('connectorStatus').textContent='Could not save connector: '+e.message}
+ finally{button.disabled=false}
+});
+$('connectorAuthType').addEventListener('change',()=>{
+ const auth=$('connectorAuthType').value,secret=$('connectorSecret'),header=$('connectorAuthHeader');
+ secret.disabled=auth==='none';header.disabled=auth!=='api_key';
+ if(auth==='none')secret.value='';
+});
+$('connectorToolTarget').addEventListener('change',loadConnectorTools);
+$('registerConnectorTool').addEventListener('click',async()=>{
+ const button=$('registerConnectorTool'),id=$('connectorToolTarget').value;
+ if(!id){$('connectorToolStatus').textContent='Select a connector first.';return}
+ button.disabled=true;
+ try{
+  const schema=JSON.parse($('connectorToolSchema').value);
+  const result=await request('/api/connectors/'+encodeURIComponent(id)+'/tools',{
+   name:$('connectorToolName').value.trim(),description:$('connectorToolDescription').value.trim(),
+   method:$('connectorToolMethod').value,path:$('connectorToolPath').value.trim(),input_schema:schema
+  });
+  $('connectorToolStatus').textContent='Tool registered: '+result.name+(result.approval_required?' · write approval required':' · read-only');
+  $('connectorToolName').value='';await loadConnectorTools();
+ }catch(e){$('connectorToolStatus').textContent='Tool registration failed: '+e.message}
+ finally{button.disabled=false}
+});
+$('refreshConnectors').addEventListener('click',loadConnectors);
+$('connectorSecret').disabled=true;$('connectorAuthHeader').disabled=true;
+loadConnectors();
+
 $('refreshStatus').addEventListener('click',refreshStatus);refreshStatus();
 if('serviceWorker' in navigator && location.protocol==='https:'){navigator.serviceWorker.register('./sw.js').catch(()=>{});}
 </script>
