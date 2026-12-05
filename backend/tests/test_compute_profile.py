@@ -41,3 +41,26 @@ def test_memory_estimate_validates_dtype_and_dimensions():
         estimate_training_memory(1024, 128, 2, 4, 2, 128, 1, dtype="int8")
     with pytest.raises(ValueError):
         estimate_training_memory(1024, 128, 2, 4, 2, 0, 1)
+
+
+def test_auto_device_uses_detected_accelerator_and_memory_budget(monkeypatch):
+    from argparse import Namespace
+    import scripts.profile_astra_compute as profiler
+
+    monkeypatch.setattr(profiler, "detect_hardware", lambda: {
+        "platform": "test", "python": "3", "cpu_count": 8,
+        "system_memory_gib": 16, "torch_available": True,
+        "cuda_available": True,
+        "cuda_devices": [{"index": 0, "name": "test gpu", "total_memory_gib": 8}],
+        "mps_available": False,
+    })
+    args = Namespace(
+        device="auto", vocab_size=1024, d_model=128, layers=2,
+        heads=4, kv_heads=2, sequence_length=128, batch_size=1,
+        dtype="fp32", activation_factor=12.0, memory_budget_gib=None,
+        grad_accumulation=1,
+    )
+    plan = profiler.build_plan(args)
+    assert plan["requested_configuration"]["device_resolved"] == "cuda"
+    assert plan["available_memory_budget_gib"] == 6.0
+    assert plan["estimated_fit"] is not None
