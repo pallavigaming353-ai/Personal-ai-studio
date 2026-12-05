@@ -1,9 +1,10 @@
 """Evidence ledger API. No endpoint claims independent source verification."""
 from fastapi import APIRouter, HTTPException
+from fastapi import Path as PathParam
 from pydantic import BaseModel, ConfigDict, Field
 
 from .evidence_store import (
-    EvidenceLedgerError, add_claim, add_source, get_source, list_claims, list_sources,
+    EvidenceLedgerError, add_claim, add_source, get_source, list_claims, list_sources, update_claim,
 )
 
 router = APIRouter(prefix="/api/evidence", tags=["evidence-ledger"])
@@ -62,6 +63,22 @@ def create_evidence_claim(request: ClaimCreate):
         return add_claim(**request.model_dump())
     except EvidenceLedgerError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class ClaimReview(StrictRequest):
+    status: str
+    rationale: str | None = Field(default=None, max_length=4000)
+
+
+@router.patch("/claims/{claim_id}")
+def review_evidence_claim(claim_id: str, request: ClaimReview):
+    try:
+        item = update_claim(claim_id, status=request.status, rationale=request.rationale)
+    except EvidenceLedgerError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not item:
+        raise HTTPException(status_code=404, detail="Evidence claim not found")
+    return item
 
 
 @router.get("/claims")
