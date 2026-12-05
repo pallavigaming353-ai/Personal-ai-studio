@@ -6,20 +6,21 @@ ASTRA now has a user-managed REST connector registry. It is a backend integratio
 
 Set these environment variables on the ASTRA backend:
 
-- \`ASTRA_ACCESS_KEY\`: required for remote API access.
-- \`ASTRA_CONNECTOR_ENCRYPTION_KEY\`: required before saving any connector that has a credential.
+- `ASTRA_ACCESS_KEY`: required for remote API access.
+- `ASTRA_CONNECTOR_ENCRYPTION_KEY`: required before saving any connector that has a credential.
+- `ASTRA_CONNECTOR_ALLOWED_HOSTS`: comma-separated exact DNS hostnames allowed for outbound connections (for example, `api.github.com,api.example.com`). Empty means no connector hostname is permitted.
 
 Generate a Fernet key once and store it in the backend's secret manager/environment. Do not commit it:
 
-\`\`\`bash
+```bash
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-\`\`\`
+```
 
 The key must remain stable across restarts and deployments. If it is lost or changed, previously stored credentials cannot be decrypted; delete and recreate those connectors with new credentials.
 
 ## Register a connector
 
-\`\`\`http
+```http
 POST /api/connectors
 Content-Type: application/json
 X-ASTRA-KEY: <server access key>
@@ -30,13 +31,13 @@ X-ASTRA-KEY: <server access key>
   "auth_type": "bearer",
   "secret": "<least-privilege GitHub token>"
 }
-\`\`\`
+```
 
-Supported authentication modes are \`none\`, \`bearer\`, and \`api_key\`. Credentials are encrypted before being stored. API responses never include the secret. Use provider tokens with the minimum required permissions and rotate them at the provider.
+Supported authentication modes are `none`, `bearer`, and `api_key`. Credentials are encrypted before being stored. API responses never include the secret. Use provider tokens with the minimum required permissions and rotate them at the provider.
 
 ## Register a tool
 
-\`\`\`http
+```http
 POST /api/connectors/{connector_id}/tools
 Content-Type: application/json
 X-ASTRA-KEY: <server access key>
@@ -54,19 +55,19 @@ X-ASTRA-KEY: <server access key>
   },
   "read_only": true
 }
-\`\`\`
+```
 
-Tool paths are relative to the registered HTTPS base URL. Path placeholders such as \`/repos/{owner}/{repo}\` must be declared in the input schema. Input properties currently support string, integer, number and boolean types, with optional enum values.
+Tool paths are relative to the registered HTTPS base URL. Path placeholders such as `/repos/{owner}/{repo}` must be declared in the input schema. Input properties currently support string, integer, number and boolean types, with optional enum values.
 
 ## Invoke a read-only tool
 
-\`\`\`http
+```http
 POST /api/connectors/{connector_id}/tools/get_authenticated_user/invoke
 Content-Type: application/json
 X-ASTRA-KEY: <server access key>
 
 {"arguments": {}}
-\`\`\`
+```
 
 A tool is read-only only when its method is GET and its registration explicitly sets `read_only: true`. All other tools—including GET tools not explicitly marked read-only—are treated as external writes and cannot execute without a one-time ASTRA approval token.
 
@@ -74,13 +75,13 @@ A tool is read-only only when its method is GET and its registration explicitly 
 
 For a registered write tool, the exact approval payload is:
 
-- \`action_type\`: \`external.account.modify\`
-- \`target\`: \`connector:{connector_id}:{tool_name}\`
-- \`scope\`: \`["connector:{connector_id}"]\`
-- \`parameters\`: \`{"method":"POST","path":"/items","arguments":{"name":"example"}}\`
-- \`estimated_cost\`: \`0.0\`
+- `action_type`: `external.account.modify`
+- `target`: `connector:{connector_id}:{tool_name}`
+- `scope`: `["connector:{connector_id}"]`
+- `parameters`: `{"method":"POST","path":"/items","arguments":{"name":"example"}}`
+- `estimated_cost`: `0.0`
 
-Create an approval with \`POST /api/approvals\`, approve it using \`POST /api/approvals/{request_id}/decision\` with \`{"approve":true}\`, then pass the returned token to the tool invocation as \`approval_token\`. The approval token is bound to the exact connector, tool, method, path and arguments, expires quickly, and is consumed once.
+Create an approval with `POST /api/approvals`, approve it using `POST /api/approvals/{request_id}/decision` with `{"approve":true}`, then pass the returned token to the tool invocation as `approval_token`. The approval token is bound to the exact connector, tool, method, path and arguments, expires quickly, and is consumed once.
 
 ## Safety boundaries
 
