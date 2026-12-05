@@ -26,6 +26,10 @@ class ConversationMoveRequest(BaseModel):
     project_id: str | None = None
 
 
+class ConversationRenameRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+
+
 class DocumentaryRequest(BaseModel):
     topic: str = Field(min_length=3, max_length=500)
     stage: str = Field(default="script", pattern="^(research_brief|script|scene_plan|shorts|seo)$")
