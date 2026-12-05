@@ -82,6 +82,68 @@ def _probe_duration(audio_path: Path, ffprobe: str) -> float:
     return duration
 
 
+
+
+def _detect_silence_midpoints(audio_path: Path, ffmpeg: str) -> list[float]:
+    """Return quiet-gap midpoints; failure is non-fatal and keeps estimated timing."""
+    try:
+        result = subprocess.run(
+            [ffmpeg, "-hide_banner", "-nostats", "-i", str(audio_path),
+             "-vn", "-af", "silencedetect=noise=-35dB:d=0.30", "-f", "null", "-"],
+            capture_output=True, text=True, timeout=180, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if result.returncode not in (0, 255):
+        return []
+    starts = re.findall(r"silence_start:\s*([0-9]+(?:\.[0-9]+)?)", result.stderr)
+    ends = re.findall(r"silence_end:\s*([0-9]+(?:\.[0-9]+)?)", result.stderr)
+    intervals = []
+    for start, end in zip(starts, ends):
+        left, right = float(start), float(end)
+        if right > left:
+            intervals.append((left + right) / 2)
+    return intervals
+
+
+def align_scene_timeline_to_silence(
+    timeline: list[dict],
+    silence_midpoints: list[float],
+    audio_duration: float,
+    tolerance_seconds: float = 1.5,
+) -> tuple[list[dict], int]:
+    """Snap scene cuts to nearby quiet gaps without changing scene order or count."""
+    if len(timeline) < 2 or not silence_midpoints:
+        return timeline, 0
+    boundaries = [float(scene["end_seconds"]) for scene in timeline[:-1]]
+    aligned = []
+    previous = 0.0
+    count = len(timeline)
+    for index, boundary in enumerate(boundaries):
+        remaining = count - index - 1
+        candidates = [
+            point for point in silence_midpoints
+            if abs(point - boundary) <= tolerance_seconds
+            and point - previous >= 1.5
+            and audio_duration - point >= 1.5 * remaining
+        ]
+        chosen = min(candidates, key=lambda point: abs(point - boundary)) if candidates else boundary
+        if chosen - previous < 1.5 or audio_duration - chosen < 1.5 * remaining:
+            chosen = boundary
+        aligned.append(chosen)
+        previous = chosen
+    result = []
+    start = 0.0
+    for index, scene in enumerate(timeline):
+        end = aligned[index] if index < len(aligned) else audio_duration
+        item = dict(scene)
+        item["start_seconds"] = round(start, 3)
+        item["end_seconds"] = round(end, 3)
+        result.append(item)
+        start = end
+    return result, sum(abs(aligned[i] - boundaries[i]) > 0.001 for i in range(len(boundaries)))
+
+
 def _canvas_for_aspect_ratio(aspect_ratio: str) -> tuple[int, int, int, int, int]:
     layouts = {
         "16:9": (1920, 1080, 1500, 180, 760),
@@ -147,6 +209,8 @@ def render_documentary_video(
     title_path.write_text(title, encoding="utf-8")
     duration = _probe_duration(audio_path, ffprobe)
     timeline = build_scene_timeline(scene_timeline_json, len(visual_assets), duration)
+    silence_midpoints = _detect_silence_midpoints(audio_path, ffmpeg) if timeline else []
+    timeline, aligned_cut_count = align_scene_timeline_to_silence(timeline, silence_midpoints, duration)
     subtitle_path.write_text(build_estimated_subtitles(script, duration), encoding="utf-8")
 
     command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
@@ -256,6 +320,8 @@ def render_documentary_video(
         "visual_assets": len(visual_assets),
         "scene_count": len(timeline),
         "scene_timeline": timeline,
+        "audio_alignment": "silence_aware" if aligned_cut_count else "estimated_timing_fallback",
+        "aligned_scene_cuts": aligned_cut_count,
         "subtitle_timing": "estimated_from_script_word_count",
         "render_style": "timed_scene_timeline_motion_graphics_with_audio_waveform" if timeline else "navy_motion_background_with_audio_waveform",
     }
