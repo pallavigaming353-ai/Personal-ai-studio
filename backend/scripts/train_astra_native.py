@@ -128,6 +128,28 @@ def evaluate(model, stream: torch.Tensor, targets: torch.Tensor, sequence_length
     return sum(losses) / len(losses)
 
 
+def verify_quality_approval(corpus_dir: Path) -> dict:
+    """Require a clean, rights-attested quality report tied to this exact manifest."""
+    report_path = corpus_dir / "quality_report.json"
+    if not report_path.is_file():
+        raise ValueError("Prepared corpus has no quality_report.json; run audit_astra_corpus.py first")
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Cannot read corpus quality report: {exc}") from exc
+    manifest_path = corpus_dir / "prepared_manifest.json"
+    expected_manifest_hash = sha256_file(manifest_path)
+    if report.get("format") != "astra-corpus-quality-report-v1":
+        raise ValueError("Unsupported corpus quality report format")
+    if report.get("prepared_manifest_sha256") != expected_manifest_hash:
+        raise ValueError("Corpus quality report does not match the current prepared manifest; rerun audit")
+    if report.get("status") != "APPROVED" or not report.get("rights_attested_by_operator"):
+        raise ValueError("Corpus quality report is not APPROVED; resolve blockers and attest training rights")
+    if report.get("blockers"):
+        raise ValueError("Corpus quality report contains blockers; rerun audit after resolving them")
+    return report
+
+
 def verify_prepared_manifest(corpus_dir: Path) -> dict:
     """Verify the deterministic prepared-corpus manifest before training."""
     manifest_path = corpus_dir / "prepared_manifest.json"
@@ -214,6 +236,7 @@ def main():
     if prepared_layout:
         try:
             prepared_manifest = verify_prepared_manifest(corpus_dir)
+            quality_report = verify_quality_approval(corpus_dir)
         except ValueError as exc:
             parser.error(str(exc))
         train_files = sorted(path for path in train_dir.rglob("*.txt") if path.is_file())
