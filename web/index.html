@@ -116,6 +116,35 @@
     .new-chat-top{white-space:nowrap;font-size:11px;padding:7px 10px;flex:none}
     @media(max-width:420px){.new-chat-top{font-size:0;padding:7px 9px}.new-chat-top::first-letter{font-size:14px}}
 
+
+    /* Conversation actions and clearly separated workspace sections */
+    .chat-side-heading{margin-top:20px;padding:0 7px 8px;border-bottom:1px solid #26354b;letter-spacing:.14em}
+    .chat-side-heading.history-heading{margin-top:18px}
+    .chat-sidebar .side-list{padding-top:5px}
+    .chat-sidebar .history-list{max-height: min(48vh,460px);overflow-y:auto;overscroll-behavior:contain}
+    .chat-history-row{display:flex;align-items:center;gap:3px;min-width:0;border-radius:10px;position:relative}
+    .chat-history-row .side-item{flex:1;min-width:0;padding:9px 10px}
+    .chat-history-row .chat-row-menu{flex:none;width:30px;height:30px;opacity:.55;border-color:transparent;font-size:19px;line-height:1}
+    .chat-history-row:hover .chat-row-menu,.chat-history-row:focus-within .chat-row-menu{opacity:1}
+    .chat-row-menu[aria-expanded="true"]{opacity:1;color:var(--gold);background:#d9b66f12;border-color:#8d754a66}
+    .chat-context-menu{position:fixed;z-index:50;display:none;min-width:205px;max-width:min(280px,calc(100vw - 20px));padding:6px;background:#111b2a;border:1px solid #394a62;border-radius:12px;box-shadow:0 18px 50px #0009}
+    .chat-context-menu.open{display:block}
+    .chat-context-menu button{display:flex;align-items:center;gap:10px;width:100%;padding:10px 11px;border:0;border-radius:8px;background:transparent;color:var(--text);text-align:left;font-size:12px}
+    .chat-context-menu button:hover,.chat-context-menu button:focus-visible{background:#26364c;outline:none}
+    .chat-context-menu button.danger{color:#ff9a9a}
+    .chat-context-menu .menu-divider{height:1px;background:var(--line);margin:5px 4px}
+    .chat-context-menu .menu-subtitle{padding:7px 10px 4px;color:var(--muted);font-size:9px;letter-spacing:.13em;text-transform:uppercase}
+    .chat-context-menu .project-choice{padding-left:22px}
+    .chat-history-row:has(.side-item.active){background:#d9b66f08}
+    @media(hover:none){.chat-history-row .chat-row-menu{opacity:1}}
+    @media(max-width:650px){
+      .chat-sidebar{grid-template-columns:1fr!important;max-height:330px!important;overflow-y:auto}
+      .new-chat-btn{grid-column:auto!important}
+      .history-heading{grid-column:auto!important;grid-row:auto!important}
+      .history-list{grid-column:auto!important;grid-row:auto!important;max-height:150px!important}
+      .chat-sidebar .chat-side-heading{margin:10px 2px 4px}
+      .chat-context-menu{min-width:220px}
+    }
   </style>
 </head>
 <body>
@@ -156,6 +185,7 @@
             <div class="chat-side-heading history-heading"><span>RECENT CHATS</span><button class="icon-btn" id="refreshHistory" title="Refresh history">↻</button></div>
             <input id="historySearch" class="history-search" type="search" placeholder="Search chats…" aria-label="Search chat history"><div id="historyList" class="side-list history-list"></div>
             <div class="chat-side-foot">Chats and projects are stored in your local ASTRA workspace.</div>
+            <div class="chat-context-menu" id="chatContextMenu" role="menu" aria-label="Chat options"></div>
           </aside>
           <div class="chat-main">
             <div class="chat-toolbar">
@@ -339,14 +369,75 @@ function renderProjects(){
  projects.forEach(project=>{const row=document.createElement('button');row.className='side-item'+(activeProjectFilter===project.id?' active':'');const icon=document.createElement('span');icon.textContent='▸';const label=document.createElement('span');label.className='side-item-label';label.textContent=project.name;const count=document.createElement('span');count.className='side-item-count';count.textContent=project.conversation_count;row.append(icon,label,count);row.addEventListener('click',()=>{activeProjectFilter=project.id;renderProjects();renderHistory()});root.append(row)});
  if(!projects.length){const empty=document.createElement('div');empty.className='side-empty';empty.textContent='No project folders yet.';root.append(empty)}
 }
+function closeChatContextMenu(){
+ const menu=$('chatContextMenu');if(!menu)return;menu.classList.remove('open');menu.replaceChildren();menu.removeAttribute('data-chat-id');
+}
+function showChatContextMenu(item,x,y,trigger){
+ const menu=$('chatContextMenu');if(!menu)return;menu.replaceChildren();menu.dataset.chatId=item.id;
+ const addItem=(label,action,cls='')=>{const button=document.createElement('button');button.type='button';button.className=cls;button.setAttribute('role','menuitem');button.textContent=label;button.addEventListener('click',async event=>{event.stopPropagation();closeChatContextMenu();await action()});menu.append(button);return button};
+ addItem('✎  Rename chat',async()=>{
+  const title=prompt('Rename chat:',item.title||'New chat');if(title===null)return;
+  const clean=title.trim().replace(/\s+/g,' ');if(!clean)return;
+  try{
+   await request('/api/conversations/'+encodeURIComponent(item.id),{title:clean},'PATCH');
+   const cache=readChatCache();if(cache[item.id]){cache[item.id].title=clean;storageSet(CHAT_CACHE_KEY,JSON.stringify(cache))}
+   if(currentConversationId===item.id)$('conversationTitle').textContent=clean;
+   await loadWorkspace();$('chatStatus').textContent='Chat renamed.';
+  }catch(err){$('chatStatus').textContent='Could not rename chat: '+err.message}
+ });
+ const moveLabel=document.createElement('div');moveLabel.className='menu-divider';menu.append(moveLabel);
+ const subtitle=document.createElement('div');subtitle.className='menu-subtitle';subtitle.textContent='Move to project';menu.append(subtitle);
+ const projectChoice=(name,id)=>addItem('▸  '+name,async()=>{
+  try{
+   await request('/api/conversations/'+encodeURIComponent(item.id)+'/project',{project_id:id||null},'PATCH');
+   const cache=readChatCache();if(cache[item.id]){cache[item.id].project_id=id||null;storageSet(CHAT_CACHE_KEY,JSON.stringify(cache))}
+   await loadWorkspace();$('chatStatus').textContent=id?'Moved to '+name+'.':'Moved to Chats.';
+  }catch(err){$('chatStatus').textContent='Could not move chat: '+err.message}
+ },'project-choice');
+ projectChoice('Chats (no folder)',null);
+ if(!projects.length){const none=document.createElement('div');none.className='side-empty';none.textContent='Create a project first.';menu.append(none)}
+ projects.forEach(project=>projectChoice(project.name,project.id));
+ const divider=document.createElement('div');divider.className='menu-divider';menu.append(divider);
+ addItem('×  Delete chat',async()=>{
+  if(!confirm('Delete “'+(item.title||'this chat')+'” permanently?'))return;
+  try{
+   await apiFetch('/api/conversations/'+encodeURIComponent(item.id),{method:'DELETE'});
+   const cache=readChatCache();delete cache[item.id];storageSet(CHAT_CACHE_KEY,JSON.stringify(cache));
+   if(currentConversationId===item.id){currentConversationId=null;storageRemove('astraConversationId');$('conversationTitle').textContent='New chat';$('conversationProject').value='';showEmptyChat()}
+   await loadWorkspace();$('chatStatus').textContent='Chat deleted.';
+  }catch(err){$('chatStatus').textContent='Could not delete chat: '+err.message}
+ },'danger');
+ menu.classList.add('open');
+ const width=menu.offsetWidth,height=menu.offsetHeight;
+ menu.style.left=Math.max(10,Math.min(x,window.innerWidth-width-10))+'px';
+ menu.style.top=Math.max(10,Math.min(y,window.innerHeight-height-10))+'px';
+ trigger?.setAttribute('aria-expanded','true');
+}
 function renderHistory(){
  const root=$('historyList');root.replaceChildren();
  const query=($('historySearch')?.value||'').trim().toLowerCase();const visible=conversations.filter(item=>(activeProjectFilter===null||item.project_id===activeProjectFilter)&&(!query||((item.title||'').toLowerCase().includes(query)||(item.preview||'').toLowerCase().includes(query))));
  if(!visible.length){const empty=document.createElement('div');empty.className='side-empty';empty.textContent=activeProjectFilter?'No chats in this project.':'Your chats will appear here.';root.append(empty);return}
- visible.forEach(item=>{const row=document.createElement('div');row.style.display='flex';row.style.gap='3px';row.style.alignItems='center';const open=document.createElement('button');open.className='side-item'+(item.id===currentConversationId?' active':'');const icon=document.createElement('span');icon.textContent='◷';const label=document.createElement('span');label.className='side-item-label';label.textContent=item.title||'New chat';open.append(icon,label);open.addEventListener('click',()=>openConversation(item.id));const del=document.createElement('button');del.className='icon-btn';del.title='Delete conversation';del.textContent='×';del.addEventListener('click',async()=>{if(!confirm('Delete this conversation permanently?'))return;try{await apiFetch('/api/conversations/'+encodeURIComponent(item.id),{method:'DELETE'});if(currentConversationId===item.id){currentConversationId=null;storageRemove('astraConversationId');showEmptyChat()}await loadWorkspace()}catch(err){$('chatStatus').textContent=err.message}});row.append(open,del);root.append(row)});
+ visible.forEach(item=>{
+  const row=document.createElement('div');row.className='chat-history-row';
+  const open=document.createElement('button');open.type='button';open.className='side-item'+(item.id===currentConversationId?' active':'');open.title=item.preview||item.title||'Open chat';
+  const icon=document.createElement('span');icon.textContent='◷';const label=document.createElement('span');label.className='side-item-label';label.textContent=item.title||'New chat';open.append(icon,label);open.addEventListener('click',()=>openConversation(item.id));
+  const menuButton=document.createElement('button');menuButton.type='button';menuButton.className='icon-btn chat-row-menu';menuButton.textContent='⋯';menuButton.title='Chat options';menuButton.setAttribute('aria-label','Options for '+(item.title||'chat'));menuButton.setAttribute('aria-haspopup','menu');menuButton.setAttribute('aria-expanded','false');
+  menuButton.addEventListener('click',event=>{event.stopPropagation();const rect=menuButton.getBoundingClientRect();showChatContextMenu(item,rect.right-205,rect.bottom+5,menuButton)});
+  let holdTimer=null,longPressed=false;
+  open.addEventListener('pointerdown',event=>{if(event.pointerType==='mouse'&&event.button!==0)return;longPressed=false;holdTimer=setTimeout(()=>{longPressed=true;const rect=open.getBoundingClientRect();showChatContextMenu(item,Math.min(rect.left+30,window.innerWidth-230),Math.min(rect.bottom,window.innerHeight-260),menuButton)},550)});
+  const clearHold=()=>{if(holdTimer){clearTimeout(holdTimer);holdTimer=null}};
+  open.addEventListener('pointerup',clearHold);open.addEventListener('pointerleave',clearHold);open.addEventListener('pointercancel',clearHold);
+  open.addEventListener('click',event=>{if(longPressed){event.preventDefault();event.stopImmediatePropagation();longPressed=false}});
+  open.addEventListener('contextmenu',event=>{event.preventDefault();const rect=open.getBoundingClientRect();showChatContextMenu(item,event.clientX||rect.left,event.clientY||rect.bottom,menuButton)});
+  row.append(open,menuButton);root.append(row);
+ });
 }
+document.addEventListener('pointerdown',event=>{const menu=$('chatContextMenu');if(menu?.classList.contains('open')&&!menu.contains(event.target)&&!event.target.closest('.chat-row-menu'))closeChatContextMenu()});
+document.addEventListener('keydown',event=>{if(event.key==='Escape')closeChatContextMenu()});
+window.addEventListener('resize',closeChatContextMenu);
+
 async function loadWorkspace(){
- try{const [p,c]=await Promise.all([request('/api/projects'),request('/api/conversations')]);projects=p.items||[];conversations=c.items||[];const remoteIds=new Set(conversations.map(item=>item.id));Object.values(readChatCache()).forEach(local=>{if(!remoteIds.has(local.id)){conversations.push({id:local.id,title:local.title||'Local chat',project_id:null,updated_at:local.updatedAt||'',preview:local.turns?.at(-1)?.content||''})}});conversations.sort((a,b)=>(b.updated_at||'').localeCompare(a.updated_at||''));renderProjects();renderHistory();const select=$('conversationProject');const selected=select.value;select.innerHTML='<option value="">No project</option>';projects.forEach(project=>{const option=document.createElement('option');option.value=project.id;option.textContent=project.name;select.append(option)});if(projects.some(p=>p.id===selected))select.value=selected;
+ try{const [p,c]=await Promise.all([request('/api/projects'),request('/api/conversations')]);projects=p.items||[];conversations=c.items||[];const remoteIds=new Set(conversations.map(item=>item.id));Object.values(readChatCache()).forEach(local=>{if(!remoteIds.has(local.id)){conversations.push({id:local.id,title:local.title||'Local chat',project_id:local.project_id||null,updated_at:local.updatedAt||'',preview:local.turns?.at(-1)?.content||'',local_only:true})}});conversations.sort((a,b)=>(b.updated_at||'').localeCompare(a.updated_at||''));renderProjects();renderHistory();const select=$('conversationProject');const selected=select.value;select.innerHTML='<option value="">No project</option>';projects.forEach(project=>{const option=document.createElement('option');option.value=project.id;option.textContent=project.name;select.append(option)});if(projects.some(p=>p.id===selected))select.value=selected;
  if(currentConversationId&&!conversations.some(item=>item.id===currentConversationId)){currentConversationId=null;storageRemove('astraConversationId')}
  }catch(err){$('chatStatus').textContent='History unavailable: '+err.message}
 }
