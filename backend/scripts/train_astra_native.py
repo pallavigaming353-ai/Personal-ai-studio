@@ -418,6 +418,7 @@ def main():
 
     model.train()
     final_step = start_step + args.steps
+    total_optimizer_updates = math.ceil(args.steps / args.grad_accumulation)
     for step in range(start_step + 1, final_step + 1):
         group_start, group_size = accumulation_window(
             step, start_step, final_step, args.grad_accumulation
@@ -431,8 +432,8 @@ def main():
         (loss / group_size).backward()
         if step == group_start + group_size - 1:
             torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip)
-            run_step = step - start_step
-            scheduled_lr = learning_rate_at_step(run_step, args.steps, args.learning_rate, args.warmup_steps, args.min_lr_ratio)
+            optimizer_update = math.ceil((step - start_step) / args.grad_accumulation)
+            scheduled_lr = learning_rate_at_step(optimizer_update, total_optimizer_updates, args.learning_rate, args.warmup_steps, args.min_lr_ratio)
             for group in optimizer.param_groups:
                 group["lr"] = scheduled_lr
             optimizer.step()
@@ -494,7 +495,8 @@ def main():
         "learning_rate": args.learning_rate,
         "architecture": config.to_dict(),
         "parameter_count": sum(parameter.numel() for parameter in model.parameters()),
-        "warmup_steps": args.warmup_steps,
+        "warmup_optimizer_updates": args.warmup_steps,
+        "optimizer_updates_this_run": total_optimizer_updates,
         "min_lr_ratio": args.min_lr_ratio,
         "weight_decay": args.weight_decay,
         "gradient_clip_norm": args.grad_clip,
