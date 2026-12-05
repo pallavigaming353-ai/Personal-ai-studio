@@ -2,8 +2,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import UUID
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from .config import get_settings
@@ -43,6 +44,23 @@ app = FastAPI(
     version=settings.app_version,
     lifespan=lifespan,
 )
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.middleware("http")
+async def protect_remote_api(request: Request, call_next):
+    if request.url.path.startswith("/api/") and settings.astra_access_key:
+        supplied = request.headers.get("x-astra-key", "")
+        if supplied != settings.astra_access_key:
+            return JSONResponse(status_code=401, content={"detail": "Invalid or missing ASTRA access key"})
+    return await call_next(request)
+
+
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 
 
