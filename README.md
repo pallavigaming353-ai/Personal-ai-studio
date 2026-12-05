@@ -240,3 +240,19 @@ The web UI now provides a conversation workspace with:
 - Automatic restoration of the last active conversation in the browser.
 
 Project and conversation APIs: `GET/POST /api/projects`, `DELETE /api/projects/{id}`, `GET/POST /api/conversations`, `GET /api/conversations/{id}`, `PATCH /api/conversations/{id}/project`, and `DELETE /api/conversations/{id}`. Deleting a project moves its conversations back to All chats rather than deleting the conversations. Storage remains local to the configured SQLite workspace; there is no account login or cross-device sync in this milestone.
+
+
+## Mobile-accessible ASTRA web app
+
+The `web/` directory is a responsive browser interface and installable PWA shell. It can be published as a static website independently of the local inference backend. The UI supports a configurable API base URL and an `X-ASTRA-KEY` value saved in that browser's local storage.
+
+For remote use while keeping inference on the laptop:
+1. Run the FastAPI backend on the laptop and keep Ollama running locally.
+2. Set a strong random `ASTRA_ACCESS_KEY` in `backend/.env` before exposing the backend.
+3. Expose only the FastAPI port through a secure HTTPS tunnel. Do not expose Ollama port 11434 directly.
+4. Open the public ASTRA web app on the phone, visit System status, enter the HTTPS tunnel URL and the matching access key, then test the connection.
+5. The laptop and backend must remain online for chat, Work generation, history, project folders and rendering. The browser shell can load offline, but model operations cannot.
+
+To install the web app on iPhone, open its HTTPS website in Safari and use Share → Add to Home Screen. On Android, use the browser's Install app / Add to Home screen option. This PWA shell does not provide background model inference or cloud-synced storage.
+
+Security: the backend checks `X-ASTRA-KEY` on `/api/*` routes when `ASTRA_ACCESS_KEY` is configured. The health endpoint is intentionally public for connection testing. CORS is enabled for the standalone web origin; keep the access key private and use HTTPS only.
