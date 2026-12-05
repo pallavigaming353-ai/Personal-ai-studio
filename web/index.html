@@ -32,24 +32,67 @@
     @media(max-width:900px){.chat-layout{grid-template-columns:210px minmax(0,1fr)}.chat-sidebar{padding:12px 9px}}
     @media(max-width:650px){.chat-layout{display:flex;flex-direction:column;min-height:calc(100vh - 120px)}.chat-sidebar{min-height:0;max-height:230px;border-right:0;border-bottom:1px solid var(--line);padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:8px}.new-chat-btn{grid-column:1/-1}.chat-side-heading{margin:4px 2px}.history-heading{grid-column:2;grid-row:2}.side-list{max-height:120px}.history-list{grid-column:2;grid-row:3}.chat-side-foot{display:none}.chat-main{padding:14px 10px}.chat-toolbar{align-items:flex-start;flex-direction:column}.chat-toolbar-actions{width:100%;justify-content:space-between}.chat-toolbar-actions select{max-width:55%}.chat-main .chat-log{min-height:280px;padding:16px 0}.chat-main .bubble{max-width:98%}.composer-tools{align-items:flex-start;flex-direction:column;gap:3px}.composer-tools select{padding-left:5px}}
     @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+  
+    /* Simplified ChatGPT-style shell: persistent text navigation and focused chat */
+    .shell{grid-template-columns:1fr}
+    .sidebar{display:none}
+    .topbar{height:64px;padding:0 clamp(14px,3vw,34px);gap:20px}
+    .topbar-brand{display:flex;align-items:center;gap:9px;white-space:nowrap;font-size:15px;letter-spacing:.02em}
+    .topbar-mark{width:30px;height:30px;border:1px solid #9e814c;border-radius:9px;display:grid;place-items:center;color:var(--gold);background:linear-gradient(145deg,#29364a,#111a28)}
+    .topbar-brand strong span{color:var(--gold)}
+    .primary-nav{display:flex;align-items:center;gap:5px;margin:0 auto}
+    .primary-nav button{border:1px solid transparent;background:transparent;color:var(--muted);padding:9px 19px;border-radius:9px;font-weight:650;min-width:82px}
+    .primary-nav button:hover{background:var(--surface-2);color:var(--text)}
+    .primary-nav button.active{background:#d9b66f18;border-color:#8d754a66;color:var(--gold-2)}
+    .top-actions{min-width:100px;justify-content:flex-end}
+    .content{width:min(1280px,100%);padding-top:22px}
+    #page-assistant .chat-layout{min-height:calc(100vh - 115px);border-radius:14px}
+    #page-assistant .chat-main{padding:20px clamp(14px,4vw,54px) 14px}
+    #page-assistant .chat-toolbar{padding-bottom:12px}
+    #page-assistant .chat-toolbar h1{font-size:18px}
+    #page-assistant .chat-main .chat-log{min-height:300px;padding:20px 2px}
+    #page-assistant .chat-main .bubble{font-size:14px;line-height:1.7}
+    #page-assistant .chat-composer{background:#111a28}
+    #page-assistant .composer-hint{padding-top:5px}
+    #page-assistant .memory-drawer{margin-top:9px}
+    #page-assistant .chat-side-foot{font-size:10px}
+    #page-system .page-heading p,#page-studio .page-heading p{max-width:620px}
+    @media(max-width:650px){
+      .topbar{height:60px;padding:0 10px;gap:7px}
+      .topbar-brand{font-size:12px;gap:6px}
+      .topbar-mark{width:27px;height:27px}
+      .primary-nav{gap:2px}
+      .primary-nav button{min-width:0;padding:8px 10px;font-size:12px}
+      .top-actions{min-width:0}
+      .version{font-size:9px;padding:5px 7px}
+      .content{padding:14px 8px 30px}
+      #page-assistant .chat-layout{min-height:calc(100dvh - 88px);border-radius:11px}
+      #page-assistant .chat-sidebar{max-height:190px}
+      #page-assistant .chat-main{padding:12px 10px}
+      #page-assistant .chat-main .chat-log{min-height:260px;padding:14px 0}
+    }
+    @media(max-width:380px){.topbar{gap:4px}.topbar-brand{font-size:11px}.primary-nav button{padding:7px 8px;font-size:11px}.version{display:none}}
+
   </style>
 </head>
 <body>
 <div class="shell">
-  <aside class="sidebar">
+  <aside class="sidebar" aria-label="ASTRA identity">
     <div class="brand"><div class="brand-mark">✳</div><div class="brand-copy"><div class="brand-name">ASTRA AI <span style="color:var(--gold)">6.2</span></div><div class="brand-sub">PERSONAL INTELLIGENCE</div></div></div>
-    <div style="width:100%"><div class="nav-label">WORKSPACE</div><nav class="nav" aria-label="Main navigation">
-      <button class="active" data-page="home" title="Overview"><span class="nav-icon">⌂</span><span class="nav-text">Overview</span></button>
-      <button data-page="assistant" title="Chat"><span class="nav-icon">✧</span><span class="nav-text">Chat</span></button>
-      <button data-page="studio" title="Work"><span class="nav-icon">▣</span><span class="nav-text">Work</span></button>
-      <button data-page="system" title="System status"><span class="nav-icon">◈</span><span class="nav-text">System status</span></button>
-    </nav></div>
     <div class="sidebar-bottom"><div class="runtime-card"><div class="runtime-top"><span><i class="dot" id="sideDot"></i>Runtime</span><span id="sideRuntime">Checking</span></div><div class="runtime-detail" id="sideModel">Checking model connection…</div></div></div>
   </aside>
   <div class="main">
-    <header class="topbar"><div class="crumb">Personal workspace <span style="color:#52647d"> / </span><strong id="crumb">Overview</strong></div><div class="top-actions"><span class="version">PERSONAL WORKSPACE</span><div class="avatar">A</div></div></header>
+    <header class="topbar">
+      <div class="topbar-brand"><span class="topbar-mark">✳</span><strong>ASTRA <span>6.2</span></strong></div>
+      <nav class="primary-nav" aria-label="Main sections">
+        <button class="active" data-page="assistant">Chat</button>
+        <button data-page="studio">Work</button>
+        <button data-page="system">Settings</button>
+      </nav>
+      <div class="top-actions"><span class="version">LOCAL-FIRST</span></div>
+    </header>
     <main class="content">
-      <section class="page active" id="page-home">
+      <section class="page" id="page-home">
         <div class="eyebrow">Your personal intelligence workspace</div>
         <div class="page-heading"><div><h1>Welcome to ASTRA.</h1><p>A focused workspace for thinking, building and producing. Your tools, your workflow, your control.</p></div></div>
         <div class="hero"><div class="eyebrow">ASTRA AI 6.2 · FOUNDATION</div><h2>Make ideas move from thought to execution.</h2><p>Work with your assistant or build an investigative documentary for Decode Cyber Crime. Start with a task; keep final decisions in your hands.</p><div class="hero-actions"><button class="btn primary" data-go="assistant">Open AI Assistant ↗</button><button class="btn" data-go="studio">Open Documentary Studio</button></div></div>
@@ -61,7 +104,7 @@
         </div>
         <div class="notice">ASTRA is an early development build. It does not claim to be a newly trained foundation model. Verify factual and technical claims before relying on generated content.</div>
       </section>
-      <section class="page" id="page-assistant">
+      <section class="page active" id="page-assistant">
         <div class="chat-layout">
           <aside class="chat-sidebar">
             <button class="btn primary new-chat-btn" id="newChat">＋ New chat</button>
@@ -73,9 +116,8 @@
           </aside>
           <div class="chat-main">
             <div class="chat-toolbar">
-              <div><div class="eyebrow">ASTRA PERSONAL INTELLIGENCE</div><h1 id="conversationTitle">New chat</h1></div>
+              <div><h1 id="conversationTitle">New chat</h1></div>
               <div class="chat-toolbar-actions">
-                <div class="mode-switch"><button class="mode-active" data-mode="chat">Chat</button><button data-mode="work">Work</button></div>
                 <select id="conversationProject" aria-label="Move conversation to project"><option value="">No project</option></select>
               </div>
             </div>
@@ -83,7 +125,7 @@
             <div class="composer chat-composer">
               <div class="composer-tools"><select id="modelSelect" aria-label="Model"><option value="">Default configured model</option></select><span class="form-note" id="chatStatus">Connect a local model to start chatting.</span></div>
               <div class="composer-input"><textarea id="chatInput" placeholder="Message ASTRA…" aria-label="Message ASTRA"></textarea><button class="btn primary send-button" id="sendChat" aria-label="Send message">↑</button></div>
-              <div class="composer-hint">Enter to send · Shift + Enter for a new line · Verify important facts independently</div>
+              <div class="composer-hint">Enter to send · Shift + Enter for a new line</div>
             </div>
             <details class="memory-drawer"><summary>Saved memory and preferences</summary><div class="memory-inner"><p class="muted">Only save facts or preferences you choose to provide.</p><div class="memory-entry"><input id="memoryInput" maxlength="2000" placeholder="Add a memory note…"><button class="btn small" id="saveMemory">Save</button></div><div id="memoryList" class="status-line" aria-live="polite">Loading saved memories…</div></div></details>
           </div>
@@ -129,7 +171,7 @@ window.addEventListener('error',event=>{const status=$('connectionStatus');if(st
 window.addEventListener('unhandledrejection',event=>{const status=$('connectionStatus');if(status)status.textContent='Interface error: '+(event.reason?.message||String(event.reason||'Unknown error'))});
 function apiUrl(path){const base=apiBaseUrl?(apiBaseUrl.endsWith('/')?apiBaseUrl.slice(0,-1):apiBaseUrl):window.location.origin;return base+path}
 function apiFetch(path,options={}){const headers=new Headers(options.headers||{});if(apiAccessKey)headers.set('X-ASTRA-KEY',apiAccessKey);return fetch(apiUrl(path),{...options,headers,mode:'cors'})}
-function showPage(name){document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+name));document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===name));$('crumb').textContent=({home:'Overview',assistant:'AI Assistant',studio:'Documentary Studio',system:'System status'})[name]||'Overview';}
+function showPage(name){document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+name));document.querySelectorAll('.primary-nav [data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));}
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
 document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.go)));
 async function request(path,body,method){const headers=body?{'Content-Type':'application/json'}:{};const response=await apiFetch(path,{method:method||(body?'POST':'GET'),headers,body:body?JSON.stringify(body):undefined});let data={};try{data=await response.json()}catch{}if(!response.ok)throw new Error(data.detail||'Request failed ('+response.status+')');return data}
