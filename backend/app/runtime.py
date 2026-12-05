@@ -20,23 +20,32 @@ def _native_prompt(messages: list[dict[str, str]]) -> str:
 async def list_models() -> dict:
     settings = get_settings()
     provider = settings.model_provider.strip().lower()
+    from pathlib import Path
+    native_dir = Path(settings.native_model_dir)
+    native_ready = (native_dir / "config.json").is_file() and (native_dir / "model.pt").is_file()
+    native_option = {"name": "ASTRA Native", "model": "astra-native", "ready": native_ready}
     if provider == "astra_native":
-        from pathlib import Path
-        trained = (Path(settings.native_model_dir) / "config.json").is_file()
         return {
-            "models": [{"name": "ASTRA Native", "model": "astra-native"}],
+            "models": [native_option],
             "provider": "astra_native",
-            "ready": trained,
-            "status": "trained_checkpoint_available" if trained else "training_required",
+            "ready": native_ready,
+            "status": "trained_checkpoint_available" if native_ready else "training_required",
         }
     if provider == "ollama":
-        return await ollama_list_models()
+        data = await ollama_list_models()
+        data["models"] = data.get("models", []) + [native_option]
+        data["provider"] = "ollama"
+        return data
     if provider == "openai_compatible":
         if not settings.compatible_api_key:
             raise OllamaError("Cloud model provider is selected but its API key is not configured.")
         return {
-            "models": [{"name": settings.compatible_model, "model": settings.compatible_model}],
+            "models": [
+                {"name": settings.compatible_model, "model": settings.compatible_model},
+                native_option,
+            ],
             "provider": "openai_compatible",
+            "ready": True,
         }
     raise OllamaError("Unsupported ASTRA model provider.")
 
@@ -44,7 +53,7 @@ async def list_models() -> dict:
 async def chat(messages: list[dict[str, str]], model: str | None = None) -> str:
     settings = get_settings()
     provider = settings.model_provider.strip().lower()
-    if provider == "astra_native":
+    if model == "astra-native" or provider == "astra_native":
         if model not in (None, "astra-native"):
             raise OllamaError("Requested model does not match ASTRA Native.")
         try:
