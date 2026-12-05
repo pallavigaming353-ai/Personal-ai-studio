@@ -78,6 +78,7 @@ def initialize_connector_store() -> None:
             method TEXT NOT NULL,
             path TEXT NOT NULL,
             input_schema_json TEXT NOT NULL,
+            read_only INTEGER NOT NULL DEFAULT 0 CHECK(read_only IN (0,1)),
             created_at TEXT NOT NULL,
             UNIQUE(connector_id, name)
         );
@@ -95,6 +96,9 @@ def initialize_connector_store() -> None:
         CREATE INDEX IF NOT EXISTS idx_connector_audit_time
           ON connector_audit(occurred_at);
         """)
+        tool_columns = {row[1] for row in db.execute("PRAGMA table_info(connector_tools)").fetchall()}
+        if "read_only" not in tool_columns:
+            db.execute("ALTER TABLE connector_tools ADD COLUMN read_only INTEGER NOT NULL DEFAULT 0")
 
 
 def _now() -> str:
@@ -243,7 +247,9 @@ def _validate_tool_schema(schema: dict) -> dict:
     required = schema.get("required", [])
     if not isinstance(properties, dict) or len(properties) > 40:
         raise ConnectorStoreError("Tool schema may contain at most 40 properties.")
-    if not isinstance(required, list) or len(required) > 40 or not set(required).issubset(properties):
+    if (not isinstance(required, list) or len(required) > 40
+            or any(not isinstance(item, str) for item in required)
+            or not set(required).issubset(properties)):
         raise ConnectorStoreError("Tool schema required fields must refer to declared properties.")
     normalized = {}
     for key, spec in properties.items():
@@ -278,7 +284,7 @@ def _validate_path(path: str) -> str:
 
 
 def create_tool(connector_id: str, *, name: str, description: str,
-                method: str, path: str, input_schema: dict) -> dict:
+                method: str, path: str, input_schema: dict, read_only: bool = False) -> dict:
     connector = _connector(connector_id)
     if not connector:
         raise ConnectorStoreError("Connector not found.")
@@ -288,6 +294,10 @@ def create_tool(connector_id: str, *, name: str, description: str,
     verb = method.upper()
     if verb not in _ALLOWED_METHODS:
         raise ConnectorStoreError("Tool method must be GET, POST, PUT, PATCH or DELETE.")
+    if read_only and verb != "GET":
+        raise ConnectorStoreError("Only GET tools can be explicitly marked read-only.")
+    if len(f"{connector['name']}__{clean_name}") > 64:
+        raise ConnectorStoreError("Connector-prefixed tool name must not exceed 64 characters.")
     clean_path = _validate_path(path)
     schema = _validate_tool_schema(input_schema)
     placeholders = set(re.findall(r"\{([a-zA-Z][a-zA-Z0-9_-]{0,63})\}", clean_path))
@@ -300,16 +310,16 @@ def create_tool(connector_id: str, *, name: str, description: str,
         try:
             db.execute(
                 """INSERT INTO connector_tools
-                (id,connector_id,name,description,method,path,input_schema_json,created_at)
-                VALUES (?,?,?,?,?,?,?,?)""",
+                (id,connector_id,name,description,method,path,input_schema_json,read_only,created_at)
+                VALUES (?,?,?,?,?,?,?,?,?)""",
                 (identifier, connector_id, clean_name, description.strip(), verb, clean_path,
-                 json.dumps(schema, separators=(",", ":"), ensure_ascii=False), now),
+                 json.dumps(schema, separators=(",", ":"), ensure_ascii=False), int(read_only), now),
             )
         except sqlite3.IntegrityError as exc:
             raise ConnectorStoreError("A tool with this name already exists on the connector.") from exc
     return {"id": identifier, "connector_id": connector_id, "name": clean_name,
             "description": description.strip(), "method": verb, "path": clean_path,
-            "input_schema": schema, "approval_required": verb != "GET"}
+            "input_schema": schema, "read_only": read_only, "approval_required": not read_only}
 
 
 def list_tools(connector_id: str) -> list[dict]:
@@ -320,7 +330,8 @@ def list_tools(connector_id: str) -> list[dict]:
         "id": row["id"], "connector_id": row["connector_id"], "name": row["name"],
         "description": row["description"], "method": row["method"], "path": row["path"],
         "input_schema": json.loads(row["input_schema_json"]),
-        "approval_required": row["method"] != "GET",
+        "read_only": bool(row["read_only"]),
+        "approval_required": not bool(row["read_only"]),
     } for row in rows]
 
 
@@ -377,7 +388,7 @@ async def invoke_tool(connector_id: str, tool_name: str, arguments: dict,
     target = f"connector:{connector_id}:{tool_name}"
     action_parameters = {"method": method, "path": tool["path"], "arguments": arguments}
     scope = (f"connector:{connector_id}",)
-    if method != "GET":
+    if not bool(tool["read_only"]):
         if not approval_token:
             raise ConnectorStoreError(
                 "This connector action changes external data. Create and approve an ASTRA approval request first."
@@ -453,6 +464,7 @@ class ToolCreate(StrictModel):
     method: str = Field(pattern="^(?i:get|post|put|patch|delete)$")
     path: str = Field(min_length=1, max_length=1024)
     input_schema: dict
+    read_only: bool = False
 
 
 class ToolInvoke(StrictModel):
