@@ -233,7 +233,8 @@ def main():
         "training_manifest_sha256": _sha256(model_dir / "training_manifest.json"),
         "prepared_manifest_sha256": _sha256(corpus_dir / "prepared_manifest.json"),
         "quality_report_sha256": _sha256(corpus_dir / "quality_report.json"),
-        "checkpoint_training_step": training.get("total_steps"),
+        "checkpoint_training_step": training.get("selected_checkpoint_step"),
+        "latest_training_step": training.get("latest_training_step", training.get("total_steps")),
         "validation": {
             "documents": sum(item["documents"] for item in script_totals.values()),
             "supervised_tokens": total_tokens,
