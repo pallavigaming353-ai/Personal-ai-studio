@@ -42,3 +42,12 @@ class DocumentaryRequest(BaseModel):
 class ScenePlanRequest(BaseModel):
     script: str = Field(min_length=1, max_length=100000)
     visual_count: int = Field(default=0, ge=0, le=20)
+
+
+class SceneAssetInput(BaseModel):
+    title: str = Field(default="", max_length=100)
+    visual_direction: str = Field(min_length=1, max_length=500)
+
+
+class SceneAssetsRequest(BaseModel):
+    scenes: list[SceneAssetInput] = Field(min_length=1, max_length=20)
