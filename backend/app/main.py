@@ -263,7 +263,7 @@ def rename_chat(conversation_id: str, request: ConversationRenameRequest):
             raise HTTPException(status_code=404, detail="Conversation not found")
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {"updated": True, "id": conversation_id, "title": request.title.strip()}
+    return {"updated": True, "id": conversation_id, "title": " ".join(request.title.strip().split())}
 
 
 @app.patch("/api/conversations/{conversation_id}/project", tags=["assistant"])
