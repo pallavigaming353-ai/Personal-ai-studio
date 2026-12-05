@@ -147,7 +147,7 @@ def verify_prepared_manifest(corpus_dir: Path) -> dict:
         if not isinstance(item, dict) or not isinstance(item.get("path"), str):
             raise ValueError("Prepared corpus manifest contains an invalid file entry")
         relative = Path(item["path"])
-        if relative.is_absolute() or ".." in relative.parts or relative.parts[0] not in {"train", "validation"}:
+        if not relative.parts or relative.is_absolute() or ".." in relative.parts or relative.parts[0] not in {"train", "validation"}:
             raise ValueError("Prepared corpus manifest contains an unsafe file path")
         if relative in expected or not isinstance(item.get("sha256"), str):
             raise ValueError("Prepared corpus manifest contains duplicate or invalid file metadata")
@@ -166,7 +166,7 @@ def verify_prepared_manifest(corpus_dir: Path) -> dict:
         actual_hash = sha256_file(path)
         if actual_hash != expected_hash:
             raise ValueError(f"Prepared corpus SHA-256 mismatch: {relative.as_posix()}")
-        content_hash = hashlib.sha256(path.read_bytes().rstrip(b"\\r\\n")).hexdigest()
+        content_hash = hashlib.sha256(path.read_text(encoding="utf-8").strip().encode("utf-8")).hexdigest()
         if content_hash in document_hashes:
             raise ValueError("Duplicate document detected across prepared corpus files")
         document_hashes.add(content_hash)
