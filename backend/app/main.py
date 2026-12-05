@@ -37,8 +37,10 @@ from .schemas import (
     DocumentaryRequest,
     MemoryCreateRequest,
     ProjectCreateRequest,
+    ScenePlanRequest,
 )
 from .video import MAX_AUDIO_BYTES, MAX_VISUAL_BYTES, MAX_VISUAL_FILES, render_documentary_video
+from .scene_planner import build_scene_plan
 from .scene_planner import build_scene_plan
 from .approval_store import initialize_approval_store
 from .approvals import router as approvals_router
@@ -374,11 +376,9 @@ async def generate_documentary(request: DocumentaryRequest):
 
 
 @app.post("/api/documentary/scene-plan", tags=["documentary-studio"])
-def create_documentary_scene_plan(request: dict):
-    script = request.get("script") if isinstance(request, dict) else None
-    visual_count = request.get("visual_count", 0) if isinstance(request, dict) else 0
+def create_documentary_scene_plan(request: ScenePlanRequest):
     try:
-        return build_scene_plan(script, visual_count)
+        return build_scene_plan(request.script, request.visual_count)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
