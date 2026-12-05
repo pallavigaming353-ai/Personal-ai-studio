@@ -247,16 +247,16 @@ async function refreshStatus(){
     const provider=d.provider||'configured';const providerLabel=provider==='openai_compatible'?'OpenAI-compatible provider':provider==='astra_native'?'ASTRA Native':provider==='ollama'?'Ollama':provider;
     const ready=d.ready!==false;const modelNames=models.map(m=>m.name||m.model).filter(Boolean);
     const modelSummary=modelNames.length?modelNames.join(', '):'No model listed';
-    $('modelState').textContent=ready?modelNames.length+' available':'Training required';
-    $('modelNote').textContent=providerLabel+(ready?' connected':' checkpoint missing');
+    $('modelState').textContent=ready?modelNames.length+' available':'Checkpoint missing';
+    $('modelNote').textContent=providerLabel+(ready?' connected':' · no trained checkpoint installed');
     $('ollamaDetail').textContent=providerLabel+' · '+modelSummary;
-    $('sideModel').textContent=ready?modelSummary:'ASTRA Native needs a trained checkpoint';
+    $('sideModel').textContent=ready?modelSummary:'ASTRA Native checkpoint missing';
     $('sideRuntime').textContent=ready?'Connected':'Not ready';
     if($('assistantModelStatus'))$('assistantModelStatus').textContent=ready?providerLabel+' · '+modelSummary:(d.status||'Model is not ready.');
     setDot('ollamaDot',ready);setDot('sideDot',ready);
-    $('chatStatus').textContent=ready?'Ready · '+providerLabel+' · '+modelSummary:(d.status==='training_required'?'ASTRA Native checkpoint is not trained yet. Select a configured cloud/local provider on the backend to test chat.':'Model provider is not ready.');
+    $('chatStatus').textContent=ready?'Ready · '+providerLabel+' · '+modelSummary:(d.status==='training_required'?'No ASTRA Native checkpoint is installed. Train a model with a licensed local corpus, then install its checkpoint in the configured model directory.':'Model provider is not ready.');
     const select=$('modelSelect');const previous=select.value;select.innerHTML='<option value="">Default configured model</option>';
-    models.forEach(m=>{const o=document.createElement('option');o.value=m.model||m.name;o.textContent=(m.name||m.model)+(m.ready===false?' — Training required':'');o.disabled=m.ready===false;select.append(o)});
+    models.forEach(m=>{const o=document.createElement('option');o.value=m.model||m.name;o.textContent=(m.name||m.model)+(m.ready===false?' — Checkpoint missing':'');o.disabled=m.ready===false;select.append(o)});
     if(models.some(m=>(m.model||m.name)===previous))select.value=previous;
     $('defaultModel').textContent='Provider: '+providerLabel+' · '+(d.status||'ready');
   }catch(e){
