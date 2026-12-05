@@ -1,6 +1,6 @@
 """ASTRA Native: RoPE + RMSNorm + SwiGLU decoder with KV-cache inference."""
 from __future__ import annotations
-import hashlib, json, math, importlib.util
+import hashlib, json, math
 from pathlib import Path
 try:
     import torch
@@ -138,20 +138,6 @@ class ASTRABPETokenizer:
                 raise NativeModelUnavailable("ASTRA BPE merge table contains an invalid token reference.")
         return tokenizer
 
-
-class SentencePieceTokenizer:
-    def __init__(self,model_path):
-        try: import sentencepiece as spm
-        except ImportError as exc: raise NativeModelUnavailable("Install sentencepiece to load this ASTRA tokenizer.") from exc
-        self.processor=spm.SentencePieceProcessor(model_file=str(model_path))
-        self.vocab_size=self.processor.get_piece_size()
-        if (self.processor.pad_id(),self.processor.bos_id(),self.processor.eos_id(),self.processor.unk_id())!=(PAD_ID,BOS_ID,EOS_ID,259):
-            raise NativeModelUnavailable("Tokenizer PAD/BOS/EOS/UNK IDs do not match ASTRA.")
-    def encode(self,text,add_special_tokens=True):
-        values=self.processor.encode(text,out_type=int)
-        return ([BOS_ID]+values+[EOS_ID]) if add_special_tokens else values
-    def decode(self,tokens):
-        return self.processor.decode([t for t in tokens if t not in (PAD_ID,BOS_ID,EOS_ID)])
 
 def _sha256(path):
     digest=hashlib.sha256()
@@ -384,13 +370,6 @@ def inspect_native_checkpoint(model_dir):
                 raise ValueError("ASTRA BPE tokenizer missing or SHA-256 verification failed.")
             bpe_tokenizer = ASTRABPETokenizer.load(tokenizer_path)
             vocab_size = bpe_tokenizer.vocab_size
-        elif tokenizer_type == "sentencepiece":
-            tokenizer_path = directory / tokenizer.get("file", "tokenizer.model")
-            if not tokenizer_path.is_file() or tokenizer.get("sha256") != _sha256(tokenizer_path):
-                raise ValueError("Tokenizer missing or SHA-256 verification failed.")
-            if importlib.util.find_spec("sentencepiece") is None:
-                return {"ready": False, "status": "runtime_dependency_missing", "detail": "This checkpoint requires the optional sentencepiece runtime dependency."}
-            vocab_size = None
         else:
             raise ValueError("Unknown checkpoint tokenizer.")
         configured_vocab = int(config_data.get("vocab_size", -1))
@@ -419,10 +398,6 @@ def load_native_model(model_dir,device="cpu"):
         path=directory/tok.get("file","astra_bpe.json")
         if not path.is_file() or tok.get("sha256")!=_sha256(path): raise NativeModelUnavailable("ASTRA BPE tokenizer missing or SHA-256 verification failed.")
         tokenizer=ASTRABPETokenizer.load(path)
-    elif kind=="sentencepiece":
-        path=directory/tok.get("file","tokenizer.model")
-        if not path.is_file() or tok.get("sha256")!=_sha256(path): raise NativeModelUnavailable("Tokenizer missing or SHA-256 verification failed.")
-        tokenizer=SentencePieceTokenizer(path)
     elif kind=="byte": tokenizer=ByteTokenizer()
     else: raise NativeModelUnavailable("Unknown checkpoint tokenizer.")
     config_data=json.loads(config_path.read_text(encoding="utf-8"))
