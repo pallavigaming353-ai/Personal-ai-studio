@@ -31,7 +31,7 @@ The target is all 22 languages, not just the languages that share Devanagari or 
 | Malayalam | mal | mal | Malayalam |
 | Manipuri (Meitei) | mni | mni | Meitei Mayek and Bengali |
 | Marathi | mar | mar | Devanagari |
-| Nepali | npi | npi | Devanagari |
+| Nepali | npi | nep | Devanagari |
 | Odia | ori | ori | Odia |
 | Punjabi | pan | pan | Gurmukhi; Shahmukhi/Arabic-script data as a separate variety |
 | Sanskrit | san | san | Devanagari and source-specific traditional scripts |
