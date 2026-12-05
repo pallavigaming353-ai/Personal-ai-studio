@@ -93,7 +93,7 @@ def test_read_only_tool_registration_and_validation(connector_db):
     )
     tool = connector_db.create_tool(
         connector["id"], name="get_item", description="Get one item",
-        method="GET", path="/items/{item_id}",
+        method="GET", path="/items/{item_id}", read_only=True,
         input_schema={"type": "object",
                       "properties": {"item_id": {"type": "string"}},
                       "required": ["item_id"], "additionalProperties": False},
@@ -159,7 +159,7 @@ def test_tool_catalog_exposes_enabled_tool_schemas_without_credentials(connector
     connector = create_api_connector(connector_db)
     connector_db.create_tool(
         connector["id"], name="get_user", description="Read profile",
-        method="GET", path="/user",
+        method="GET", path="/user", read_only=True,
         input_schema={"type": "object", "properties": {}, "required": [],
                       "additionalProperties": False},
     )
