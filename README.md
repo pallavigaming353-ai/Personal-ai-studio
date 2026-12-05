@@ -416,13 +416,23 @@ Install the local training dependency:
 python -m pip install -e ".[local-model]"
 ```
 
-Place at least two legally usable UTF-8 text files in `./training_corpus`. Each training and validation partition must contain enough tokens for the selected sequence length. Then run the CPU bootstrap:
+Prepare a source folder containing legally usable UTF-8 `.txt`, `.md` or schema-checked `.jsonl` files. JSONL accepts `{"text":"..."}`, `{"role":"user|assistant|system","content":"..."}`, or `{"messages":[{"role":"user","content":"..."},{"role":"assistant","content":"..."}]}`. Invalid UTF-8 files and malformed JSONL files are reported and excluded. Private conversations and unlicensed copyrighted content must not be used.
+
+Run the ASTRA-owned corpus preparation stage first:
 
 ```bash
-python scripts/train_astra_native.py --corpus ./training_corpus --output ../workspaces/astra-native --tokenizer bpe --tokenizer-vocab-size 1024 --steps 300 --batch-size 1 --sequence-length 128 --d-model 128 --layers 2 --heads 4 --kv-heads 2 --save-every 50
+python scripts/prepare_astra_corpus.py --input ./training_sources --output ./training_prepared --validation-ratio 0.1 --seed 42 --min-chars 40
 ```
 
-ASTRA learns its BPE merges from the training documents only; the held-out validation documents are not used to build the tokenizer. The output directory contains `astra_bpe.json`, `config.json`, `model.pt`, `training_state.pt`, `training_manifest.json` and `checkpoint_manifest.json`. Use `--resume` to continue from the saved optimizer/model state and the exact same tokenizer artifact.
+The preparation stage normalizes Unicode text, removes exact and case-normalized duplicate documents, rejects short records, counts Unicode script blocks (not language labels), and creates a deterministic document-level train/validation split. It writes `train/`, `validation/` and `prepared_manifest.json`. The manifest records source hashes, output-file hashes, split membership, script counts, duplicate/rejection counts and the seed. The corpus itself stays local and is never uploaded.
+
+Train only from the prepared output:
+
+```bash
+python scripts/train_astra_native.py --corpus ./training_prepared --output ../workspaces/astra-native --tokenizer bpe --tokenizer-vocab-size 1024 --steps 300 --batch-size 1 --sequence-length 128 --d-model 128 --layers 2 --heads 4 --kv-heads 2 --save-every 50
+```
+
+Before training, the trainer verifies the prepared manifest, every file SHA-256, the exact file set and duplicate-free split contents. ASTRA learns BPE merges from the training documents only; validation documents are not used to build the tokenizer. The output directory contains `astra_bpe.json`, `config.json`, `model.pt`, `training_state.pt`, `training_manifest.json` and `checkpoint_manifest.json`. Use `--resume` to continue from the saved optimizer/model state and exact tokenizer artifact.
 
 The tokenizer's byte fallback preserves text not seen during tokenizer training, including Hindi, English, mixed-script text and emoji. Token compression and model quality still depend on corpus size and composition. A byte-fallback tokenizer guarantees representation, not language understanding.
 
