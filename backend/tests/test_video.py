@@ -25,6 +25,7 @@ def test_scene_timeline_resolves_last_scene_to_remaining_audio():
             "end_seconds": 4.0,
             "title": "The alert",
             "motion": "slow_zoom",
+            "graphic": "none",
         },
         {
             "asset_index": 1,
@@ -32,6 +33,7 @@ def test_scene_timeline_resolves_last_scene_to_remaining_audio():
             "end_seconds": 11.5,
             "title": "The investigation",
             "motion": "pan_left",
+            "graphic": "none",
         },
     ]
 
