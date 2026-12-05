@@ -89,3 +89,27 @@ def test_script_balanced_sampler_uses_each_available_script_bucket():
     first_values = batch[:, 0].tolist()
     assert any(value >= 80 for value in first_values)
     assert any(value < 80 for value in first_values)
+
+
+def test_training_device_and_precision_validation():
+    import torch
+    from scripts.train_astra_native import resolve_training_device, precision_settings
+
+    assert resolve_training_device("cpu").type == "cpu"
+    assert precision_settings(torch.device("cpu"), "fp32") == (None, False)
+    assert precision_settings(torch.device("cpu"), "bf16") == (torch.bfloat16, False)
+    with pytest.raises(ValueError, match="FP16"):
+        precision_settings(torch.device("cpu"), "fp16")
+    with pytest.raises(ValueError, match="Unsupported"):
+        precision_settings(torch.device("cpu"), "int8")
+
+
+def test_training_autocast_context_is_disabled_for_fp32():
+    import torch
+    from scripts.train_astra_native import autocast_context
+
+    value = torch.tensor([1.0, 2.0])
+    with autocast_context(torch.device("cpu"), None):
+        result = value * 2
+    assert result.dtype == torch.float32
+    assert torch.equal(result, torch.tensor([2.0, 4.0]))
