@@ -133,6 +133,8 @@ class ASTRABPETokenizer:
         tokenizer = cls(merges)
         if payload.get("vocab_size") != tokenizer.vocab_size:
             raise NativeModelUnavailable("ASTRA BPE vocabulary size does not match its merge table.")
+        if len(set(tokenizer.merges)) != len(tokenizer.merges):
+            raise NativeModelUnavailable("ASTRA BPE merge table contains duplicate merges.")
         for rank, (left, right) in enumerate(tokenizer.merges):
             if not (0 <= left < BYTE_VOCAB_SIZE + rank and 0 <= right < BYTE_VOCAB_SIZE + rank):
                 raise NativeModelUnavailable("ASTRA BPE merge table contains an invalid token reference.")
@@ -365,7 +367,9 @@ def inspect_native_checkpoint(model_dir):
         if tokenizer_type == "byte":
             vocab_size = BYTE_VOCAB_SIZE
         elif tokenizer_type == "astra_bpe":
-            tokenizer_path = directory / tokenizer.get("file", "astra_bpe.json")
+            if tokenizer.get("file", "astra_bpe.json") != "astra_bpe.json":
+                raise ValueError("Unexpected ASTRA BPE tokenizer artifact path.")
+            tokenizer_path = directory / "astra_bpe.json"
             if not tokenizer_path.is_file() or tokenizer.get("sha256") != _sha256(tokenizer_path):
                 raise ValueError("ASTRA BPE tokenizer missing or SHA-256 verification failed.")
             bpe_tokenizer = ASTRABPETokenizer.load(tokenizer_path)
@@ -395,7 +399,8 @@ def load_native_model(model_dir,device="cpu"):
     if manifest.get("weights_sha256")!=_sha256(weights): raise NativeModelUnavailable("Checkpoint weights failed SHA-256 verification.")
     tok=manifest.get("tokenizer",{}); kind=tok.get("type")
     if kind=="astra_bpe":
-        path=directory/tok.get("file","astra_bpe.json")
+        if tok.get("file","astra_bpe.json")!="astra_bpe.json": raise NativeModelUnavailable("Unexpected ASTRA BPE tokenizer artifact path.")
+        path=directory/"astra_bpe.json"
         if not path.is_file() or tok.get("sha256")!=_sha256(path): raise NativeModelUnavailable("ASTRA BPE tokenizer missing or SHA-256 verification failed.")
         tokenizer=ASTRABPETokenizer.load(path)
     elif kind=="byte": tokenizer=ByteTokenizer()
