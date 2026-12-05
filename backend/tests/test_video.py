@@ -19,3 +19,42 @@ def test_empty_script_is_rejected():
     import pytest
     with pytest.raises(ValueError):
         build_estimated_subtitles("   ", 10)
+
+
+
+def test_canvas_presets_cover_landscape_portrait_and_square():
+    from app.video import _canvas_for_aspect_ratio
+
+    assert _canvas_for_aspect_ratio("16:9")[:2] == (1920, 1080)
+    assert _canvas_for_aspect_ratio("9:16")[:2] == (1080, 1920)
+    assert _canvas_for_aspect_ratio("1:1")[:2] == (1080, 1080)
+
+
+def test_invalid_canvas_preset_is_rejected():
+    import pytest
+    from fastapi import HTTPException
+    from app.video import _canvas_for_aspect_ratio
+
+    with pytest.raises(HTTPException) as error:
+        _canvas_for_aspect_ratio("4:3")
+    assert error.value.status_code == 422
+
+
+def test_visual_asset_validation_rejects_unsupported_files():
+    import pytest
+    from fastapi import HTTPException
+    from app.video import _validate_visual_assets
+
+    with pytest.raises(HTTPException) as error:
+        _validate_visual_assets([(b"data", "payload.svg")])
+    assert error.value.status_code == 415
+
+
+def test_visual_asset_validation_rejects_oversized_files():
+    import pytest
+    from fastapi import HTTPException
+    from app.video import MAX_VISUAL_BYTES, _validate_visual_assets
+
+    with pytest.raises(HTTPException) as error:
+        _validate_visual_assets([(b"x" * (MAX_VISUAL_BYTES + 1), "scene.jpg")])
+    assert error.value.status_code == 413
