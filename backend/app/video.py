@@ -271,25 +271,27 @@ def render_documentary_video(
                 label_path.write_text(label_text, encoding="utf-8")
                 if graphic == "evidence_highlight":
                     visual_filter += (
-                        f",drawbox=x=w*0.09:y=h*0.28:w=w*0.82:h=h*0.34:"
+                        f",drawbox=x=w*0.09:y=h*0.28:w='w*0.82*min(n/14,1)':h=h*0.34:"
                         f"color=0xFF3B4E@0.95:t=6:enable='{graphic_enable}'"
                     )
                 elif graphic == "data_chart":
                     visual_filter += (
-                        f",drawbox=x=w*0.14:y=h*0.60:w=w*0.18:h=h*0.19:color=0xD9B66F@0.90:t=fill:enable='{graphic_enable}'"
-                        f",drawbox=x=w*0.40:y=h*0.48:w=w*0.18:h=h*0.31:color=0x35C5D8@0.90:t=fill:enable='{graphic_enable}'"
-                        f",drawbox=x=w*0.66:y=h*0.34:w=w*0.18:h=h*0.45:color=0xFF5364@0.90:t=fill:enable='{graphic_enable}'"
+                        f",drawbox=x=w*0.14:y=h*0.60+h*0.19*(1-min(n/18,1)):w=w*0.18:h='h*0.19*min(n/18,1)':color=0xD9B66F@0.90:t=fill:enable='{graphic_enable}'"
+                        f",drawbox=x=w*0.40:y=h*0.48+h*0.31*(1-min(n/24,1)):w=w*0.18:h='h*0.31*min(n/24,1)':color=0x35C5D8@0.90:t=fill:enable='{graphic_enable}'"
+                        f",drawbox=x=w*0.66:y=h*0.34+h*0.45*(1-min(n/30,1)):w=w*0.18:h='h*0.45*min(n/30,1)':color=0xFF5364@0.90:t=fill:enable='{graphic_enable}'"
                     )
                 else:
+                    slide_x = "'-w*0.90+w*0.96*min(n/14,1)'"
                     visual_filter += (
-                        f",drawbox=x=w*0.06:y=h*0.12:w=w*0.88:h=h*0.25:"
+                        f",drawbox=x={slide_x}:y=h*0.12:w=w*0.88:h=h*0.25:"
                         f"color=0x101827@0.94:t=fill:enable='{graphic_enable}'"
                     )
+                text_x = "'-w*0.84+w*0.94*min(n/14,1)'" if graphic in {"notification", "message_reveal"} else "w*0.10"
                 visual_filter += (
                     f",drawtext=textfile={label_path.name}:fontcolor=white:"
                     f"fontsize={max(20, int(width * 0.022))}:line_spacing=12:"
-                    f"x=w*0.10:y=h*0.17:expansion=none:"
-                    f"enable='{graphic_enable}'"
+                    f"x={text_x}:y=h*0.17:expansion=none:"
+                    f"alpha='min((t-0.35)/0.35,1)':enable='{graphic_enable}'"
                 )
             if scene["title"]:
                 scene_title_path = job_dir / f"scene_{scene_number:02d}.txt"
@@ -361,5 +363,6 @@ def render_documentary_video(
         "aligned_scene_cuts": aligned_cut_count,
         "subtitle_timing": "estimated_word_weighted_karaoke",
         "caption_style": caption_style,
-        "render_style": "timed_scene_timeline_with_selectable_motion_graphics_and_animated_captions" if timeline else "navy_motion_background_with_animated_captions",
+        "render_style": "timed_scene_timeline_with_animated_motion_graphics_and_animated_captions" if timeline else "navy_motion_background_with_animated_captions",
+        "motion_graphics": sorted({scene.get("graphic", "none") for scene in timeline if scene.get("graphic", "none") != "none"}),
     }
