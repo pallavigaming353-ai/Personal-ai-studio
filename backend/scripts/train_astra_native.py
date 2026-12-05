@@ -10,6 +10,7 @@ import math
 import json
 import os
 import random
+import shutil
 import tempfile
 import re
 import time
@@ -34,6 +35,46 @@ def atomic_torch_save(payload, path: Path):
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
+
+
+def atomic_copy_file(source: Path, destination: Path):
+    """Atomically copy a checkpoint without loading its tensor state into RAM."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=f".{destination.name}.", suffix=".tmp", dir=destination.parent)
+    try:
+        with os.fdopen(fd, "wb") as target, source.open("rb") as original:
+            shutil.copyfileobj(original, target, length=1024 * 1024)
+            target.flush()
+            os.fsync(target.fileno())
+        os.replace(temporary, destination)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def promote_best_checkpoint(output: Path) -> dict:
+    """Make the lowest-validation-loss checkpoint the inference artifact."""
+    weights_path = output / "best_model.pt"
+    selection_path = output / "best_model_manifest.json"
+    if not weights_path.is_file() or not selection_path.is_file():
+        raise RuntimeError(
+            "No finite best-validation checkpoint was produced; refusing to publish model.pt"
+        )
+    try:
+        selection = json.loads(selection_path.read_text(encoding="utf-8"))
+        step = int(selection["step"])
+        validation_loss = float(selection["validation_loss"])
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+        raise RuntimeError(f"Best-checkpoint selection manifest is invalid: {exc}") from exc
+    if step < 1 or not math.isfinite(validation_loss):
+        raise RuntimeError("Best-checkpoint selection metadata is invalid")
+    atomic_copy_file(weights_path, output / "model.pt")
+    return {
+        "selected_checkpoint": "best_model.pt",
+        "selected_step": step,
+        "selected_validation_loss": validation_loss,
+        "selected_weights_sha256": sha256_file(output / "model.pt"),
+    }
 
 
 def atomic_write_json(payload, path: Path):
@@ -545,6 +586,8 @@ def main():
             atomic_write_json(config.to_dict(), output / "config.json")
             print(f"checkpoint step={step} validation_loss={validation_loss:.4f} best_validation_loss={best_validation_loss:.4f}")
 
+    selected_checkpoint = promote_best_checkpoint(output)
+
     if args.tokenizer == "bpe":
         tokenizer_manifest = {"type": "astra_bpe", "file": "astra_bpe.json", "sha256": _sha256(bpe_tokenizer_path), "vocab_size": tokenizer.vocab_size}
     else:
@@ -591,6 +634,10 @@ def main():
         "average_training_tokens_per_second": round(tokens_processed / max(time.perf_counter() - training_started, 1e-9), 3),
         "cuda_peak_memory_allocated_bytes": torch.cuda.max_memory_allocated(device) if device.type == "cuda" else None,
         "best_validation_loss": best_validation_loss if math.isfinite(best_validation_loss) else None,
+        "selected_checkpoint": selected_checkpoint["selected_checkpoint"],
+        "selected_checkpoint_step": selected_checkpoint["selected_step"],
+        "selected_checkpoint_validation_loss": selected_checkpoint["selected_validation_loss"],
+        "selected_checkpoint_weights_sha256": selected_checkpoint["selected_weights_sha256"],
         "validation_ratio": args.validation_ratio,
         "seed": args.seed,
         "checkpoint_format_version": CHECKPOINT_FORMAT_VERSION,
@@ -604,7 +651,10 @@ def main():
         "tokenizer": tokenizer_manifest,
         "weights_sha256": _sha256(output / "model.pt"),
         "training_manifest_sha256": _sha256(training_manifest_path),
-        "training_step": final_step,
+        "training_step": selected_checkpoint["selected_step"],
+        "latest_training_step": final_step,
+        "selection_metric": "lowest_validation_loss",
+        "selected_validation_loss": selected_checkpoint["selected_validation_loss"],
     }
     atomic_write_json(checkpoint_manifest, output / "checkpoint_manifest.json")
     print(f"Saved ASTRA Native checkpoint to {output}")
