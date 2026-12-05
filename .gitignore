@@ -20,6 +20,9 @@ dist/
 *.key
 
 # Local models, caches and generated work
+training_sources/
+training_prepared/
+training_corpus/
 models/
 .cache/
 workspaces/
