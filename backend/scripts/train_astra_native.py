@@ -71,6 +71,14 @@ def sample_batch(stream: torch.Tensor, labels: torch.Tensor, batch_size: int, se
     y = torch.stack([labels[start:start + sequence_length] for start in starts])
     return x, y
 
+def accumulation_window(step: int, start_step: int, final_step: int, accumulation: int):
+    """Return the start and size of the accumulation window containing step."""
+    if accumulation < 1 or not start_step < step <= final_step:
+        raise ValueError("Invalid training step or gradient accumulation")
+    window_start = start_step + ((step - start_step - 1) // accumulation) * accumulation + 1
+    window_size = min(accumulation, final_step - window_start + 1)
+    return window_start, window_size
+
 
 def encode_document(text: str, tokenizer: ByteTokenizer):
     """Encode role-marked text; compute loss only on assistant content and its EOS."""
@@ -250,16 +258,17 @@ def main():
     model.train()
     final_step = start_step + args.steps
     for step in range(start_step + 1, final_step + 1):
-        group_start = ((step - start_step - 1) // args.grad_accumulation) * args.grad_accumulation + start_step + 1
-        group_size = min(args.grad_accumulation, final_step - group_start + 1)
+        group_start, group_size = accumulation_window(
+            step, start_step, final_step, args.grad_accumulation
+        )
         batch, labels = sample_batch(train_stream, train_targets, args.batch_size, args.sequence_length)
-        if (step - 1) % args.grad_accumulation == 0:
+        if step == group_start:
             optimizer.zero_grad(set_to_none=True)
         loss = model(batch, labels=labels)["loss"]
         if not torch.isfinite(loss):
             raise RuntimeError(f"Non-finite training loss at step {step}; checkpoint not advanced")
         (loss / group_size).backward()
-        if (step - start_step) % args.grad_accumulation == 0 or step == final_step:
+        if step == group_start + group_size - 1:
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             if args.warmup_steps and step <= args.warmup_steps:
                 for group in optimizer.param_groups:
