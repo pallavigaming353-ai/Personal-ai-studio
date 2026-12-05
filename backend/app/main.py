@@ -421,6 +421,7 @@ async def render_video(
     sfx_volume: float = Form(default=0.65),
     sfx_start_seconds: float = Form(default=0.0),
     duck_music: bool = Form(default=True),
+    render_mode: str = Form(default="final", pattern="^(preview|final)$"),
 ):
     audio_name = Path(audio.filename or "narration.mp3").name
     audio_bytes = await audio.read(MAX_AUDIO_BYTES + 1)
@@ -465,11 +466,12 @@ async def render_video(
         sfx_volume,
         sfx_start_seconds,
         duck_music,
+        render_mode,
     )
     return FileResponse(
         output_path,
         media_type="video/mp4",
-        filename=f"ASTRA_Documentary_{metadata['aspect_ratio'].replace(':', 'x')}.mp4",
+        filename=f"ASTRA_Documentary_{metadata['render_mode']}_{metadata['aspect_ratio'].replace(':', 'x')}.mp4",
         headers={
             "X-ASTRA-Duration-Seconds": str(metadata["duration_seconds"]),
             "X-ASTRA-Subtitle-Timing": metadata["subtitle_timing"],
@@ -483,6 +485,8 @@ async def render_video(
             "X-ASTRA-Background-Music": str(metadata.get("background_music", False)).lower(),
             "X-ASTRA-Music-Ducking": str(metadata.get("music_ducking", False)).lower(),
             "X-ASTRA-Sound-Effect": str(metadata.get("sound_effect", False)).lower(),
+            "X-ASTRA-Render-Mode": metadata.get("render_mode", "final"),
+            "X-ASTRA-Resolution": metadata["resolution"],
         },
     )
 
