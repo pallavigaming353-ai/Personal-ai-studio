@@ -97,3 +97,54 @@ def test_video_render_accepts_scene_timeline_form_field(tmp_path, monkeypatch):
     assert response.status_code == 200
     assert response.headers["x-astra-scene-count"] == "1"
     assert response.content == b"timeline-mp4"
+
+
+def test_video_render_accepts_optional_music_and_sfx_tracks(tmp_path, monkeypatch):
+    output = tmp_path / "multitrack.mp4"
+    output.write_bytes(b"multitrack-mp4")
+    captured = {}
+
+    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style, background_music=None, sound_effect=None, music_volume=0.18, sfx_volume=0.65, sfx_start_seconds=0.0, duck_music=True):
+        captured.update({
+            "background_music": background_music,
+            "sound_effect": sound_effect,
+            "music_volume": music_volume,
+            "sfx_volume": sfx_volume,
+            "sfx_start_seconds": sfx_start_seconds,
+            "duck_music": duck_music,
+        })
+        return output, {
+            "duration_seconds": 2.0,
+            "aspect_ratio": "16:9",
+            "subtitle_timing": "estimated_word_weighted_karaoke",
+            "caption_style": "cinematic",
+            "render_style": "multitrack_audio",
+            "visual_assets": 0,
+            "scene_count": 0,
+        }
+
+    monkeypatch.setattr("app.main.render_documentary_video", fake_render)
+    response = client.post(
+        "/api/video/render",
+        files=[
+            ("audio", ("voice.mp3", b"voice", "audio/mpeg")),
+            ("background_music", ("music.mp3", b"music-bytes", "audio/mpeg")),
+            ("sound_effect", ("alert.wav", b"effect-bytes", "audio/wav")),
+        ],
+        data={
+            "script": "A verified test script.",
+            "music_volume": "0.22",
+            "sfx_volume": "0.75",
+            "sfx_start_seconds": "1.2",
+            "duck_music": "true",
+        },
+    )
+
+    assert response.status_code == 200
+    assert captured["background_music"] == (b"music-bytes", "music.mp3")
+    assert captured["sound_effect"] == (b"effect-bytes", "alert.wav")
+    assert captured["music_volume"] == 0.22
+    assert captured["sfx_volume"] == 0.75
+    assert captured["sfx_start_seconds"] == 1.2
+    assert captured["duck_music"] is True
+    assert response.headers["x-astra-background-music"] == "false"
