@@ -346,7 +346,10 @@ def render_documentary_video(
             transition_names = {"fade": "fade", "wipeleft": "wipeleft", "dissolve": "dissolve", "cut": "fade"}
             for scene_index in range(1, len(timeline)):
                 transition = timeline[scene_index].get("transition", "cut")
-                transition_duration = 0.001 if transition == "cut" else 0.35
+                scene_duration = timeline[scene_index]["end_seconds"] - timeline[scene_index]["start_seconds"]
+                transition_duration = 0.001 if transition == "cut" else max(
+                    0.001, min(0.35, composite_duration * 0.4, scene_duration * 0.4)
+                )
                 offset = max(0.0, composite_duration - transition_duration)
                 next_label = f"transition{scene_index}"
                 filter_parts.append(
@@ -355,7 +358,6 @@ def render_documentary_video(
                     f"offset={offset:.3f}[{next_label}]"
                 )
                 current_label = f"[{next_label}]"
-                scene_duration = timeline[scene_index]["end_seconds"] - timeline[scene_index]["start_seconds"]
                 composite_duration += scene_duration - transition_duration
                 padding_duration += transition_duration
             filter_parts.append(
