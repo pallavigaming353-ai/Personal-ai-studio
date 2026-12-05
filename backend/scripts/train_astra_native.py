@@ -56,20 +56,101 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def sample_batch(stream: torch.Tensor, labels: torch.Tensor, batch_size: int, sequence_length: int):
-    max_start = len(stream) - sequence_length - 1
-    starts = []
-    attempts = 0
-    while len(starts) < batch_size and attempts < batch_size * 100:
-        start = int(torch.randint(0, max_start + 1, (1,)).item())
-        if torch.any(labels[start + 1:start + sequence_length + 1] != -100):
-            starts.append(start)
-        attempts += 1
-    if len(starts) != batch_size:
-        raise ValueError("Not enough assistant-target tokens to sample a training batch")
+def sample_batch(stream: torch.Tensor, labels: torch.Tensor, batch_size: int, sequence_length: int,
+                 document_spans: list[tuple[int, int]] | None = None,
+                 script_buckets: dict[str, list[int]] | None = None):
+    """Sample within document boundaries; optionally balance dominant Unicode scripts."""
+    if document_spans:
+        usable = [index for index, (start, end) in enumerate(document_spans)
+                  if end - start > sequence_length + 1]
+        if not usable:
+            raise ValueError("No document is long enough for the requested sequence length")
+        buckets = {name: [index for index in indices if index in usable]
+                   for name, indices in (script_buckets or {}).items()}
+        buckets = {name: indices for name, indices in buckets.items() if indices}
+        starts = []
+        for _ in range(batch_size):
+            if buckets:
+                names = sorted(buckets)
+                selected_script = names[int(torch.randint(0, len(names), (1,)).item())]
+                doc_index = buckets[selected_script][int(torch.randint(0, len(buckets[selected_script]), (1,)).item())]
+            else:
+                doc_index = usable[int(torch.randint(0, len(usable), (1,)).item())]
+            doc_start, doc_end = document_spans[doc_index]
+            max_start = doc_end - sequence_length - 1
+            found = None
+            for _attempt in range(100):
+                candidate = int(torch.randint(doc_start, max_start + 1, (1,)).item())
+                if torch.any(labels[candidate + 1:candidate + sequence_length + 1] != -100):
+                    found = candidate
+                    break
+            if found is None:
+                raise ValueError("Could not sample supervised targets within a document")
+            starts.append(found)
+    else:
+        max_start = len(stream) - sequence_length - 1
+        starts = []
+        attempts = 0
+        while len(starts) < batch_size and attempts < batch_size * 100:
+            start = int(torch.randint(0, max_start + 1, (1,)).item())
+            if torch.any(labels[start + 1:start + sequence_length + 1] != -100):
+                starts.append(start)
+            attempts += 1
+        if len(starts) != batch_size:
+            raise ValueError("Not enough assistant-target tokens to sample a training batch")
     x = torch.stack([stream[start:start + sequence_length] for start in starts])
     y = torch.stack([labels[start:start + sequence_length] for start in starts])
     return x, y
+
+
+def make_mapped_stream(documents, tokenizer, cache_path: Path):
+    """Tokenize documents to an int64 disk cache and return read-only memory-mapped tensors."""
+    from array import array
+    if array("q").itemsize != 8:
+        raise RuntimeError("ASTRA token cache requires 64-bit signed integers")
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    token_path = cache_path.with_suffix(".tokens.bin")
+    target_path = cache_path.with_suffix(".targets.bin")
+    spans, script_buckets = [], {}
+    token_count = 0
+    with token_path.open("wb") as token_file, target_path.open("wb") as target_file:
+        for document_index, (_, text) in enumerate(documents):
+            ids, target_ids = encode_document(text, tokenizer)
+            if len(ids) != len(target_ids):
+                raise RuntimeError("Token/target length mismatch while building cache")
+            start = token_count
+            token_array, target_array = array("q", ids), array("q", target_ids)
+            token_array.tofile(token_file)
+            target_array.tofile(target_file)
+            token_count += len(ids)
+            spans.append((start, token_count))
+            from scripts.prepare_astra_corpus import script_counts
+            counts = script_counts(text)
+            dominant = max(counts, key=counts.get) if counts else "other"
+            script_buckets.setdefault(dominant, []).append(document_index)
+        token_file.flush()
+        target_file.flush()
+        os.fsync(token_file.fileno())
+        os.fsync(target_file.fileno())
+    if token_count == 0:
+        raise ValueError("Tokenized corpus is empty")
+    tokens = torch.from_file(str(token_path), shared=False, size=token_count, dtype=torch.long)
+    targets = torch.from_file(str(target_path), shared=False, size=token_count, dtype=torch.long)
+    return tokens, targets, spans, script_buckets
+
+
+def learning_rate_at_step(step: int, total_steps: int, base_lr: float,
+                          warmup_steps: int, min_lr_ratio: float = 0.1) -> float:
+    """Linear warmup followed by cosine decay to a configurable floor."""
+    if total_steps < 1 or step < 1 or step > total_steps:
+        raise ValueError("Invalid scheduler step")
+    if not 0.0 <= min_lr_ratio <= 1.0:
+        raise ValueError("min_lr_ratio must be between 0 and 1")
+    if warmup_steps and step <= warmup_steps:
+        return base_lr * step / warmup_steps
+    decay_steps = max(1, total_steps - warmup_steps)
+    progress = min(1.0, max(0.0, (step - warmup_steps) / decay_steps))
+    return base_lr * (min_lr_ratio + (1.0 - min_lr_ratio) * 0.5 * (1.0 + math.cos(math.pi * progress)))
 
 def accumulation_window(step: int, start_step: int, final_step: int, accumulation: int):
     """Return the start and size of the accumulation window containing step."""
