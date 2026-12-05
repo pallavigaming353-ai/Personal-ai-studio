@@ -242,6 +242,10 @@ async function refreshStatus(){
 async function copyText(text){if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(text);return}const area=document.createElement('textarea');area.value=text;area.style.position='fixed';area.style.opacity='0';document.body.append(area);area.select();const ok=document.execCommand('copy');area.remove();if(!ok)throw new Error('Clipboard unavailable')}
 function addBubble(role,text){const log=$('chatLog');const empty=log.querySelector('.empty-state');if(empty)empty.remove();const bubble=document.createElement('div');bubble.className='bubble '+role;const label=document.createElement('div');label.className='bubble-label';label.textContent=role==='user'?'YOU':'ASTRA';const body=document.createElement('div');body.textContent=text;bubble.append(label,body);if(role==='assistant'){const copy=document.createElement('button');copy.type='button';copy.className='copy-btn';copy.textContent='⧉ Copy';copy.addEventListener('click',async()=>{try{await copyText(body.textContent);copy.textContent='✓ Copied';setTimeout(()=>copy.textContent='⧉ Copy',1600)}catch(e){copy.textContent='Copy failed'}});bubble.append(copy)}log.append(bubble);log.scrollTop=log.scrollHeight;return body}
 function showEmptyChat(message='Start a conversation with ASTRA.'){ $('chatLog').replaceChildren(); const empty=document.createElement('div');empty.className='empty-state';const symbol=document.createElement('div');symbol.className='empty-symbol';symbol.textContent='✳';const h=document.createElement('h3');h.textContent='What are we working on?';const p=document.createElement('p');p.textContent=message;empty.append(symbol,h,p);$('chatLog').append(empty); }
+const CHAT_CACHE_KEY='astraChatCacheV1';
+function readChatCache(){try{return JSON.parse(storageGet(CHAT_CACHE_KEY)||'{}')}catch{return {}}}
+function cacheChatTurn(conversationId,role,content,title){if(!conversationId||!content)return;const cache=readChatCache();const item=cache[conversationId]||{id:conversationId,title:title||'New chat',turns:[]};item.title=title||item.title||'New chat';item.updatedAt=new Date().toISOString();item.turns.push({role,content,created_at:item.updatedAt});item.turns=item.turns.slice(-200);cache[conversationId]=item;const ids=Object.keys(cache).sort((a,b)=>(cache[b].updatedAt||'').localeCompare(cache[a].updatedAt||''));ids.slice(100).forEach(id=>delete cache[id]);storageSet(CHAT_CACHE_KEY,JSON.stringify(cache));}
+function renderCachedConversation(id){const item=readChatCache()[id];if(!item)return false;currentConversationId=id;$('conversationTitle').textContent=item.title||'Chat (local copy)';$('chatLog').replaceChildren();item.turns.forEach(turn=>addBubble(turn.role,turn.content));$('chatStatus').textContent='Showing browser-saved copy · server history is currently unavailable';return true;}
 function safeText(value){return String(value||'').replace(/[<>]/g,'')}
 function renderProjects(){
  const root=$('projectList');root.replaceChildren();
@@ -262,7 +266,7 @@ async function loadWorkspace(){
 }
 async function openConversation(id){
  try{const data=await request('/api/conversations/'+encodeURIComponent(id));currentConversationId=id;storageSet('astraConversationId',id);$('conversationTitle').textContent=data.title||'Chat';$('conversationProject').value=data.project_id||'';$('chatLog').replaceChildren();if(!data.turns.length)showEmptyChat();data.turns.forEach(turn=>addBubble(turn.role,turn.content));renderHistory();$('chatStatus').textContent='Conversation loaded · '+data.turns.length+' messages'}
- catch(err){$('chatStatus').textContent='Could not open conversation: '+err.message}
+ catch(err){if(!renderCachedConversation(id))$('chatStatus').textContent='Could not open conversation: '+err.message}
 }
 async function startNewChat(){
  try{const data=await request('/api/conversations',{title:'New chat',project_id:activeProjectFilter||null});currentConversationId=data.id;storageSet('astraConversationId',currentConversationId);$('conversationTitle').textContent='New chat';$('conversationProject').value=data.project_id||'';showEmptyChat('A new saved conversation is ready.');await loadWorkspace();$('chatInput').focus()}
@@ -280,8 +284,9 @@ async function sendChat(){
  const message=$('chatInput').value.trim();if(!message||busy)return;busy=true;$('sendChat').disabled=true;$('chatInput').disabled=true;
  addBubble('user',message);$('chatInput').value='';resizeChatInput();const responseBody=addBubble('assistant','Thinking…');
  try{if(!currentConversationId){const created=await request('/api/conversations',{title:'New chat',project_id:activeProjectFilter||null});currentConversationId=created.id;storageSet('astraConversationId',currentConversationId)}
- const data=await request('/api/chat',{message,model:$('modelSelect').value||null,conversation_id:currentConversationId});currentConversationId=data.conversation_id;storageSet('astraConversationId',currentConversationId);responseBody.textContent=data.answer||'The model returned an empty response.';$('conversationTitle').textContent=message.replace(/\\s+/g,' ').slice(0,72);await loadWorkspace()
- }catch(e){responseBody.textContent='Unable to get a model response. '+e.message}
+ cacheChatTurn(currentConversationId,'user',message,message.replace(/\\s+/g,' ').slice(0,72)||'New chat');
+ const data=await request('/api/chat',{message,model:$('modelSelect').value||null,conversation_id:currentConversationId});currentConversationId=data.conversation_id;storageSet('astraConversationId',currentConversationId);responseBody.textContent=data.answer||'The model returned an empty response.';cacheChatTurn(currentConversationId,'assistant',responseBody.textContent,message.replace(/\\s+/g,' ').slice(0,72)||'New chat');$('conversationTitle').textContent=message.replace(/\\s+/g,' ').slice(0,72);await loadWorkspace()
+ }catch(e){responseBody.textContent='Unable to get a model response. '+e.message;if(currentConversationId)cacheChatTurn(currentConversationId,'assistant','[No response saved] '+e.message);}
  finally{busy=false;$('sendChat').disabled=false;$('chatInput').disabled=false;$('chatInput').focus()}
 }
 $('sendChat').addEventListener('click',sendChat);$('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendChat()}});
