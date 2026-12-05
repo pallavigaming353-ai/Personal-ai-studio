@@ -5,6 +5,7 @@ from fastapi import HTTPException
 
 from app.scene_timeline import build_scene_timeline
 from app.video import align_scene_timeline_to_silence
+from app.captions import build_animated_ass
 
 
 def test_scene_timeline_resolves_last_scene_to_remaining_audio():
@@ -98,3 +99,28 @@ def test_scene_timing_keeps_estimated_boundary_when_no_silence_is_nearby():
 
     assert count == 0
     assert aligned == timeline
+
+
+def test_animated_captions_have_stable_layout_karaoke_and_transitions():
+    ass = build_animated_ass("The OTP scam uses a fake bank link.", 8.0, "16:9", "cinematic")
+
+    assert "PlayResX: 1920" in ass
+    assert "Alignment" not in ass.split("[Events]")[0] or "Style: Default" in ass
+    assert "\\kf" in ass
+    assert "\\fad(110,100)" in ass
+    assert "\\t(0,140" in ass
+    assert "&H006FB6D9" in ass
+
+
+def test_caption_styles_and_portrait_safe_area():
+    ass = build_animated_ass("AI fraud alert. Verify every link.", 6.0, "9:16", "breaking_news")
+
+    assert "PlayResY: 1920" in ass
+    assert "MarginV, Encoding" in ass
+    assert "220,1" in ass
+    assert "&H007777FF" in ass
+
+
+def test_invalid_caption_style_is_rejected():
+    with pytest.raises(ValueError):
+        build_animated_ass("A test caption.", 3.0, "16:9", "neon_rainbow")
