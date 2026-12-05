@@ -219,3 +219,29 @@ def test_background_music_ducking_and_sfx_are_mixed_into_mp4(tmp_path, monkeypat
     assert probe.returncode == 0, probe.stderr
     assert "codec_name=aac" in probe.stdout
 
+
+
+@pytest.mark.skipif(
+    not shutil.which("ffmpeg") or not shutil.which("ffprobe"),
+    reason="FFmpeg and FFprobe are required for the local renderer integration test.",
+)
+def test_preview_mode_renders_half_resolution_mp4(tmp_path, monkeypatch):
+    audio_path = tmp_path / "preview-narration.mp3"
+    generated = subprocess.run(
+        [
+            shutil.which("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "sine=frequency=660:duration=1.5",
+            "-codec:a", "libmp3lame", str(audio_path),
+        ],
+        capture_output=True, text=True, check=False, timeout=30,
+    )
+    assert generated.returncode == 0, generated.stderr
+    monkeypatch.setattr(video, "VIDEO_JOBS_DIR", tmp_path / "preview-jobs")
+    output_path, metadata = video.render_documentary_video(
+        audio_path.read_bytes(), audio_path.name,
+        "A low resolution preview integration test.",
+        render_mode="preview",
+    )
+    assert output_path.exists()
+    assert metadata["render_mode"] == "preview"
+    assert metadata["resolution"] == "960x540"
