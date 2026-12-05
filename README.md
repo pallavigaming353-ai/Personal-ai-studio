@@ -197,13 +197,14 @@ GitHub Actions also runs the backend test suite on pushes and pull requests to t
 
 ## Website interface
 
-The first website milestone is a responsive, same-origin workspace with four views:
-- Overview dashboard.
-- AI Assistant with session-only chat display and server-side model selection.
-- Decode Cyber Crime Documentary Studio for research-brief, script, scene-plan, Shorts and SEO drafts.
-- System status for API and Ollama connectivity.
+The website is a responsive, mobile-accessible workspace with a simplified ChatGPT-style layout:
+- A persistent, text-labelled top navigation: **Chat**, **Work** and **Settings**. These names remain visible on mobile; navigation does not depend on icon-only buttons.
+- Chat is the default landing view, with a conversation-history sidebar, project folders and a focused message composer.
+- Work opens the Decode Cyber Crime Documentary Studio.
+- Settings contains backend connection and runtime diagnostics.
+- Chat history is stored by the backend in local SQLite; the browser restores the last active conversation.
 
-The browser does not persist chat history in this milestone. The backend remains the source of model configuration. If Ollama is unreachable from the backend runtime, model actions return an actionable error; the website itself and health endpoint can still load.
+The backend remains the source of model configuration. If Ollama is unreachable from the backend runtime, model actions return an actionable error; the website itself and health endpoint can still load.
 
 ### Laptop quick start
 
@@ -330,7 +331,7 @@ The environment template is `backend/.env.example`; copy it to `.env` and set `O
 
 ## ChatGPT-style workspace navigation
 
-The web UI now provides a conversation workspace with:
+The web UI now provides a persistent text-labelled **Chat / Work / Settings** top navigation. Chat opens by default; Work opens the documentary production workspace; Settings contains runtime and backend connection controls. The conversation workspace includes:
 - Persistent chat history backed by local SQLite, including conversation titles and full turn retrieval.
 - New chat creation and switching between previous conversations.
 - Project folders that can be created, used to filter chats, and assigned to or removed from conversations.
