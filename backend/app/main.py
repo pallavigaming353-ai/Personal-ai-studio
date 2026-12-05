@@ -41,6 +41,7 @@ from .approval_store import initialize_approval_store
 from .approvals import router as approvals_router
 from .evidence_store import initialize_evidence_store
 from .evidence import router as evidence_router
+from .research_api import router as research_router
 
 settings = get_settings()
 
@@ -324,3 +325,4 @@ from .verification import router as verification_router
 app.include_router(verification_router)
 app.include_router(approvals_router)
 app.include_router(evidence_router)
+app.include_router(research_router)
