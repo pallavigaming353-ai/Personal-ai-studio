@@ -9,7 +9,7 @@ def test_video_render_returns_mp4_and_metadata_headers(tmp_path, monkeypatch):
     output = tmp_path / "rendered.mp4"
     output.write_bytes(b"fake-mp4-content")
 
-    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style):
+    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style, background_music=None, sound_effect=None, music_volume=0.18, sfx_volume=0.65, sfx_start_seconds=0.0, duck_music=True):
         assert audio_bytes == b"fake-audio"
         assert audio_name == "voice.mp3"
         assert script == "A verified test script."
@@ -63,7 +63,7 @@ def test_video_render_accepts_scene_timeline_form_field(tmp_path, monkeypatch):
     output = tmp_path / "timeline-render.mp4"
     output.write_bytes(b"timeline-mp4")
 
-    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style):
+    def fake_render(audio_bytes, audio_name, script, title, aspect_ratio, visuals, scene_timeline_json, caption_style, background_music=None, sound_effect=None, music_volume=0.18, sfx_volume=0.65, sfx_start_seconds=0.0, duck_music=True):
         assert scene_timeline_json == '[{"asset_index":0,"duration_seconds":null,"title":"Opening","motion":"slow_zoom"}]'
         assert len(visuals) == 1
         assert caption_style == "cinematic"
