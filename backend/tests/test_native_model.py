@@ -276,3 +276,48 @@ def test_checkpoint_loader_rejects_architecture_manifest_mismatch(tmp_path):
 
     with pytest.raises(NativeModelUnavailable, match="architecture manifest"):
         load_native_model(tmp_path)
+
+
+
+def test_astra_bpe_tokenizer_round_trips_hindi_english_and_mixed_scripts(tmp_path):
+    from app.native_model import ASTRABPETokenizer
+    samples = [
+        "नमस्ते भारत — ASTRA की अपनी भाषा तकनीक",
+        "Cyber सुरक्षा और AI agents",
+        "தமிழ் తెలుగు বাংলা ગુજરાતી मराठी",
+        "Hello, दुनिया! नमस्कार 🚀",
+    ]
+    tokenizer = ASTRABPETokenizer.train(samples * 4, vocab_size=420)
+    assert tokenizer.vocab_size >= 259
+    for sample in samples:
+        encoded = tokenizer.encode(sample)
+        assert encoded[0] == 257 and encoded[-1] == 258
+        assert tokenizer.decode(encoded) == sample
+    assert any(token_id >= 259 for token_id in tokenizer.encode(samples[0], False))
+
+
+def test_astra_bpe_tokenizer_save_load_is_reproducible(tmp_path):
+    from app.native_model import ASTRABPETokenizer
+    corpus = ["नमस्ते ASTRA", "नमस्ते ASTRA", "hello world", "hello world"]
+    tokenizer = ASTRABPETokenizer.train(corpus, vocab_size=380)
+    path = tmp_path / "astra_bpe.json"
+    tokenizer.save(path)
+    restored = ASTRABPETokenizer.load(path)
+    for sample in corpus + ["अनदेखा Unicode 字"]:
+        assert restored.encode(sample) == tokenizer.encode(sample)
+        assert restored.decode(restored.encode(sample)) == sample
+
+
+def test_astra_bpe_tokenizer_rejects_corrupt_merge_references(tmp_path):
+    import json
+    from app.native_model import ASTRABPETokenizer, NativeModelUnavailable
+    path = tmp_path / "bad.json"
+    path.write_text(json.dumps({
+        "format": "astra-bpe-v1",
+        "base_vocab_size": 259,
+        "vocab_size": 260,
+        "special_tokens": {"pad": 256, "bos": 257, "eos": 258},
+        "merges": [[259, 1]],
+    }), encoding="utf-8")
+    with pytest.raises(NativeModelUnavailable, match="invalid token reference"):
+        ASTRABPETokenizer.load(path)
