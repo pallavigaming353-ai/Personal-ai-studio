@@ -163,7 +163,7 @@ def decide_request(request_id: str, *, approve: bool, actor_id: str = "local-use
     raw_token = secrets.token_urlsafe(32) if approve else None
     token_id = str(uuid.uuid4()) if approve else None
     now = _now()
-    with _connect() as db:
+    with _db() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM approval_requests WHERE id=?", (request_id,)).fetchone()
         if not row:
@@ -201,7 +201,7 @@ def decide_request(request_id: str, *, approve: bool, actor_id: str = "local-use
 
 def revoke_token(token_id: str, actor_id: str = "local-user") -> bool:
     now = _iso(_now())
-    with _connect() as db:
+    with _db() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute(
             """SELECT t.request_id,r.action_type FROM approval_tokens t
@@ -233,7 +233,7 @@ def consume_token(*, raw_token: str, action_type: str, target: str,
     digest = parameters_digest(parameters)
     token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     now = _now()
-    with _connect() as db:
+    with _db() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute(
             """SELECT t.*,r.action_type,r.target,r.parameters_sha256,r.scope_json,r.status,r.id AS rid
