@@ -42,9 +42,10 @@ def estimate_training_memory(vocab_size: int, d_model: int, layers: int,
         raise ValueError("dtype must be fp32, fp16 or bf16")
     params = parameter_count(vocab_size, d_model, layers, heads, kv_heads)
     bytes_per_param = 4 if dtype == "fp32" else 2
-    # FP32 AdamW master weights + gradients + two FP32 optimizer moments.
+    # FP32 model parameters, gradients and two FP32 AdamW optimizer moments.
     parameter_bytes = params * 4
-    gradient_bytes = params * bytes_per_param
+    # Autocast keeps model parameters and their gradients in FP32 in this trainer.
+    gradient_bytes = params * 4
     optimizer_bytes = params * 8
     # Approximation for retained activations; attention workspaces can add more.
     activation_bytes = int(batch_size * sequence_length * d_model * layers *
