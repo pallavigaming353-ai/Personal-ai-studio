@@ -44,7 +44,7 @@ Optional operator-authored prompt checks use JSONL records such as:
 {"id":"hindi_001","prompt":"SIM swap fraud ko Hindi mein samjhao.","expected_contains":["SIM"],"forbidden_contains":["guaranteed"]}
 ```
 
-Run them with `--cases ./evaluation_cases.jsonl --max-new-tokens 96`. These substring checks are transparent smoke tests only. They are not validated reasoning, factuality, safety or instruction-following benchmarks. The separate benchmark manifest in `app/evaluation.py` provides human-review criteria; ASTRA must never grade its own answers.
+Run them with `--cases ./evaluation_cases.jsonl --max-new-tokens 96`. To generate responses for ASTRA's built-in reasoning, coding, cybersecurity, grounding, multilingual and instruction-following cases for independent review, add `--human-review-benchmark`. The report stores each response beside reviewer criteria and leaves every review as `NOT_REVIEWED`; the model never grades itself. These substring checks are transparent smoke tests only. They are not validated reasoning, factuality, safety or instruction-following benchmarks. The separate benchmark manifest in `app/evaluation.py` provides human-review criteria; ASTRA must never grade its own answers.
 
 A low perplexity does not establish factual accuracy, reasoning ability, safe behaviour or production readiness. Keep evaluation reports with the checkpoint and review generated answers independently.
 
