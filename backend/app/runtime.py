@@ -1,73 +1,92 @@
-"""Provider-independent model runtime for ASTRA.
-
-Cloud providers use the OpenAI-compatible Chat Completions contract.
-No automatic provider fallback is performed: this prevents unexpected
-provider usage or charges.
-"""
+"""Local-first runtime. ASTRA Native is the default and has no API dependency."""
+import asyncio
 import httpx
 
 from .config import get_settings
 from .ollama import OllamaError, chat as ollama_chat, list_models as ollama_list_models
+from .native_model import NativeModelUnavailable, generate_local
+
+
+def _native_prompt(messages: list[dict[str, str]]) -> str:
+    parts = []
+    for message in messages:
+        role = message.get("role", "user").strip().upper()
+        content = message.get("content", "")
+        parts.append(f"<|{role}|>\n{content}\n")
+    parts.append("<|ASSISTANT|>\n")
+    return "\n".join(parts)
 
 
 async def list_models() -> dict:
     settings = get_settings()
     provider = settings.model_provider.strip().lower()
+    if provider == "astra_native":
+        from pathlib import Path
+        trained = (Path(settings.native_model_dir) / "config.json").is_file()
+        return {
+            "models": [{"name": "ASTRA Native", "model": "astra-native"}],
+            "provider": "astra_native",
+            "ready": trained,
+            "status": "trained_checkpoint_available" if trained else "training_required",
+        }
     if provider == "ollama":
         return await ollama_list_models()
     if provider == "openai_compatible":
         if not settings.compatible_api_key:
-            raise OllamaError(
-                "Cloud model provider is selected but its API key is not configured."
-            )
+            raise OllamaError("Cloud model provider is selected but its API key is not configured.")
         return {
             "models": [{"name": settings.compatible_model, "model": settings.compatible_model}],
             "provider": "openai_compatible",
         }
-    raise OllamaError("Unsupported ASTRA model provider. Use ollama or openai_compatible.")
+    raise OllamaError("Unsupported ASTRA model provider.")
 
 
 async def chat(messages: list[dict[str, str]], model: str | None = None) -> str:
     settings = get_settings()
     provider = settings.model_provider.strip().lower()
+    if provider == "astra_native":
+        if model not in (None, "astra-native"):
+            raise OllamaError("Requested model does not match ASTRA Native.")
+        try:
+            prompt = _native_prompt(messages)
+            return await asyncio.to_thread(
+                generate_local, prompt, settings.native_model_dir,
+                settings.model_max_output_tokens,
+            )
+        except NativeModelUnavailable as exc:
+            raise OllamaError(str(exc)) from exc
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise OllamaError("ASTRA Native inference failed. Check its local checkpoint and configuration.") from exc
+
     configured_model = (
         settings.ollama_model if provider == "ollama"
         else settings.compatible_model if provider == "openai_compatible"
         else None
     )
     if configured_model is None:
-        raise OllamaError("Unsupported ASTRA model provider. Use ollama or openai_compatible.")
+        raise OllamaError("Unsupported ASTRA model provider.")
     if model is not None and model != configured_model:
         raise OllamaError(
             "Requested model is not the configured model for this provider. "
-            "Change the server-side model setting explicitly to avoid unintended provider usage."
+            "Change the server-side model setting explicitly."
         )
     if provider == "ollama":
         return await ollama_chat(messages, configured_model)
-    if provider != "openai_compatible":
-        raise OllamaError("Unsupported ASTRA model provider. Use ollama or openai_compatible.")
     if not settings.compatible_api_key:
-        raise OllamaError(
-            "Cloud model provider is selected but its API key is not configured."
-        )
+        raise OllamaError("Cloud model provider is selected but its API key is not configured.")
 
     endpoint = settings.compatible_api_base_url.rstrip("/") + "/chat/completions"
     payload = {
-        "model": configured_model,
-        "messages": messages,
-        "temperature": settings.model_temperature,
-        "top_p": settings.model_top_p,
-        "stream": False,
-        "max_tokens": settings.model_max_output_tokens,
+        "model": configured_model, "messages": messages,
+        "temperature": settings.model_temperature, "top_p": settings.model_top_p,
+        "stream": False, "max_tokens": settings.model_max_output_tokens,
     }
     try:
         async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
             response = await client.post(
                 endpoint,
-                headers={
-                    "Authorization": f"Bearer {settings.compatible_api_key}",
-                    "Content-Type": "application/json",
-                },
+                headers={"Authorization": f"Bearer {settings.compatible_api_key}",
+                         "Content-Type": "application/json"},
                 json=payload,
             )
             if response.status_code == 401:
