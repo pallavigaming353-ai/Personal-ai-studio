@@ -124,3 +124,82 @@ def test_human_review_benchmark_captures_answers_without_self_grading():
     assert report["case_count"] >= 5
     assert all(case["review"]["status"] == "NOT_REVIEWED" for case in report["cases"])
     assert all(case["human_review_criteria"] for case in report["cases"])
+
+
+def _write_hash_bound_evaluation_fixture(tmp_path):
+    import hashlib
+    import json
+
+    def digest(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    corpus = tmp_path / "corpus"
+    model = tmp_path / "model"
+    (corpus / "train").mkdir(parents=True)
+    (corpus / "validation").mkdir(parents=True)
+    model.mkdir()
+    train_file = corpus / "train" / "train.txt"
+    validation_file = corpus / "validation" / "validation.txt"
+    train_file.write_text("training document text", encoding="utf-8")
+    validation_file.write_text("held out validation document", encoding="utf-8")
+    prepared = {
+        "format": "astra-prepared-corpus-v1",
+        "prepared_files": [
+            {"path": "train/train.txt", "sha256": digest(train_file)},
+            {"path": "validation/validation.txt", "sha256": digest(validation_file)},
+        ],
+    }
+    prepared_path = corpus / "prepared_manifest.json"
+    prepared_path.write_text(json.dumps(prepared), encoding="utf-8")
+    quality_path = corpus / "quality_report.json"
+    quality_path.write_text(json.dumps({
+        "format": "astra-corpus-quality-report-v1",
+        "prepared_manifest_sha256": digest(prepared_path),
+        "status": "APPROVED",
+        "rights_attested_by_operator": True,
+        "blockers": [],
+    }), encoding="utf-8")
+    training_path = model / "training_manifest.json"
+    training_path.write_text(json.dumps({
+        "prepared_manifest_sha256": digest(prepared_path),
+        "quality_report_sha256": digest(quality_path),
+        "corpus_files": [
+            {"relative_path": "train/train.txt", "sha256": digest(train_file)},
+            {"relative_path": "validation/validation.txt", "sha256": digest(validation_file)},
+        ],
+    }), encoding="utf-8")
+    (model / "checkpoint_manifest.json").write_text(json.dumps({
+        "training_manifest_sha256": digest(training_path),
+    }), encoding="utf-8")
+    return corpus, model, training_path
+
+
+def test_evaluator_accepts_only_exact_hash_bound_validation_corpus(tmp_path):
+    pytest.importorskip("torch")
+    from scripts.evaluate_astra_native import verify_evaluation_corpus
+
+    corpus, model, _ = _write_hash_bound_evaluation_fixture(tmp_path)
+    prepared, quality, training = verify_evaluation_corpus(corpus, model)
+    assert prepared["format"] == "astra-prepared-corpus-v1"
+    assert quality["status"] == "APPROVED"
+    assert len(training["corpus_files"]) == 2
+
+
+def test_evaluator_rejects_modified_training_provenance_manifest(tmp_path):
+    pytest.importorskip("torch")
+    from scripts.evaluate_astra_native import verify_evaluation_corpus
+
+    corpus, model, training_path = _write_hash_bound_evaluation_fixture(tmp_path)
+    training_path.write_text('{"tampered":true}', encoding="utf-8")
+    with pytest.raises(ValueError, match="provenance manifest failed"):
+        verify_evaluation_corpus(corpus, model)
+
+
+def test_evaluator_rejects_modified_held_out_validation_file(tmp_path):
+    pytest.importorskip("torch")
+    from scripts.evaluate_astra_native import verify_evaluation_corpus
+
+    corpus, model, _ = _write_hash_bound_evaluation_fixture(tmp_path)
+    (corpus / "validation" / "validation.txt").write_text("changed held out text", encoding="utf-8")
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        verify_evaluation_corpus(corpus, model)
