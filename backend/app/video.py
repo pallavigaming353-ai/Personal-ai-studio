@@ -335,11 +335,36 @@ def render_documentary_video(
                     "x=70:y=h*0.78:box=1:boxcolor=0x101827@0.78:"
                     "boxborderw=18:shadowcolor=black@0.5:shadowx=2:shadowy=2"
                 )
+            visual_filter += ",format=yuv420p,settb=AVTB"
             filter_parts.append(f"[{scene_number}:v]{visual_filter}[{label}]")
             scene_labels.append(f"[{label}]")
-        filter_parts.append(
-            "".join(scene_labels) + f"concat=n={len(timeline)}:v=1:a=0[rawbase]"
-        )
+        transitions = [scene.get("transition", "cut") for scene in timeline[1:]]
+        if any(transition != "cut" for transition in transitions):
+            current_label = scene_labels[0]
+            composite_duration = timeline[0]["end_seconds"] - timeline[0]["start_seconds"]
+            padding_duration = 0.0
+            transition_names = {"fade": "fade", "wipeleft": "wipeleft", "dissolve": "dissolve", "cut": "fade"}
+            for scene_index in range(1, len(timeline)):
+                transition = timeline[scene_index].get("transition", "cut")
+                transition_duration = 0.001 if transition == "cut" else 0.35
+                offset = max(0.0, composite_duration - transition_duration)
+                next_label = f"transition{scene_index}"
+                filter_parts.append(
+                    f"{current_label}{scene_labels[scene_index]}xfade="
+                    f"transition={transition_names[transition]}:duration={transition_duration:.3f}:"
+                    f"offset={offset:.3f}[{next_label}]"
+                )
+                current_label = f"[{next_label}]"
+                scene_duration = timeline[scene_index]["end_seconds"] - timeline[scene_index]["start_seconds"]
+                composite_duration += scene_duration - transition_duration
+                padding_duration += transition_duration
+            filter_parts.append(
+                f"{current_label}tpad=stop_mode=clone:stop_duration={padding_duration:.3f}[rawbase]"
+            )
+        else:
+            filter_parts.append(
+                "".join(scene_labels) + f"concat=n={len(timeline)}:v=1:a=0[rawbase]"
+            )
         base_label = "[rawbase]"
         audio_index = len(timeline)
     else:
@@ -446,6 +471,7 @@ def render_documentary_video(
         "caption_style": caption_style,
         "render_style": "timed_scene_timeline_with_animated_motion_graphics_and_animated_captions" if timeline else "navy_motion_background_with_animated_captions",
         "motion_graphics": sorted({scene.get("graphic", "none") for scene in timeline if scene.get("graphic", "none") != "none"}),
+        "transitions": sorted({scene.get("transition", "cut") for scene in timeline if scene.get("transition", "cut") != "cut"}),
         "background_music": background_music is not None,
         "music_ducking": background_music is not None and duck_music,
         "sound_effect": sound_effect is not None,
