@@ -451,6 +451,8 @@ async def render_video(
             "X-ASTRA-Aspect-Ratio": metadata["aspect_ratio"],
             "X-ASTRA-Visual-Assets": str(metadata["visual_assets"]),
             "X-ASTRA-Scene-Count": str(metadata["scene_count"]),
+            "X-ASTRA-Audio-Alignment": metadata.get("audio_alignment", "estimated_timing_fallback"),
+            "X-ASTRA-Aligned-Cuts": str(metadata.get("aligned_scene_cuts", 0)),
         },
     )
 
