@@ -18,7 +18,7 @@ ASTRA Native is an original, locally trainable decoder-only language model. It i
 - Validate architecture dimensions, context length, dropout and sampling arguments.
 - Add configurable model width, layer count, attention heads and dropout to the training CLI.
 - Add gradient accumulation, AdamW weight decay and linear warmup controls.
-- Add regression tests for causal masking, finite loss, invalid architecture configurations and structural-token suppression.\n- Add a conversation JSONL preparation tool with role validation, exact deduplication, a basic credential-pattern scan, deterministic conversation-level train/validation splitting and a dataset manifest.\n- Teach the trainer to consume the prepared `train/` and `validation/` folders without re-splitting them.
+- Add regression tests for causal masking, finite loss, invalid architecture configurations and structural-token suppression.\n- Add a conversation JSONL preparation tool with role validation, exact deduplication, a basic credential-pattern scan, deterministic conversation-level train/validation splitting and a dataset manifest.\n- Teach the trainer to consume prepared `train/` and `validation/` folders.\n- Mask system/user prompt tokens from the loss for role-marked conversations; train only on assistant content and assistant EOS. Plain-text corpora retain all-token base-model training.\n- Add a 0.1.0 model card that explicitly identifies this as an untrained engineering release candidate.
 - Record architecture, parameter count and training hyperparameters in the training manifest.
 
 ## CPU-first starter profile
@@ -36,7 +36,7 @@ This is a pipeline smoke run, not enough training to create a capable assistant.
 
 Use only material with a clear legal basis and permission for model training. Keep private conversations, credentials, personal data and unlicensed copyrighted corpora out of the dataset. Curate and deduplicate before training. Maintain separate train/validation/test corpora; never use the final test set for training or hyperparameter selection. The current trainer performs a deterministic file-level train/validation split but does not yet provide a separate held-out test split or dataset quality classifier.
 
-The preparation tool accepts one JSON object per JSONL line with a `messages` array; each message has a `role` (`system`, `user` or `assistant`) and non-empty string `content`. It splits whole conversations before training, so messages from one conversation cannot leak across the train/validation boundary. It removes exact duplicate conversations and rejects a small set of credential-like patterns. This scan is not a substitute for manual review or a comprehensive PII detector. The current trainer still applies next-token loss to all role-labelled text; assistant-only prompt loss masking is not implemented yet. Do not mix evaluation prompts into training data.
+The preparation tool accepts one JSON object per JSONL line with a `messages` array; each message has a `role` (`system`, `user` or `assistant`) and non-empty string `content`. It splits whole conversations before training, so messages from one conversation cannot leak across the train/validation boundary. It removes exact duplicate conversations and rejects a small set of credential-like patterns. This scan is not a substitute for manual review or a comprehensive PII detector. For role-marked data, the trainer now masks system and user tokens with `-100` and computes loss only on assistant content plus assistant EOS. Plain-text `.txt` corpora remain supported as all-token base-model pretraining. Do not mix evaluation prompts into training data.
 
 ## Benchmark
 
@@ -62,7 +62,7 @@ The benchmark saves outputs for human review. It does not auto-grade model quali
 
 ## Next engineering phases
 
-1. **Tokenizer and data:** train a SentencePiece/BPE tokenizer locally; add assistant-only prompt loss masking, richer PII/secret review and dataset quality checks.
+1. **Tokenizer and data:** replace byte tokenization with a versioned SentencePiece/BPE tokenizer and add richer PII/secret review and dataset quality checks.
 2. **Architecture:** add rotary position embeddings, a decoder-only attention block, SwiGLU feed-forward, RMSNorm, KV-cache inference and model-size profiles. Preserve a checkpoint version field and migration path.
 3. **Training:** add deterministic data loaders, gradient accumulation correctness, learning-rate scheduler, periodic validation, early stopping and atomic checkpoint writes.
 4. **Assistant tuning:** supervised fine-tuning on licensed instruction data, multilingual task balance, refusal/safety examples and held-out adversarial tests.
@@ -70,3 +70,4 @@ The benchmark saves outputs for human review. It does not auto-grade model quali
 6. **Packaging:** local CLI/chat runner, checkpoint integrity verification, model card and reproducible release manifest.
 
 A phase is complete only when code, tests, documentation and measured results exist. No capability should be claimed based on architecture alone.
+\n## 0.1.0 release-candidate status\n\nThe model card is at `models/astra-native/0.1.0/MODEL_CARD.md`. This is an engineering release candidate only: no trained weights, curated corpus, verified benchmark scores or executed test results are included. Do not publish it as a capable pretrained assistant. A stable trained-model release requires a documented training run, held-out evaluation, regression tests, safety review and checkpoint hash.\n
