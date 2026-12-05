@@ -353,6 +353,8 @@
             <div class="field-row"><div><label for="videoTitle">DOCUMENTARY TITLE</label><input id="videoTitle" maxlength="120" value="Decode Cyber Crime Documentary" placeholder="Enter documentary title"></div><div><label for="videoAspect">VIDEO FORMAT</label><select id="videoAspect"><option value="16:9" selected>16:9 · YouTube landscape</option><option value="9:16">9:16 · Shorts / Reels</option><option value="1:1">1:1 · Square</option></select></div></div>
             <label for="visualAssets">SCENE VISUALS <span class="muted">(OPTIONAL · UP TO 20 IMAGES)</span></label><input id="visualAssets" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple><div class="form-note" id="visualAssetStatus">Upload images in the order you want them to appear. ASTRA will distribute them across the narration.</div>
             <div id="sceneTimelineEditor" class="scene-timeline-editor" aria-live="polite"><div class="form-note">Select scene images to create a timed scene list. The final scene can automatically fill the remaining narration.</div></div>
+            <div class="form-actions"><button class="btn" id="createScenePlan" type="button">Build scene plan from script</button><button class="btn small" id="applyScenePlan" type="button" disabled>Apply plan to timeline</button></div>
+            <div id="scenePlanPreview" class="scene-timeline-editor" aria-live="polite"><div class="form-note">Scene planning is local-rule based. Add narration, then build a first-pass scene breakdown.</div></div>
             <label for="videoScript">DOCUMENTARY SCRIPT</label><textarea id="videoScript" maxlength="100000" placeholder="Paste the exact narration script here…"></textarea>
             <div class="form-actions"><button class="btn" id="useDraft">Use generated narration</button><button class="btn small" id="copyNarration">Copy narration</button><button class="btn primary" id="renderVideo">Render 1080p MP4 ↗</button></div>
             <div class="status-line" id="videoStatus" aria-live="polite">Requires FFmpeg and FFprobe on the connected ASTRA backend. The browser does not render the video.</div>
@@ -874,6 +876,47 @@ loadConnectors();
 
 $('refreshStatus').addEventListener('click',refreshStatus);refreshStatus();
 if('serviceWorker' in navigator && location.protocol==='https:'){navigator.serviceWorker.register('./sw.js').catch(()=>{});}
+
+// ASTRA Scene Planner v1: deterministic, transparent first-pass planning.
+let latestScenePlan=null;
+$('createScenePlan').addEventListener('click',async()=>{
+  const script=$('videoScript').value.trim(),button=$('createScenePlan');
+  if(!script){$('videoStatus').textContent='Paste or generate the narration before building a scene plan.';return}
+  button.disabled=true;$('scenePlanPreview').textContent='Building a first-pass scene plan…';
+  try{
+    const plan=await request('/api/documentary/scene-plan',{script,visual_count:sceneFiles.length});
+    latestScenePlan=plan;$('applyScenePlan').disabled=false;
+    const preview=$('scenePlanPreview');preview.replaceChildren();
+    const note=document.createElement('div');note.className='notice';note.textContent=plan.planning_note+' Estimated narration: '+plan.estimated_narration_seconds+' seconds · '+plan.word_count+' words.';preview.append(note);
+    plan.scenes.forEach(scene=>{
+      const card=document.createElement('article');card.className='scene-timeline-card';
+      const head=document.createElement('div');head.className='scene-timeline-heading';
+      const title=document.createElement('strong');title.textContent='SCENE '+String(scene.scene_number).padStart(2,'0')+' · '+scene.title;
+      const time=document.createElement('span');time.className='muted';time.textContent='~'+scene.estimated_duration_seconds+' sec';head.append(title,time);
+      const narration=document.createElement('p');narration.className='muted';narration.style.fontSize='12px';narration.textContent=scene.narration_excerpt;
+      const visual=document.createElement('p');visual.style.fontSize='12px';visual.textContent='VISUAL DIRECTION · '+scene.visual_direction;
+      card.append(head,narration,visual);preview.append(card);
+    });
+    $('videoStatus').textContent='Scene plan ready · '+plan.scene_count+' editable suggestions. Review before applying.';
+  }catch(error){$('scenePlanPreview').textContent='Scene planning failed: '+error.message;$('videoStatus').textContent=error.message}
+  finally{button.disabled=false}
+});
+$('applyScenePlan').addEventListener('click',()=>{
+  if(!latestScenePlan){$('videoStatus').textContent='Build a scene plan first.';return}
+  if(!sceneFiles.length){$('videoStatus').textContent='Upload scene images first, then build the scene plan again to map scenes to images.';return}
+  if(latestScenePlan.scenes.length!==sceneFiles.length){$('videoStatus').textContent='The plan and image count differ. Rebuild the plan after selecting the final set of images.';return}
+  const editor=$('sceneTimelineEditor');
+  const durations=Array.from(editor.querySelectorAll('[data-scene-duration]'));
+  const titles=Array.from(editor.querySelectorAll('[data-scene-title]'));
+  const motions=Array.from(editor.querySelectorAll('[data-scene-motion]'));
+  latestScenePlan.scenes.forEach((scene,index)=>{
+    if(titles[index])titles[index].value=scene.title;
+    if(motions[index])motions[index].value=scene.motion;
+    if(durations[index])durations[index].value=index===latestScenePlan.scenes.length-1?'':String(scene.estimated_duration_seconds);
+  });
+  $('videoStatus').textContent='Scene headings and motion presets applied. Final scene duration remains automatic; adjust timings to match the narration.';
+});
+
 </script>
 </body>
 </html>
