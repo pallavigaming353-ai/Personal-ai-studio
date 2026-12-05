@@ -395,3 +395,22 @@ Example request:
 ```
 
 This is not live web research, source authentication, or a guarantee that the model's audit is correct. A source URL or title without relevant source content is not treated as proof. With no evidence, factual claims must remain unverified. The endpoint is opt-in; normal chat is unchanged. Each explicit review uses two completions from the currently configured provider. If a paid provider is configured, those calls may incur charges; keep the local Ollama provider selected for local inference.
+
+
+## Evidence ledger API (implemented baseline)
+
+The local SQLite evidence ledger stores source material, provenance metadata, content hashes and atomic claims linked to source IDs. It is a record-keeping and review foundation—not a web crawler or an independent fact checker.
+
+- `POST /api/evidence/sources`: store user-supplied text, a URL plus content already obtained by the user, or a file reference. URL records require absolute HTTP(S) URLs; the API does **not** fetch the URL.
+- `GET /api/evidence/sources`: list source metadata and content hashes.
+- `GET /api/evidence/sources/{source_id}`: retrieve a source record and stored content.
+- `POST /api/evidence/claims`: create an atomic claim with source IDs. Status defaults to `UNVERIFIED`; a claim and its linked sources must share the same project scope.
+- `GET /api/evidence/claims`: list claim records and source links.
+
+Each stored source includes a SHA-256 hash of the exact normalized content. The response explicitly labels supplied material `USER_SUPPLIED_CONTENT_NOT_AUTHENTICATED`. A hash proves content identity relative to the stored record; it does not prove publisher identity, publication date or truth. Status values are review labels and are not automatically inferred by the model.
+
+The evidence database is `astra_evidence.sqlite3` under the configured workspace directory. This first version is local and single-application-key scoped; it is not a multi-user tenant-isolated service. Do not expose it publicly until account identity and project authorization are implemented.
+
+## Model Gateway hardening
+
+The server validates provider selection (`ollama` or `openai_compatible`), absolute HTTP(S) provider base URLs, configured model identifiers and a positive request timeout capped at 600 seconds. Model output is capped by `MODEL_MAX_OUTPUT_TOKENS` (128–8192; default 2048). Arbitrary request-time model overrides are rejected; provider/model changes must be made in server configuration. Cloud authentication, rate-limit, HTTP and malformed-response failures are returned as generic safe errors without reflecting provider response bodies or secrets.
