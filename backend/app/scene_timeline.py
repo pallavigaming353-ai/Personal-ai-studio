@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import HTTPException
 
 ALLOWED_MOTIONS = {"slow_zoom", "pan_left", "pan_right", "static"}
+ALLOWED_GRAPHICS = {"none", "notification", "message_reveal", "evidence_highlight", "data_chart"}
 MAX_SCENES = 20
 
 
@@ -51,6 +52,9 @@ def build_scene_timeline(
         motion = entry.get("motion", "slow_zoom")
         if not isinstance(motion, str) or motion not in ALLOWED_MOTIONS:
             raise HTTPException(status_code=422, detail=f"Scene {index + 1} has an unsupported motion preset.")
+        graphic = entry.get("graphic", "none")
+        if not isinstance(graphic, str) or graphic not in ALLOWED_GRAPHICS:
+            raise HTTPException(status_code=422, detail=f"Scene {index + 1} has an unsupported motion-graphic preset.")
         title = entry.get("title", "")
         if not isinstance(title, str) or len(title) > 100:
             raise HTTPException(status_code=422, detail=f"Scene {index + 1} heading must be 100 characters or fewer.")
@@ -74,6 +78,7 @@ def build_scene_timeline(
                 "end_seconds": round(min(end, audio_duration), 3),
                 "title": title.strip(),
                 "motion": motion,
+                "graphic": graphic,
             }
         )
         cursor = end
