@@ -54,6 +54,12 @@ def main():
     parser.add_argument("--batch-size", type=int, default=2)
     parser.add_argument("--sequence-length", type=int, default=128)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
+    parser.add_argument("--d-model", type=int, default=256, help="Transformer width; larger models need more RAM and CPU time")
+    parser.add_argument("--layers", type=int, default=4)
+    parser.add_argument("--heads", type=int, default=4)
+    parser.add_argument("--dropout", type=float, default=0.1)
+    parser.add_argument("--warmup-steps", type=int, default=25)
+    parser.add_argument("--grad-accumulation", type=int, default=1)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--validation-ratio", type=float, default=0.1)
     parser.add_argument("--save-every", type=int, default=100)
@@ -61,6 +67,10 @@ def main():
     args = parser.parse_args()
     if args.steps < 1 or args.batch_size < 1 or not 32 <= args.sequence_length <= 512:
         parser.error("steps/batch-size must be positive and sequence-length must be 32..512")
+    if args.d_model < 32 or args.layers < 1 or args.heads < 1 or args.d_model % args.heads:
+        parser.error("d-model must be >=32 and divisible by positive heads; layers must be positive")
+    if not 0 <= args.dropout < 1 or args.warmup_steps < 0 or args.grad_accumulation < 1:
+        parser.error("invalid dropout, warmup-steps or grad-accumulation")
     if not 0.05 <= args.validation_ratio <= 0.4 or args.save_every < 1:
         parser.error("validation-ratio must be 0.05..0.4 and save-every must be positive")
 
@@ -93,9 +103,12 @@ def main():
     if len(train_stream) <= args.sequence_length + 1 or len(validation_stream) <= args.sequence_length + 1:
         parser.error("Training and validation partitions must each exceed sequence-length + 1 bytes")
 
-    config = ASTRAConfig(max_seq_len=args.sequence_length)
+    config = ASTRAConfig(
+        d_model=args.d_model, n_heads=args.heads, n_layers=args.layers,
+        max_seq_len=args.sequence_length, dropout=args.dropout,
+    )
     model = ASTRAForCausalLM(config)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, weight_decay=0.1)
     output = Path(args.output).expanduser().resolve()
     output.mkdir(parents=True, exist_ok=True)
     state_path = output / "training_state.pt"
@@ -114,13 +127,18 @@ def main():
     final_step = start_step + args.steps
     for step in range(start_step + 1, final_step + 1):
         batch = sample_batch(train_stream, args.batch_size, args.sequence_length)
-        optimizer.zero_grad(set_to_none=True)
+        if (step - 1) % args.grad_accumulation == 0:
+            optimizer.zero_grad(set_to_none=True)
         loss = model(batch, labels=batch)["loss"]
         if not torch.isfinite(loss):
             raise RuntimeError(f"Non-finite training loss at step {step}; checkpoint not advanced")
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-        optimizer.step()
+        (loss / args.grad_accumulation).backward()
+        if step % args.grad_accumulation == 0 or step == final_step:
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            if args.warmup_steps and step <= args.warmup_steps:
+                for group in optimizer.param_groups:
+                    group["lr"] = args.learning_rate * step / args.warmup_steps
+            optimizer.step()
 
         if step == start_step + 1 or step % 25 == 0:
             print(f"step={step}/{final_step} train_loss={loss.item():.4f}")
@@ -157,6 +175,10 @@ def main():
         "sequence_length": args.sequence_length,
         "batch_size": args.batch_size,
         "learning_rate": args.learning_rate,
+        "architecture": config.to_dict(),
+        "parameter_count": sum(parameter.numel() for parameter in model.parameters()),
+        "warmup_steps": args.warmup_steps,
+        "gradient_accumulation": args.grad_accumulation,
         "validation_ratio": args.validation_ratio,
         "seed": args.seed,
         "warning": "Experimental base model; validation loss is not proof of assistant quality. Evaluate, instruction-tune and safety-test before use.",
