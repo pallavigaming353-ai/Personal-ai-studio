@@ -11,7 +11,7 @@ except ImportError:
 
 PAD_ID, BOS_ID, EOS_ID = 256, 257, 258
 BYTE_VOCAB_SIZE = 259
-CHECKPOINT_FORMAT_VERSION = 3
+CHECKPOINT_FORMAT_VERSION = 4
 
 class NativeModelUnavailable(RuntimeError): pass
 
@@ -29,8 +29,8 @@ class SentencePieceTokenizer:
         except ImportError as exc: raise NativeModelUnavailable("Install sentencepiece to load this ASTRA tokenizer.") from exc
         self.processor=spm.SentencePieceProcessor(model_file=str(model_path))
         self.vocab_size=self.processor.get_piece_size()
-        if (self.processor.pad_id(),self.processor.bos_id(),self.processor.eos_id())!=(PAD_ID,BOS_ID,EOS_ID):
-            raise NativeModelUnavailable("Tokenizer special-token IDs do not match ASTRA.")
+        if (self.processor.pad_id(),self.processor.bos_id(),self.processor.eos_id(),self.processor.unk_id())!=(PAD_ID,BOS_ID,EOS_ID,259):
+            raise NativeModelUnavailable("Tokenizer PAD/BOS/EOS/UNK IDs do not match ASTRA.")
     def encode(self,text,add_special_tokens=True):
         values=self.processor.encode(text,out_type=int)
         return ([BOS_ID]+values+[EOS_ID]) if add_special_tokens else values
@@ -87,6 +87,14 @@ if torch is not None:
         def forward(self,x):
             return self.down(F.silu(self.gate(x))*self.value(x))
 
+    def _quantize_cache_tensor(x):
+        scale=x.float().abs().amax(dim=-1,keepdim=True).clamp_min(1e-8)/127.0
+        quantized=torch.round(x.float()/scale).clamp(-127,127).to(torch.int8)
+        return quantized,scale
+
+    def _dequantize_cache_tensor(quantized,scale,dtype):
+        return (quantized.float()*scale).to(dtype=dtype)
+
     class CausalSelfAttention(nn.Module):
         def __init__(self,config):
             super().__init__(); self.heads=config.n_heads; self.kv_heads=config.n_kv_heads; self.groups=self.heads//self.kv_heads; self.head_dim=config.d_model//config.n_heads
@@ -95,7 +103,7 @@ if torch is not None:
             self.v_proj=nn.Linear(config.d_model,self.kv_heads*self.head_dim,bias=False)
             self.out_proj=nn.Linear(config.d_model,config.d_model,bias=False)
             self.dropout=config.dropout
-        def forward(self,x,past_key_value=None,use_cache=False):
+        def forward(self,x,past_key_value=None,use_cache=False,quantize_kv_cache=False):
             batch,q_len,_=x.shape
             q=self.q_proj(x).view(batch,q_len,self.heads,self.head_dim).transpose(1,2)
             k=self.k_proj(x).view(batch,q_len,self.kv_heads,self.head_dim).transpose(1,2)
@@ -104,9 +112,19 @@ if torch is not None:
             positions=torch.arange(past_len,past_len+q_len,device=x.device)
             q=_apply_rope(q,positions); k=_apply_rope(k,positions)
             if past_key_value is not None:
-                k=torch.cat((past_key_value[0],k),dim=-2)
-                v=torch.cat((past_key_value[1],v),dim=-2)
-            present=(k,v) if use_cache else None
+                if len(past_key_value)==4:
+                    past_k=_dequantize_cache_tensor(past_key_value[0],past_key_value[2],k.dtype)
+                    past_v=_dequantize_cache_tensor(past_key_value[1],past_key_value[3],v.dtype)
+                else:
+                    past_k,past_v=past_key_value
+                k=torch.cat((past_k,k),dim=-2)
+                v=torch.cat((past_v,v),dim=-2)
+            if use_cache and quantize_kv_cache:
+                k_q,k_scale=_quantize_cache_tensor(k)
+                v_q,v_scale=_quantize_cache_tensor(v)
+                present=(k_q,v_q,k_scale,v_scale)
+            else:
+                present=(k,v) if use_cache else None
             key_len=k.size(-2)
             # Keep cache compact; expand KV heads only for the attention calculation.
             k_attn=k.repeat_interleave(self.groups,dim=1)
@@ -135,8 +153,8 @@ if torch is not None:
         def __init__(self,config):
             super().__init__(); self.attn_norm=RMSNorm(config.d_model); self.ffn_norm=RMSNorm(config.d_model)
             self.attn=CausalSelfAttention(config); self.mlp=SwiGLU(config.d_model)
-        def forward(self,x,past_key_value=None,use_cache=False):
-            attended,present=self.attn(self.attn_norm(x),past_key_value,use_cache)
+        def forward(self,x,past_key_value=None,use_cache=False,quantize_kv_cache=False):
+            attended,present=self.attn(self.attn_norm(x),past_key_value,use_cache,quantize_kv_cache)
             x=x+attended; x=x+self.mlp(self.ffn_norm(x))
             return x,present
 
@@ -148,31 +166,34 @@ if torch is not None:
             self.final_norm=RMSNorm(config.d_model)
             self.lm_head=nn.Linear(config.d_model,config.vocab_size,bias=False)
             self.lm_head.weight=self.token_embedding.weight
-        def forward(self,input_ids,labels=None,past_key_values=None,use_cache=False):
+        def forward(self,input_ids,labels=None,past_key_values=None,use_cache=False,quantize_kv_cache=False):
             _,length=input_ids.shape
             past_length=0 if past_key_values is None else past_key_values[0][0].size(-2)
             if past_length+length>self.config.max_seq_len: raise ValueError("Input plus KV cache exceeds configured context length")
             hidden=self.token_embedding(input_ids); presents=[]
             for index,block in enumerate(self.blocks):
                 past=None if past_key_values is None else past_key_values[index]
-                hidden,present=block(hidden,past,use_cache)
+                hidden,present=block(hidden,past,use_cache,quantize_kv_cache)
                 if use_cache: presents.append(present)
             logits=self.lm_head(self.final_norm(hidden)); loss=None
             if labels is not None:
                 if past_key_values is not None: raise ValueError("Labels are not supported with cached inference")
-                loss=F.cross_entropy(logits[:,:-1,:].contiguous().view(-1,self.config.vocab_size),labels[:,1:].contiguous().view(-1),ignore_index=-100)
+                targets=labels[:,1:].contiguous().view(-1)
+                if not torch.any(targets!=-100):
+                    raise ValueError("Training batch contains no supervised target tokens")
+                loss=F.cross_entropy(logits[:,:-1,:].contiguous().view(-1,self.config.vocab_size),targets,ignore_index=-100)
             return {"logits":logits,"loss":loss,"past_key_values":tuple(presents) if use_cache else None}
         @torch.inference_mode()
-        def generate(self,input_ids,max_new_tokens=128,temperature=0.8,top_k=40,top_p=0.92,repetition_penalty=1.08):
+        def generate(self,input_ids,max_new_tokens=128,temperature=0.8,top_k=40,top_p=0.92,repetition_penalty=1.08,quantize_kv_cache=False):
             if max_new_tokens<1 or temperature<0 or top_k<0 or not 0<top_p<=1 or repetition_penalty<1:
                 raise ValueError("Invalid generation parameters")
             self.eval(); generated=input_ids; cache=None
             for _ in range(max_new_tokens):
                 if cache is None or cache[0][0].size(-2)>=self.config.max_seq_len:
                     context=generated[:,-self.config.max_seq_len:]
-                    result=self(context,use_cache=True); logits=result["logits"][:,-1,:]; cache=result["past_key_values"]
+                    result=self(context,use_cache=True,quantize_kv_cache=quantize_kv_cache); logits=result["logits"][:,-1,:]; cache=result["past_key_values"]
                 else:
-                    result=self(generated[:,-1:],past_key_values=cache,use_cache=True)
+                    result=self(generated[:,-1:],past_key_values=cache,use_cache=True,quantize_kv_cache=quantize_kv_cache)
                     logits=result["logits"][:,-1,:]; cache=result["past_key_values"]
                 logits[:,PAD_ID]=float("-inf"); logits[:,BOS_ID]=float("-inf")
                 if repetition_penalty>1:
@@ -201,9 +222,9 @@ def load_native_model(model_dir,device="cpu"):
     if torch is None: raise NativeModelUnavailable("ASTRA Native requires optional PyTorch.")
     directory=Path(model_dir); config_path=directory/"config.json"; weights=directory/"model.pt"; manifest_path=directory/"checkpoint_manifest.json"
     if not config_path.is_file() or not weights.is_file(): raise NativeModelUnavailable("ASTRA Native has no trained checkpoint yet.")
-    if not manifest_path.is_file(): raise NativeModelUnavailable("Legacy checkpoint detected. Retrain with ASTRA checkpoint format 3; automatic architecture migration is not supported.")
+    if not manifest_path.is_file(): raise NativeModelUnavailable("Legacy checkpoint detected. Retrain with ASTRA checkpoint format 4; automatic architecture migration is not supported.")
     manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
-    if manifest.get("format_version")!=CHECKPOINT_FORMAT_VERSION: raise NativeModelUnavailable("Unsupported checkpoint format version; this architecture requires format 3.")
+    if manifest.get("format_version")!=CHECKPOINT_FORMAT_VERSION: raise NativeModelUnavailable("Unsupported checkpoint format version; this architecture requires format 4.")
     if manifest.get("weights_sha256")!=_sha256(weights): raise NativeModelUnavailable("Checkpoint weights failed SHA-256 verification.")
     tok=manifest.get("tokenizer",{}); kind=tok.get("type")
     if kind=="sentencepiece":
