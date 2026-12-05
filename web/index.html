@@ -259,7 +259,15 @@
     .sidebar.drawer-open .sidebar-tools{background:#0b111d}
     .sidebar.drawer-open .sidebar-tools:before{content:"";display:block;height:1px;background:var(--line);margin:2px 4px 8px}
     @media(prefers-reduced-motion:reduce){.sidebar,.drawer-backdrop{transition:none}}
-  </style>
+  
+.scene-timeline-editor{display:grid;gap:10px;margin:12px 0 18px}
+.scene-timeline-card{border:1px solid var(--border,rgba(255,255,255,.12));border-radius:12px;padding:12px;background:rgba(255,255,255,.025)}
+.scene-timeline-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px;font-size:12px;letter-spacing:.06em}
+.scene-timeline-card .field-row{margin:0 0 8px}
+.scene-timeline-card label{display:block;margin:8px 0 5px;font-size:10px;letter-spacing:.08em}
+.scene-timeline-card input,.scene-timeline-card select{width:100%;min-width:0}
+@media(max-width:620px){.scene-timeline-heading{align-items:flex-start;flex-direction:column;gap:4px}.scene-timeline-card .field-row{grid-template-columns:1fr}}
+</style>
 </head>
 <body>
 <div class="shell">
