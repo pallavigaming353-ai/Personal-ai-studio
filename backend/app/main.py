@@ -41,6 +41,7 @@ from .schemas import (
     SceneAssetsRequest,
 )
 from .video import MAX_AUDIO_BYTES, MAX_VISUAL_BYTES, MAX_VISUAL_FILES, render_documentary_video
+
 from .scene_planner import build_scene_plan
 from .scene_assets import generate_scene_visual
 import base64
@@ -406,8 +407,69 @@ def create_documentary_scene_assets(request: SceneAssetsRequest):
         "assets": assets,
     }
 
+
+# Video render jobs survive browser navigation/backgrounding, but remain process-local.
+_VIDEO_JOBS: dict[str, dict] = {}
+_VIDEO_JOB_LIMIT = 20
+_VIDEO_ACTIVE_LIMIT = 2
+
+
+async def _run_video_job(job_id: str, render_args: tuple) -> None:
+    job = _VIDEO_JOBS.get(job_id)
+    if not job:
+        return
+    job.update({"status": "running", "stage": "Rendering video"})
+    try:
+        output_path, metadata = await run_in_threadpool(render_documentary_video, *render_args)
+        job.update({
+            "status": "completed",
+            "stage": "Ready",
+            "output_path": str(output_path),
+            "metadata": metadata,
+            "filename": f"ASTRA_Documentary_{metadata.get('render_mode', 'final')}_{metadata['aspect_ratio'].replace(':', 'x')}.mp4",
+        })
+    except Exception as exc:
+        detail = getattr(exc, "detail", None) or str(exc)
+        job.update({"status": "failed", "stage": "Render failed", "error": str(detail)[:1200]})
+
+
+@app.get("/api/video/jobs/{job_id}", tags=["documentary-video"])
+def get_video_job(job_id: str):
+    try:
+        UUID(job_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid render job ID.") from exc
+    job = _VIDEO_JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Render job not found. The backend may have restarted.")
+    return {
+        "job_id": job_id,
+        "status": job["status"],
+        "stage": job.get("stage", ""),
+        "error": job.get("error"),
+        "metadata": job.get("metadata"),
+        "download_url": f"/api/video/jobs/{job_id}/download" if job["status"] == "completed" else None,
+    }
+
+
+@app.get("/api/video/jobs/{job_id}/download", tags=["documentary-video"])
+def download_video_job(job_id: str):
+    try:
+        UUID(job_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid render job ID.") from exc
+    job = _VIDEO_JOBS.get(job_id)
+    if not job or job.get("status") != "completed":
+        raise HTTPException(status_code=404, detail="Rendered MP4 is not ready.")
+    output_path = Path(job.get("output_path", ""))
+    if not output_path.is_file():
+        raise HTTPException(status_code=410, detail="Rendered MP4 is no longer available on this backend instance.")
+    return FileResponse(output_path, media_type="video/mp4", filename=job["filename"])
+
+
 @app.post("/api/video/render", tags=["documentary-video"])
 async def render_video(
+    background_tasks: BackgroundTasks,
     audio: UploadFile = File(...),
     script: str = Form(..., min_length=1, max_length=100000),
     title: str = Form(default="Decode Cyber Crime Documentary", max_length=120),
@@ -450,46 +512,31 @@ async def render_video(
         sfx_bytes = await sound_effect.read(MAX_AUDIO_BYTES + 1)
         await sound_effect.close()
         sfx_track = (sfx_bytes, sfx_name)
-    output_path, metadata = await run_in_threadpool(
-        render_documentary_video,
-        audio_bytes,
-        audio_name,
-        script,
-        title,
-        aspect_ratio,
-        visuals,
-        scene_timeline,
-        caption_style,
-        music_track,
-        sfx_track,
-        music_volume,
-        sfx_volume,
-        sfx_start_seconds,
-        duck_music,
-        render_mode,
+
+    active_jobs = sum(1 for item in _VIDEO_JOBS.values() if item["status"] in {"queued", "running"})
+    if active_jobs >= _VIDEO_ACTIVE_LIMIT:
+        raise HTTPException(status_code=429, detail="ASTRA is already rendering two videos. Wait for one job to finish, then retry.")
+    if len(_VIDEO_JOBS) >= _VIDEO_JOB_LIMIT:
+        for old_id, old_job in list(_VIDEO_JOBS.items()):
+            if old_job["status"] in {"completed", "failed"}:
+                _VIDEO_JOBS.pop(old_id, None)
+                if len(_VIDEO_JOBS) < _VIDEO_JOB_LIMIT:
+                    break
+        if len(_VIDEO_JOBS) >= _VIDEO_JOB_LIMIT:
+            raise HTTPException(status_code=429, detail="Render job history is full. Restart the backend to clear completed job records.")
+    job_id = str(uuid4())
+    render_args = (
+        audio_bytes, audio_name, script, title, aspect_ratio, visuals,
+        scene_timeline, caption_style, music_track, sfx_track,
+        music_volume, sfx_volume, sfx_start_seconds, duck_music, render_mode,
     )
-    return FileResponse(
-        output_path,
-        media_type="video/mp4",
-        filename=f"ASTRA_Documentary_{metadata.get('render_mode', 'final')}_{metadata['aspect_ratio'].replace(':', 'x')}.mp4",
-        headers={
-            "X-ASTRA-Duration-Seconds": str(metadata["duration_seconds"]),
-            "X-ASTRA-Subtitle-Timing": metadata["subtitle_timing"],
-            "X-ASTRA-Caption-Style": metadata["caption_style"],
-            "X-ASTRA-Render-Style": metadata["render_style"],
-            "X-ASTRA-Aspect-Ratio": metadata["aspect_ratio"],
-            "X-ASTRA-Visual-Assets": str(metadata["visual_assets"]),
-            "X-ASTRA-Scene-Count": str(metadata["scene_count"]),
-            "X-ASTRA-Audio-Alignment": metadata.get("audio_alignment", "estimated_timing_fallback"),
-            "X-ASTRA-Aligned-Cuts": str(metadata.get("aligned_scene_cuts", 0)),
-            "X-ASTRA-Background-Music": str(metadata.get("background_music", False)).lower(),
-            "X-ASTRA-Music-Ducking": str(metadata.get("music_ducking", False)).lower(),
-            "X-ASTRA-Sound-Effect": str(metadata.get("sound_effect", False)).lower(),
-            "X-ASTRA-Render-Mode": metadata.get("render_mode", "final"),
-            "X-ASTRA-Resolution": metadata["resolution"],
-            "X-ASTRA-Transitions": ",".join(metadata.get("transitions", [])),
-        },
+    _VIDEO_JOBS[job_id] = {"status": "queued", "stage": "Waiting for renderer"}
+    background_tasks.add_task(_run_video_job, job_id, render_args)
+    return JSONResponse(
+        status_code=202,
+        content={"job_id": job_id, "status": "queued", "stage": "Waiting for renderer"},
     )
+
 
 
 # Opt-in evidence-bounded review; normal chat remains single-pass.
