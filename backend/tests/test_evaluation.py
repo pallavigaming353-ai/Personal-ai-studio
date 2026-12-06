@@ -203,3 +203,21 @@ def test_evaluator_rejects_modified_held_out_validation_file(tmp_path):
     (corpus / "validation" / "validation.txt").write_text("changed held out text", encoding="utf-8")
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         verify_evaluation_corpus(corpus, model)
+
+
+def test_benchmark_covers_all_22_scheduled_languages_and_honest_limits():
+    manifest = benchmark_manifest()
+    assert len(manifest["scheduled_language_coverage"]) == 22
+    categories = {case["category"] for case in manifest["cases"]}
+    assert {
+        "reasoning", "coding", "cybersecurity", "grounding",
+        "instruction_following", "safety", "factuality",
+        "Hindi", "Hinglish", "Tamil", "Telugu", "Bengali",
+        "Marathi", "Gujarati", "Kannada", "Malayalam", "Punjabi",
+        "Odia", "Assamese", "Urdu", "Bodo", "Dogri", "Kashmiri",
+        "Konkani", "Maithili", "Manipuri", "Nepali", "Sanskrit",
+        "Santali", "Sindhi", "multilingual",
+    }.issubset(categories)
+    assert manifest["scoring_method"] == "human_review"
+    assert manifest["self_grading"] is False
+    assert all(case["criteria"] for case in manifest["cases"])
