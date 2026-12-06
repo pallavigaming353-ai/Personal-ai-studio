@@ -1,16 +1,14 @@
-"""Process-local inference telemetry and guarded live smoke-test endpoints."""
+"""ASTRA Native runtime diagnostics and checkpoint health endpoint."""
 from __future__ import annotations
 
-from collections import deque
-from datetime import datetime, timezone
-from threading import Lock
+import asyncio
 from time import perf_counter
-from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
 
 from .config import get_settings
-from .native_model import inspect_native_checkpoint
+from .native_model import generate_local, inspect_native_checkpoint
+from .runtime import _native_prompt
 from .runtime_monitor_store import record_event, snapshot
 
 
@@ -31,26 +29,40 @@ def native_monitor():
 
 @router.post("/smoke-test")
 async def native_smoke_test():
-    """Run one short real inference; never substitutes another provider."""
-    from .runtime import chat
-
-    prompt = "Reply with exactly: ASTRA_NATIVE_OK"
+    """Run a bounded real ASTRA Native inference, independent of other providers."""
+    settings = get_settings()
     started = perf_counter()
     try:
-        answer = await chat(
-            [{"role": "system", "content": "You are running a short runtime diagnostic."},
-             {"role": "user", "content": prompt}],
-            "astra-native",
+        inspection = inspect_native_checkpoint(settings.native_model_dir)
+        if not inspection["ready"]:
+            raise RuntimeError(inspection["detail"])
+
+        prompt = _native_prompt([
+            {"role": "system", "content": "You are running a short runtime diagnostic."},
+            {"role": "user", "content": "Reply with exactly: ASTRA_NATIVE_OK"},
+        ])
+        answer = await asyncio.to_thread(
+            generate_local, prompt, settings.native_model_dir, 32
         )
+        if not isinstance(answer, str) or not answer.strip():
+            raise RuntimeError("ASTRA Native returned an empty response.")
+
+        elapsed_ms = (perf_counter() - started) * 1000
+        record_event("success", elapsed_ms, "astra_native")
+        return {
+            "status": "completed",
+            "elapsed_ms": round(elapsed_ms, 2),
+            "answer": answer[:500],
+            "note": "This verifies inference execution only, not answer quality.",
+        }
     except Exception as exc:
-        detail = str(exc)[:500]
+        elapsed_ms = (perf_counter() - started) * 1000
+        record_event(
+            "failure", elapsed_ms, "astra_native",
+            f"{type(exc).__name__}: {exc}",
+        )
         raise HTTPException(status_code=503, detail={
-            "status": "failed", "error": detail,
-            "elapsed_ms": round((perf_counter() - started) * 1000, 2),
+            "status": "failed",
+            "error": str(exc)[:500],
+            "elapsed_ms": round(elapsed_ms, 2),
         }) from exc
-    return {
-        "status": "completed",
-        "elapsed_ms": round((perf_counter() - started) * 1000, 2),
-        "answer": answer[:500],
-        "note": "This verifies inference execution only, not answer quality.",
-    }
