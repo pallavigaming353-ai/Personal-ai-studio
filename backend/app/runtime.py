@@ -126,13 +126,14 @@ async def chat(messages: list[dict[str, str]], model: str | None = None) -> str:
     """Run inference and record outcome/latency without storing prompts or answers."""
     settings = get_settings()
     started = perf_counter()
+    effective_provider = "astra_native" if model == "astra-native" else settings.model_provider
     try:
         answer = await _chat_impl(messages, model)
     except Exception as exc:
         record_event(
             "failure", (perf_counter() - started) * 1000,
-            settings.model_provider, f"{type(exc).__name__}: {exc}",
+            effective_provider, f"{type(exc).__name__}: {exc}",
         )
         raise
-    record_event("success", (perf_counter() - started) * 1000, settings.model_provider)
+    record_event("success", (perf_counter() - started) * 1000, effective_provider)
     return answer
