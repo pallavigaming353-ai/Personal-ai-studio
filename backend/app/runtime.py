@@ -1,6 +1,9 @@
 """Local-first runtime. ASTRA Native is the default and has no API dependency."""
 import asyncio
 import httpx
+from time import perf_counter
+
+from .runtime_monitor_store import record_event
 
 from .config import get_settings
 from .ollama import OllamaError, chat as ollama_chat, list_models as ollama_list_models
@@ -53,7 +56,7 @@ async def list_models() -> dict:
     raise OllamaError("Unsupported ASTRA model provider.")
 
 
-async def chat(messages: list[dict[str, str]], model: str | None = None) -> str:
+async def _chat_impl(messages: list[dict[str, str]], model: str | None = None) -> str:
     settings = get_settings()
     provider = settings.model_provider.strip().lower()
     if model == "astra-native" or provider == "astra_native":
@@ -117,3 +120,19 @@ async def chat(messages: list[dict[str, str]], model: str | None = None) -> str:
         raise OllamaError(
             "Cloud model request failed. Check provider availability, model ID and API configuration."
         ) from exc
+
+
+async def chat(messages: list[dict[str, str]], model: str | None = None) -> str:
+    """Run inference and record outcome/latency without storing prompts or answers."""
+    settings = get_settings()
+    started = perf_counter()
+    try:
+        answer = await _chat_impl(messages, model)
+    except Exception as exc:
+        record_event(
+            "failure", (perf_counter() - started) * 1000,
+            settings.model_provider, f"{type(exc).__name__}: {exc}",
+        )
+        raise
+    record_event("success", (perf_counter() - started) * 1000, settings.model_provider)
+    return answer
