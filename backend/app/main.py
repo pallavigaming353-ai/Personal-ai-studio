@@ -61,6 +61,7 @@ from .evidence import router as evidence_router
 from .research_api import router as research_router
 from .intelligence import router as intelligence_router
 from .connectors import router as connectors_router, initialize_connector_store
+from .native_monitor import router as native_monitor_router
 
 settings = get_settings()
 
@@ -639,3 +640,4 @@ app.include_router(evidence_router)
 app.include_router(research_router)
 app.include_router(intelligence_router)
 app.include_router(connectors_router)
+app.include_router(native_monitor_router)
