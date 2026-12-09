@@ -184,6 +184,13 @@ def run(args) -> dict:
         )
         resume_seconds = time.perf_counter() - resume_started
         training_seconds = first_training_seconds + resume_seconds
+        total_tokens_processed = (
+            first_training_manifest["tokens_processed_this_run"]
+            + json.loads((model_dir / "training_manifest.json").read_text(encoding="utf-8"))["tokens_processed_this_run"]
+        )
+        aggregate_tokens_per_second = round(
+            total_tokens_processed / max(training_seconds, 1e-9), 3
+        )
 
         checkpoint_status = inspect_native_checkpoint(model_dir)
         if not checkpoint_status.get("ready"):
@@ -281,7 +288,8 @@ def run(args) -> dict:
                 "precision": training_manifest["precision"],
                 "parameter_count": training_manifest["parameter_count"],
                 "training_seconds": round(training_seconds, 3),
-                "average_training_tokens_per_second": training_manifest["average_training_tokens_per_second"],
+                "tokens_processed_across_both_runs": total_tokens_processed,
+                "average_training_tokens_per_second": aggregate_tokens_per_second,
                 "best_validation_loss": training_manifest["best_validation_loss"],
                 "checkpoint_sha256": sha256_file(model_dir / "model.pt"),
                 "checkpoint_integrity": checkpoint_status,
