@@ -1,0 +1,107 @@
+name: ASTRA synthetic training smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/astra-ai-6.2-hybrid
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU training dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[local-model]"
+          python -m pip install pytest
+      - name: Create deterministic synthetic corpus
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          root = Path("backend/workspaces/synthetic-smoke-corpus")
+          root.mkdir(parents=True, exist_ok=True)
+          samples = [
+              "ASTRA synthetic training sample alpha. " * 12,
+              "ASTRA synthetic training sample beta. " * 12,
+              "A controlled language model pipeline test. " * 12,
+              "This text is generated only for engineering validation. " * 10,
+              "Training and validation must remain separate. " * 12,
+              "A checkpoint must be saved and its hash verified. " * 12,
+              "No external or personal data is used in this smoke test. " * 10,
+              "This artifact does not represent a capable assistant model. " * 10,
+          ]
+          for index, sample in enumerate(samples):
+              (root / f"synthetic-{index:02d}.txt").write_text(sample, encoding="utf-8")
+          PY
+      - name: Run two-step CPU training smoke test
+        working-directory: backend
+        run: |
+          python scripts/train_astra_native.py \
+            --corpus workspaces/synthetic-smoke-corpus \
+            --output workspaces/astra-synthetic-smoke \
+            --steps 2 \
+            --batch-size 1 \
+            --sequence-length 32 \
+            --d-model 32 \
+            --layers 1 \
+            --heads 2 \
+            --kv-heads 1 \
+            --dropout 0 \
+            --warmup-steps 1 \
+            --eval-every 1 \
+            --eval-batches 1 \
+            --save-every 1 \
+            --tokenizer byte \
+            --device cpu \
+            --seed 42
+      - name: Verify checkpoint integrity and synthetic-only provenance
+        working-directory: backend
+        run: |
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          output = Path("workspaces/astra-synthetic-smoke")
+          required = ["model.pt", "best_model.pt", "training_state.pt",
+                      "training_manifest.json", "checkpoint_manifest.json"]
+          missing = [name for name in required if not (output / name).is_file()]
+          if missing:
+              raise SystemExit(f"Missing checkpoint outputs: {missing}")
+          manifest = json.loads((output / "training_manifest.json").read_text())
+          checkpoint = json.loads((output / "checkpoint_manifest.json").read_text())
+          digest = hashlib.sha256((output / "model.pt").read_bytes()).hexdigest()
+          assert manifest["total_steps"] == 2, manifest["total_steps"]
+          assert manifest["device"] == "cpu", manifest["device"]
+          assert manifest["corpus_file_count"] == 8, manifest["corpus_file_count"]
+          assert manifest["selected_checkpoint_step"] >= 1
+          assert checkpoint["weights_sha256"] == digest
+          assert manifest["selected_checkpoint_weights_sha256"] == hashlib.sha256(
+              (output / "best_model.pt").read_bytes()).hexdigest()
+          print(json.dumps({
+              "status": "PASS",
+              "training_steps": manifest["total_steps"],
+              "selected_checkpoint_step": manifest["selected_checkpoint_step"],
+              "parameter_count": manifest["parameter_count"],
+              "best_validation_loss": manifest["selected_validation_loss"],
+              "weights_sha256": digest,
+              "corpus": "8 generated synthetic text files; no external data",
+              "warning": manifest["warning"],
+          }, indent=2))
+          PY
+      - name: Upload smoke checkpoint artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: astra-synthetic-smoke-checkpoint
+          path: backend/workspaces/astra-synthetic-smoke/
+          if-no-files-found: error
+          retention-days: 14
