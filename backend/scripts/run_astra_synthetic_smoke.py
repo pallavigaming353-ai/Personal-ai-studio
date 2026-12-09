@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -19,6 +18,7 @@ from pathlib import Path
 import torch
 
 from app.native_model import (
+    ASTRABPETokenizer,
     ASTRAConfig,
     ASTRAForCausalLM,
     BOS_ID,
@@ -26,7 +26,7 @@ from app.native_model import (
     inspect_native_checkpoint,
 )
 from scripts.audit_astra_corpus import audit
-from scripts.evaluate_astra_tokenizer import run_evaluation
+from scripts.evaluate_astra_tokenizer import bounded_documents, run_evaluation
 from scripts.prepare_astra_corpus import prepare
 from scripts.train_astra_native import sha256_file
 
@@ -44,6 +44,18 @@ SYNTHETIC_DOCUMENTS = [
     "Hinglish: Phone par unknown link aaye to pehle sender check karo, website ka address verify karo, aur jaldi mat karo.",
     "Hinglish: Model ko train karne se pehle dataset ki quality, permission aur duplicate records check karna zaroori hai.",
     "Hinglish: Agar output readable nahi hai, tokenizer round-trip aur validation metrics ko alag se inspect karna chahiye.",
+]
+
+# Labels are hand-authored test categories, not predictions from a language detector.
+SYNTHETIC_EVAL_CASES = [
+    ("hindi_devanagari", "नमस्ते! आज हम भाषा मॉडल की जाँच कर रहे हैं।"),
+    ("english_latin", "Reliable systems need repeatable tests and clear measurements."),
+    ("hinglish_latin", "Aaj model ka output check karo aur result ko save kar lo."),
+    ("mixed_script", "ASTRA सुरक्षा check — सुरक्षित रहना ज़रूरी है।"),
+    ("unicode_punctuation", "“नमस्ते”—‘दुनिया’… (test) | version 2.0"),
+    ("emoji_zwj", "Status: ✅ परिवार 👨‍👩‍👧‍👦 और विज्ञान 🔬"),
+    ("unicode_nfc", "Café — résumé"),
+    ("unicode_nfd", "Cafe\u0301 — re\u0301sume\u0301"),
 ]
 
 
@@ -97,6 +109,31 @@ def run(args) -> dict:
             encoding="utf-8",
         )
 
+        # Fit only on the synthetic training split, then persist and reload the tokenizer.
+        bpe_train_docs = bounded_documents(corpus_dir / "train", args.max_train_chars, args.max_documents)
+        synthetic_bpe = ASTRABPETokenizer.train(
+            (text for _, text in bpe_train_docs), vocab_size=args.vocab_size
+        )
+        bpe_path = output_dir / "synthetic-bpe-roundtrip.json"
+        synthetic_bpe.save(bpe_path)
+        reloaded_bpe = ASTRABPETokenizer.load(bpe_path)
+        byte_tokenizer = ByteTokenizer()
+        unicode_results = []
+        for label, sample in SYNTHETIC_EVAL_CASES:
+            token_ids = reloaded_bpe.encode(sample, add_special_tokens=False)
+            decoded = reloaded_bpe.decode(token_ids)
+            byte_count = len(byte_tokenizer.encode(sample, add_special_tokens=False))
+            unicode_results.append({
+                "case": label,
+                "exact_round_trip": decoded == sample,
+                "replacement_characters": decoded.count("\ufffd"),
+                "bpe_tokens": len(token_ids),
+                "byte_tokens": byte_count,
+            })
+        if not all(item["exact_round_trip"] and item["replacement_characters"] == 0
+                   for item in unicode_results):
+            raise RuntimeError("Synthetic Unicode tokenizer integrity suite failed")
+
         model_dir = output_dir / "model"
         command = [
             sys.executable,
@@ -129,7 +166,24 @@ def run(args) -> dict:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
         )
-        training_seconds = time.perf_counter() - training_started
+        first_training_seconds = time.perf_counter() - training_started
+        first_training_manifest = json.loads(
+            (model_dir / "training_manifest.json").read_text(encoding="utf-8")
+        )
+
+        # Exercise checkpoint + optimizer-state resume as a separate second run.
+        resume_command = command + ["--steps", str(args.resume_steps), "--resume"]
+        resume_started = time.perf_counter()
+        resumed = subprocess.run(
+            resume_command,
+            cwd=Path(__file__).resolve().parents[1],
+            check=True,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+        resume_seconds = time.perf_counter() - resume_started
+        training_seconds = first_training_seconds + resume_seconds
 
         checkpoint_status = inspect_native_checkpoint(model_dir)
         if not checkpoint_status.get("ready"):
@@ -157,10 +211,39 @@ def run(args) -> dict:
                 repetition_penalty=1,
             )
         generated_ids = generated[0].tolist()
+        with torch.inference_mode():
+            generated_again = model.generate(
+                torch.tensor([[BOS_ID]], dtype=torch.long),
+                max_new_tokens=8,
+                temperature=0,
+                top_k=0,
+                top_p=1,
+                repetition_penalty=1,
+            )
+        deterministic_generation = torch.equal(generated, generated_again)
+
+        prompt_ids = [BOS_ID] + byte_tokenizer.encode("ASTRA test", add_special_tokens=False)[:5]
+        prompt = torch.tensor([prompt_ids], dtype=torch.long)
+        with torch.inference_mode():
+            full_logits = model(prompt)["logits"][:, -1, :]
+            prefix_result = model(prompt[:, :-1], use_cache=True)
+            cached_logits = model(
+                prompt[:, -1:],
+                past_key_values=prefix_result["past_key_values"],
+                use_cache=True,
+            )["logits"][:, -1, :]
+        cache_max_abs_error = float((full_logits - cached_logits).abs().max().item())
+        cache_logits_match = torch.allclose(
+            full_logits, cached_logits, atol=1e-5, rtol=1e-5
+        )
         if len(generated_ids) < 2 or any(
             token < 0 or token >= config.vocab_size for token in generated_ids
         ):
             raise RuntimeError("Reloaded checkpoint produced invalid token IDs")
+        if not deterministic_generation or not cache_logits_match:
+            raise RuntimeError("Deterministic generation or KV-cache parity check failed")
+        if training_manifest["total_steps"] != args.steps + args.resume_steps:
+            raise RuntimeError("Training resume did not advance to the expected total step")
 
         result = {
             "format": "astra-synthetic-smoke-report-v1",
@@ -183,9 +266,17 @@ def run(args) -> dict:
                 "byte_replacement_characters": tokenizer_report["validation_metrics"]["byte_tokenizer"]["replacement_character_count"],
                 "bpe_replacement_characters": tokenizer_report["validation_metrics"]["astra_bpe"]["replacement_character_count"],
                 "bpe_fit_seconds": tokenizer_report["tokenizer_fit"]["fit_seconds"],
+                "synthetic_unicode_cases": unicode_results,
+                "unicode_cases_passed": len(unicode_results),
+                "unicode_cases_total": len(SYNTHETIC_EVAL_CASES),
+                "tokenizer_save_reload": True,
+                "saved_tokenizer_sha256": sha256_file(bpe_path),
             },
             "cpu_training": {
-                "steps": training_manifest["steps_this_run"],
+                "steps_first_run": first_training_manifest["steps_this_run"],
+                "steps_resume_run": training_manifest["steps_this_run"],
+                "total_steps_after_resume": training_manifest["total_steps"],
+                "resume_verified": True,
                 "device": training_manifest["device"],
                 "precision": training_manifest["precision"],
                 "parameter_count": training_manifest["parameter_count"],
@@ -195,10 +286,15 @@ def run(args) -> dict:
                 "checkpoint_sha256": sha256_file(model_dir / "model.pt"),
                 "checkpoint_integrity": checkpoint_status,
                 "strict_state_dict_reload": True,
+                "deterministic_greedy_generation": deterministic_generation,
+                "kv_cache_logits_match_full_prefix": cache_logits_match,
+                "kv_cache_max_absolute_logit_error": cache_max_abs_error,
                 "greedy_generation_token_count_including_bos": len(generated_ids),
                 "greedy_generation_token_ids_in_range": True,
+                "first_run_seconds": round(first_training_seconds, 3),
+                "resume_run_seconds": round(resume_seconds, 3),
             },
-            "training_log_tail": completed.stdout.splitlines()[-12:],
+            "training_log_tail": (completed.stdout + "\n" + resumed.stdout).splitlines()[-16:],
             "total_smoke_seconds": round(time.perf_counter() - corpus_started, 3),
             "limitations": [
                 "Synthetic fixture results validate software paths only, not Hindi, English, or Hinglish capability.",
@@ -219,13 +315,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("../workspaces/astra-synthetic-smoke"))
     parser.add_argument("--steps", type=int, default=3)
+    parser.add_argument("--resume-steps", type=int, default=2)
     parser.add_argument("--vocab-size", type=int, default=384)
     parser.add_argument("--max-train-chars", type=int, default=12000)
     parser.add_argument("--max-eval-chars", type=int, default=6000)
     parser.add_argument("--max-documents", type=int, default=32)
     args = parser.parse_args()
-    if args.steps < 1 or args.vocab_size < 259:
-        parser.error("--steps must be positive and --vocab-size must be at least 259")
+    if args.steps < 1 or args.resume_steps < 1 or args.vocab_size < 259:
+        parser.error("--steps and --resume-steps must be positive; --vocab-size must be at least 259")
     if min(args.max_train_chars, args.max_eval_chars, args.max_documents) < 1:
         parser.error("sample limits must be positive")
 
