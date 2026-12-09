@@ -50,7 +50,17 @@ def test_reservoir_is_deterministic_and_respects_both_bounds():
     assert len(first) == 4
     assert stats["scanned_lines"] == 12
     assert stats["accepted_unique_lines"] == 12
-    assert len(stats["scanned_prefix_sha256"]) == 64
+    assert len(stats["scanned_line_stream_sha256"]) == 64
+
+
+def test_reservoir_does_not_consume_records_beyond_scan_limit():
+    consumed = []
+    def source():
+        for item in rows("Bounded", 20):
+            consumed.append(item)
+            yield item
+    reservoir_sample(source(), max_scan_lines=6, max_documents=3, seed=5)
+    assert len(consumed) == 6
 
 
 def test_importer_uses_pinned_revision_streams_hindi_shards_and_english(tmp_path):
