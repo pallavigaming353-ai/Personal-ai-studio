@@ -35,7 +35,7 @@ def test_score_review_rejects_empty_review():
 
 from types import SimpleNamespace
 from app.native_model import ASTRAConfig, ASTRAForCausalLM, ByteTokenizer
-from scripts.evaluate_astra_native import evaluate_document, run_prompt_cases
+from scripts.evaluate_astra_native import (\n    build_prompt_input_ids, evaluate_document, run_prompt_cases,\n)
 
 
 def test_held_out_evaluation_counts_only_supervised_targets():
@@ -78,7 +78,7 @@ def test_prompt_checks_report_operator_authored_phrase_matches(tmp_path):
     class FixedModel:
         config = SimpleNamespace(max_seq_len=64)
 
-        def generate(self, input_ids, max_new_tokens, temperature):
+        def generate(self, input_ids, max_new_tokens, temperature, **kwargs):
             suffix = torch.tensor([[ord(c) for c in "answer verified"]], dtype=torch.long)
             return torch.cat((input_ids, suffix), dim=1)
 
@@ -221,3 +221,31 @@ def test_benchmark_covers_all_22_scheduled_languages_and_honest_limits():
     assert manifest["scoring_method"] == "human_review"
     assert manifest["self_grading"] is False
     assert all(case["criteria"] for case in manifest["cases"])
+
+
+
+@pytest.mark.parametrize("tokenizer_kind", ["byte", "bpe"])
+def test_evaluator_prompt_encoding_uses_bos_without_eos_and_preserves_bos_when_truncated(tokenizer_kind):
+    torch = pytest.importorskip("torch")
+    from app.native_model import ASTRABPETokenizer, BOS_ID, EOS_ID
+
+    if tokenizer_kind == "byte":
+        tokenizer = ByteTokenizer()
+    else:
+        tokenizer = ASTRABPETokenizer.train(
+            ["ASTRA evaluation prompt", "Hindi सुरक्षा evaluation"] * 4,
+            vocab_size=300,
+        )
+
+    prompt = "abcdefghijklmnopqrstuvwxyz" * 5
+    input_ids = build_prompt_input_ids(
+        tokenizer, prompt, max_seq_len=12, device=torch.device("cpu")
+    )
+    actual = input_ids[0].tolist()
+    expected = tokenizer.encode(prompt, add_special_tokens=False)[-11:]
+
+    assert actual == [BOS_ID] + expected
+    assert actual[0] == BOS_ID
+    assert actual.count(BOS_ID) == 1
+    assert EOS_ID not in actual
+    assert len(actual) == 12
