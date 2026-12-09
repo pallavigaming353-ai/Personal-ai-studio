@@ -20,73 +20,6 @@ from scripts.run_astra_synthetic_smoke import write_synthetic_sources
 from scripts.train_astra_native import sha256_file
 
 
-def peak_working_set_bytes(pid: int, poll_seconds: float = 0.1) -> int | None:
-    """Sample a child process peak working set on Windows; return None elsewhere."""
-    if sys.platform != "win32":
-        return None
-    import ctypes
-    from ctypes import wintypes
-
-    class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
-        _fields_ = [
-            ("cb", wintypes.DWORD),
-            ("PageFaultCount", wintypes.DWORD),
-            ("PeakWorkingSetSize", ctypes.c_size_t),
-            ("WorkingSetSize", ctypes.c_size_t),
-            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
-            ("QuotaPagedPoolUsage", ctypes.c_size_t),
-            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
-            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
-            ("PagefileUsage", ctypes.c_size_t),
-            ("PeakPagefileUsage", ctypes.c_size_t),
-        ]
-
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    psapi = ctypes.WinDLL("psapi", use_last_error=True)
-    open_process = kernel32.OpenProcess
-    open_process.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    open_process.restype = wintypes.HANDLE
-    close_handle = kernel32.CloseHandle
-    close_handle.argtypes = [wintypes.HANDLE]
-    get_info = psapi.GetProcessMemoryInfo
-    get_info.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESS_MEMORY_COUNTERS), wintypes.DWORD]
-    get_info.restype = wintypes.BOOL
-
-    handle = open_process(0x0400 | 0x0010, False, pid)  # QUERY_INFORMATION | VM_READ
-    if not handle:
-        return None
-    peak = 0
-    try:
-        counters = PROCESS_MEMORY_COUNTERS()
-        counters.cb = ctypes.sizeof(counters)
-        while True:
-            if get_info(handle, ctypes.byref(counters), counters.cb):
-                peak = max(peak, int(counters.PeakWorkingSetSize))
-            # The caller invokes this while the child is alive; stop after it exits.
-            import time as _time
-            _time.sleep(poll_seconds)
-            # Open process handle remains queryable after exit; caller closes by process poll.
-            if _process_has_exited(pid):
-                if get_info(handle, ctypes.byref(counters), counters.cb):
-                    peak = max(peak, int(counters.PeakWorkingSetSize))
-                break
-    finally:
-        close_handle(handle)
-    return peak or None
-
-
-def _process_has_exited(pid: int) -> bool:
-    import ctypes
-    from ctypes import wintypes
-    handle = ctypes.WinDLL("kernel32", use_last_error=True).OpenProcess(0x1000, False, pid)
-    if not handle:
-        return True
-    code = wintypes.DWORD()
-    ctypes.WinDLL("kernel32", use_last_error=True).GetExitCodeProcess(handle, ctypes.byref(code))
-    ctypes.WinDLL("kernel32", use_last_error=True).CloseHandle(handle)
-    return code.value != 259  # STILL_ACTIVE
-
-
 def run_child(command: list[str], cwd: Path) -> tuple[str, float, int | None]:
     started = time.perf_counter()
     process = subprocess.Popen(
@@ -108,19 +41,27 @@ def run_child(command: list[str], cwd: Path) -> tuple[str, float, int | None]:
             ]
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         psapi = ctypes.WinDLL("psapi", use_last_error=True)
-        handle = kernel32.OpenProcess(0x0400 | 0x0010, False, process.pid)
+        open_process = kernel32.OpenProcess
+        open_process.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        open_process.restype = wintypes.HANDLE
+        get_info = psapi.GetProcessMemoryInfo
+        get_info.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
+        get_info.restype = wintypes.BOOL
+        close_handle = kernel32.CloseHandle
+        close_handle.argtypes = [wintypes.HANDLE]
+        handle = open_process(0x0400 | 0x0010, False, process.pid)
         if handle:
             counters = Counters()
             counters.cb = ctypes.sizeof(counters)
             try:
                 while process.poll() is None:
-                    if psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
+                    if get_info(handle, ctypes.byref(counters), counters.cb):
                         peak_memory = max(peak_memory or 0, int(counters.PeakWorkingSetSize))
                     time.sleep(0.1)
-                if psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
+                if get_info(handle, ctypes.byref(counters), counters.cb):
                     peak_memory = max(peak_memory or 0, int(counters.PeakWorkingSetSize))
             finally:
-                kernel32.CloseHandle(handle)
+                close_handle(handle)
     output, _ = process.communicate()
     elapsed = time.perf_counter() - started
     if process.returncode:
