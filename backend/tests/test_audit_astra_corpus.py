@@ -3,7 +3,7 @@ import json
 import pytest
 
 from scripts.prepare_astra_corpus import prepare
-from scripts.audit_astra_corpus import audit
+from scripts.audit_astra_corpus import audit, cross_split_similarity
 
 
 def make_corpus(tmp_path, texts, seed=7):
@@ -122,3 +122,26 @@ def test_audit_rejects_invalid_minimum_corpus_thresholds(tmp_path):
         audit(corpus, min_documents=1)
     with pytest.raises(ValueError, match="minimum character count"):
         audit(corpus, min_characters=0)
+
+
+
+def test_contamination_scan_candidate_cap_is_deterministic():
+    docs = [
+        {"path": f"train/{index}.txt", "split": "train",
+         "text": f"shared common phrase number {index} with several repeated engineering words"}
+        for index in range(5)
+    ]
+    docs.append({
+        "path": "validation/one.txt", "split": "validation",
+        "text": "shared common phrase number 1 with several repeated engineering words",
+    })
+    first = cross_split_similarity(docs, threshold=0.5, candidate_limit=2)
+    second = cross_split_similarity(docs, threshold=0.5, candidate_limit=2)
+    assert first == second
+    assert first["candidate_limit_reached"] is True
+    assert first["comparisons"] <= 2
+
+
+def test_contamination_scan_rejects_invalid_candidate_limit():
+    with pytest.raises(ValueError, match="candidate limit must be positive"):
+        cross_split_similarity([], candidate_limit=0)
