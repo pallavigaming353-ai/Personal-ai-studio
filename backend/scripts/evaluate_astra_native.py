@@ -18,7 +18,7 @@ try:
 except ImportError as exc:
     raise SystemExit("Install the local-model extra: pip install -e '.[local-model]'") from exc
 
-from app.native_model import load_native_model, _sha256
+from app.native_model import BOS_ID, load_native_model, _sha256
 from scripts.prepare_astra_corpus import script_counts
 from scripts.train_astra_native import (
     encode_document,
@@ -34,6 +34,15 @@ def _dominant_script(text: str) -> str:
 
 def _safe_perplexity(loss: float):
     return math.exp(loss) if loss < 80 else None
+
+
+def build_prompt_input_ids(tokenizer, prompt: str, max_seq_len: int, device):
+    """Encode an inference prompt with BOS only, preserving BOS when truncating."""
+    prompt_tokens = tokenizer.encode(prompt, add_special_tokens=False)
+    max_prompt_tokens = max(0, max_seq_len - 1)
+    if len(prompt_tokens) > max_prompt_tokens:
+        prompt_tokens = prompt_tokens[-max_prompt_tokens:] if max_prompt_tokens else []
+    return torch.tensor([[BOS_ID] + prompt_tokens], dtype=torch.long, device=device)
 
 
 @torch.inference_mode()
@@ -116,10 +125,14 @@ def run_prompt_cases(model, tokenizer, cases_path: Path, max_new_tokens: int):
             raise ValueError(f"{cases_path}:{line_number}: expected_contains must be a string list")
         if not isinstance(forbidden, list) or not all(isinstance(x, str) for x in forbidden):
             raise ValueError(f"{cases_path}:{line_number}: forbidden_contains must be a string list")
-        prompt_ids = tokenizer.encode(case["prompt"])
         model_device = next(model.parameters()).device if hasattr(model, "parameters") else torch.device("cpu")
-        input_ids = torch.tensor([prompt_ids[-model.config.max_seq_len:]], dtype=torch.long, device=model_device)
-        generated = model.generate(input_ids, max_new_tokens=max_new_tokens, temperature=0)
+        input_ids = build_prompt_input_ids(
+            tokenizer, case["prompt"], model.config.max_seq_len, model_device
+        )
+        generated = model.generate(
+            input_ids, max_new_tokens=max_new_tokens, temperature=0,
+            top_k=0, top_p=1.0, repetition_penalty=1.0,
+        )
         completion = tokenizer.decode(generated[0, input_ids.shape[1]:].tolist())
         expected_hits = [needle for needle in expected if needle in completion]
         forbidden_hits = [needle for needle in forbidden if needle in completion]
@@ -154,10 +167,14 @@ def run_human_review_benchmark(model, tokenizer, max_new_tokens: int):
     manifest = benchmark_manifest()
     captured = []
     for case in manifest["cases"]:
-        prompt_ids = tokenizer.encode(case["prompt"])
         model_device = next(model.parameters()).device if hasattr(model, "parameters") else torch.device("cpu")
-        input_ids = torch.tensor([prompt_ids[-model.config.max_seq_len:]], dtype=torch.long, device=model_device)
-        generated = model.generate(input_ids, max_new_tokens=max_new_tokens, temperature=0)
+        input_ids = build_prompt_input_ids(
+            tokenizer, case["prompt"], model.config.max_seq_len, model_device
+        )
+        generated = model.generate(
+            input_ids, max_new_tokens=max_new_tokens, temperature=0,
+            top_k=0, top_p=1.0, repetition_penalty=1.0,
+        )
         completion = tokenizer.decode(generated[0, input_ids.shape[1]:].tolist())
         captured.append({
             "case_id": case["case_id"],
