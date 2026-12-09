@@ -2,6 +2,11 @@ name: ASTRA synthetic training smoke
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feature/astra-ai-6.2-hybrid
+    paths:
+      - .github/workflows/astra-synthetic-smoke.yml
 
 permissions:
   contents: read
