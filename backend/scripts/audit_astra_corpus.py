@@ -79,6 +79,10 @@ def word_shingles(text: str, width: int = 5) -> set[tuple[str, ...]]:
 
 def cross_split_similarity(docs: list[dict], threshold: float = 0.85,
                            candidate_limit: int = 10000) -> dict:
+    if not 0.5 <= threshold <= 1.0:
+        raise ValueError("similarity threshold must be between 0.5 and 1.0")
+    if candidate_limit < 1:
+        raise ValueError("candidate limit must be positive")
     train = [doc for doc in docs if doc["split"] == "train"]
     validation = [doc for doc in docs if doc["split"] == "validation"]
     train_sets = {doc["path"]: word_shingles(doc["text"]) for doc in train}
@@ -90,7 +94,7 @@ def cross_split_similarity(docs: list[dict], threshold: float = 0.85,
     for val in validation:
         val_set = word_shingles(val["text"])
         candidates = set()
-        for shingle in val_set:
+        for shingle in sorted(val_set):
             candidates.update(inverted.get(shingle, ()))
             if len(candidates) >= candidate_limit:
                 candidates = set(sorted(candidates)[:candidate_limit])
