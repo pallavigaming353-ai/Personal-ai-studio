@@ -424,3 +424,56 @@ def test_native_inference_cache_reuses_verified_model_and_invalidates_changed_ch
         assert len(calls) == 2
     finally:
         native_model.clear_native_model_cache()
+
+
+
+@pytest.mark.parametrize("tokenizer_kind", ["byte", "bpe"])
+def test_generate_local_uses_bos_without_eos_and_preserves_bos_when_truncated(
+    tmp_path, monkeypatch, tokenizer_kind
+):
+    torch = pytest.importorskip("torch")
+    from types import SimpleNamespace
+    from app import native_model
+
+    if tokenizer_kind == "byte":
+        tokenizer = native_model.ByteTokenizer()
+    else:
+        tokenizer = native_model.ASTRABPETokenizer.train(
+            ["ASTRA native inference", "Hindi सुरक्षा testing"] * 4,
+            vocab_size=300,
+        )
+
+    captured = {}
+
+    class RecordingModel:
+        config = SimpleNamespace(max_seq_len=8)
+
+        def generate(self, input_ids, **kwargs):
+            captured["input_ids"] = input_ids.clone()
+            captured["kwargs"] = kwargs
+            generated = torch.tensor([[65]], dtype=torch.long)
+            return torch.cat([input_ids, generated], dim=1)
+
+    model = RecordingModel()
+    monkeypatch.setattr(
+        native_model, "_checkpoint_file_signature", lambda _: "test-signature"
+    )
+    monkeypatch.setattr(
+        native_model,
+        "_load_native_model_cached",
+        lambda *args: (model, tokenizer),
+    )
+
+    prompt = "ABCDEFGHIJKLMNOPQRSTUVWXYZ" * 4
+    result = native_model.generate_local(prompt, tmp_path, max_new_tokens=1)
+
+    expected_tokens = tokenizer.encode(prompt, add_special_tokens=False)[-7:]
+    actual_ids = captured["input_ids"][0].tolist()
+
+    assert actual_ids == [native_model.BOS_ID] + expected_tokens
+    assert actual_ids[0] == native_model.BOS_ID
+    assert actual_ids.count(native_model.BOS_ID) == 1
+    assert native_model.EOS_ID not in actual_ids
+    assert len(actual_ids) <= model.config.max_seq_len
+    assert captured["kwargs"]["max_new_tokens"] == 1
+    assert result == tokenizer.decode([65]).strip()
