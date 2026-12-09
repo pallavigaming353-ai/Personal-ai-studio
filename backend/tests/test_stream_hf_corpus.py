@@ -127,3 +127,24 @@ def test_streaming_uses_verified_config_and_language_split(tmp_path, monkeypatch
     }
     assert result["documents_written"] == 1
     assert json.loads(output.read_text(encoding="utf-8"))["text"].startswith("A sufficiently")
+
+
+
+def test_registry_rejects_non_https_license_evidence(tmp_path):
+    path = tmp_path / "registry.csv"
+    row = approved_row()
+    row["license_evidence_url"] = "http://example.org/license"
+    write_registry(path, row)
+    with pytest.raises(ValueError, match="absolute HTTPS URL"):
+        load_approved_source(path, row["source_id"], row["dataset_name"],
+                             row["subset_or_component"], row["dataset_revision_or_commit"])
+
+
+def test_registry_rejects_invalid_approval_date(tmp_path):
+    path = tmp_path / "registry.csv"
+    row = approved_row()
+    row["approval_date_yyyy_mm_dd"] = "2026-02-30"
+    write_registry(path, row)
+    with pytest.raises(ValueError, match="real YYYY-MM-DD date"):
+        load_approved_source(path, row["source_id"], row["dataset_name"],
+                             row["subset_or_component"], row["dataset_revision_or_commit"])
