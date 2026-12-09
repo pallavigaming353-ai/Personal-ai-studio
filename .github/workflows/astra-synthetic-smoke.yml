@@ -103,6 +103,25 @@ jobs:
               "warning": manifest["warning"],
           }, indent=2))
           PY
+      - name: Reload checkpoint and verify inference
+        working-directory: backend
+        run: |
+          python - <<'PY'
+          import torch
+          from pathlib import Path
+          from app.native_model import load_native_model
+          output = Path("workspaces/astra-synthetic-smoke")
+          model, tokenizer = load_native_model(output, device="cpu")
+          prompt = torch.tensor([tokenizer.encode("ASTRA smoke test")], dtype=torch.long)
+          with torch.inference_mode():
+              generated = model.generate(prompt, max_new_tokens=4, temperature=0)
+          assert generated.shape[0] == 1
+          assert prompt.shape[1] <= generated.shape[1] <= prompt.shape[1] + 4
+          assert generated.dtype == torch.long
+          print({"checkpoint_reload": "PASS", "inference": "PASS",
+                 "generated_tokens": generated.shape[1] - prompt.shape[1],
+                 "warning": "Randomly initialized smoke model; not a capable assistant."})
+          PY
       - name: Upload smoke checkpoint artifact
         uses: actions/upload-artifact@v4
         with:
