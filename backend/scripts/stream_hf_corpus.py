@@ -12,6 +12,8 @@ import json
 import os
 import re
 import tempfile
+from datetime import date
+from urllib.parse import urlparse
 import unicodedata
 from pathlib import Path
 from typing import Any
@@ -57,6 +59,17 @@ def load_approved_source(registry: Path, source_id: str, dataset: str,
             raise ValueError(f"Registry field {field} must be explicitly yes")
     if not row.get("license_expression", "").strip():
         raise ValueError("Registry license_expression is required")
+    evidence_url = row["license_evidence_url"].strip()
+    parsed_evidence_url = urlparse(evidence_url)
+    if parsed_evidence_url.scheme != "https" or not parsed_evidence_url.netloc:
+        raise ValueError("license_evidence_url must be an absolute HTTPS URL")
+    approval_date = row["approval_date_yyyy_mm_dd"].strip()
+    try:
+        parsed_date = date.fromisoformat(approval_date)
+    except ValueError as exc:
+        raise ValueError("approval_date_yyyy_mm_dd must be a real YYYY-MM-DD date") from exc
+    if parsed_date.isoformat() != approval_date:
+        raise ValueError("approval_date_yyyy_mm_dd must use YYYY-MM-DD format")
     if not row.get("language_name", "").strip() or not row.get("iso_639_code", "").strip():
         raise ValueError("Registry language_name and iso_639_code are required")
     return row
@@ -162,7 +175,7 @@ def main() -> None:
         if not args.confirm_source_reviewed:
             raise ValueError("Pass --confirm-source-reviewed only after human source-level review")
         registry_row = load_approved_source(args.registry, args.source_id, args.dataset,
-                                            f"verified/{args.split}", args.revision)
+                                            f"{args.config}/{args.split}", args.revision)
         result = stream_subset(
             dataset=args.dataset, config=args.config, split=args.split,
             revision=args.revision, text_column=args.text_column, output=args.output,
