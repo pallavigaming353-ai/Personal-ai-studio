@@ -93,10 +93,10 @@ def cross_split_similarity(docs: list[dict], threshold: float = 0.85,
         for shingle in val_set:
             candidates.update(inverted.get(shingle, ()))
             if len(candidates) >= candidate_limit:
-                candidates = set(list(candidates)[:candidate_limit])
+                candidates = set(sorted(candidates)[:candidate_limit])
                 capped = True
                 break
-        for train_path in candidates:
+        for train_path in sorted(candidates):
             train_set = train_sets[train_path]
             union = len(val_set | train_set)
             similarity = len(val_set & train_set) / union if union else 0.0
@@ -110,10 +110,16 @@ def cross_split_similarity(docs: list[dict], threshold: float = 0.85,
 
 def audit(corpus_dir: Path, rights_attested: bool = False,
           script_targets: dict[str, float] | None = None,
-          contamination_threshold: float = 0.85) -> dict:
+          contamination_threshold: float = 0.85,
+          min_documents: int = 100,
+          min_characters: int = 100_000) -> dict:
     manifest, docs = load_and_verify(corpus_dir)
     if not 0.5 <= contamination_threshold <= 1.0:
         raise ValueError("contamination threshold must be between 0.5 and 1.0")
+    if min_documents < 2:
+        raise ValueError("minimum document count must be at least 2")
+    if min_characters < 1:
+        raise ValueError("minimum character count must be positive")
     script_targets = script_targets or {}
     supported_scripts = {
         "latin", "devanagari", "bengali", "gurmukhi", "gujarati", "odia",
@@ -133,6 +139,10 @@ def audit(corpus_dir: Path, rights_attested: bool = False,
         blockers.append("empty_corpus")
     if len({doc["split"] for doc in docs}) != 2:
         blockers.append("both_train_and_validation_splits_are_required")
+    if len(docs) < min_documents:
+        blockers.append(f"corpus_below_minimum_documents:{len(docs)}<{min_documents}")
+    if total_chars < min_characters:
+        blockers.append(f"corpus_below_minimum_characters:{total_chars}<{min_characters}")
 
     script_totals = Counter()
     split_script_totals = {"train": Counter(), "validation": Counter()}
@@ -187,6 +197,10 @@ def audit(corpus_dir: Path, rights_attested: bool = False,
         "prepared_manifest_sha256": file_sha256(corpus_dir / "prepared_manifest.json"),
         "rights_attested_by_operator": bool(rights_attested),
         "status": "APPROVED" if not blockers else "BLOCKED",
+        "approval_thresholds": {
+            "minimum_documents": min_documents,
+            "minimum_characters": min_characters,
+        },
         "blockers": blockers,
         "warnings": warnings,
         "summary": {
@@ -221,11 +235,16 @@ def main() -> None:
                         help="Assert that you have permission to use all corpus material for model training")
     parser.add_argument("--script-targets", help="Optional JSON file, e.g. {\"devanagari\":0.1,\"latin\":0.2}")
     parser.add_argument("--contamination-threshold", type=float, default=0.85)
+    parser.add_argument("--min-documents", type=int, default=100,
+                        help="Minimum unique prepared documents required for training approval")
+    parser.add_argument("--min-characters", type=int, default=100_000,
+                        help="Minimum total characters required for training approval")
     args = parser.parse_args()
     try:
         targets = json.loads(Path(args.script_targets).read_text(encoding="utf-8")) if args.script_targets else {}
         report = audit(Path(args.corpus).expanduser().resolve(), args.rights_attested,
-                       targets, args.contamination_threshold)
+                       targets, args.contamination_threshold,
+                       args.min_documents, args.min_characters)
         output = Path(args.corpus).expanduser().resolve() / "quality_report.json"
         output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     except (OSError, ValueError, json.JSONDecodeError) as exc:
