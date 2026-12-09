@@ -35,7 +35,7 @@ def test_rights_attestation_and_clean_corpus_can_be_approved(tmp_path):
         "A third distinct document describes secure software design, evaluation, and testing.",
         "चौथा दस्तावेज़ हिंदी भाषा और तकनीकी अनुसंधान के विषय में पर्याप्त जानकारी देता है।",
     ])
-    report = audit(corpus, rights_attested=True)
+    report = audit(corpus, rights_attested=True, min_documents=4, min_characters=1)
     assert report["status"] == "APPROVED"
     assert report["prepared_manifest_sha256"]
     assert report["summary"]["document_count"] == 4
@@ -91,3 +91,34 @@ def test_tampered_prepared_file_is_rejected(tmp_path):
     target.write_text(target.read_text(encoding="utf-8") + "changed", encoding="utf-8")
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         audit(corpus, rights_attested=True)
+
+
+
+def test_default_training_approval_blocks_tiny_corpus_even_with_rights_attestation(tmp_path):
+    corpus = make_corpus(tmp_path, [
+        "ASTRA independent model engineering corpus document number one with enough words.",
+        "भारत में स्वतंत्र भाषा मॉडल निर्माण और अनुसंधान के लिए यह एक उपयोगी दस्तावेज़ है।",
+        "A third distinct document describes secure software design, evaluation, and testing.",
+        "चौथा दस्तावेज़ हिंदी भाषा और तकनीकी अनुसंधान के विषय में पर्याप्त जानकारी देता है।",
+    ])
+    report = audit(corpus, rights_attested=True)
+    assert report["status"] == "BLOCKED"
+    assert report["approval_thresholds"] == {
+        "minimum_documents": 100,
+        "minimum_characters": 100_000,
+    }
+    assert any(item.startswith("corpus_below_minimum_documents:") for item in report["blockers"])
+    assert any(item.startswith("corpus_below_minimum_characters:") for item in report["blockers"])
+
+
+def test_audit_rejects_invalid_minimum_corpus_thresholds(tmp_path):
+    corpus = make_corpus(tmp_path, [
+        "ASTRA independent model engineering corpus document number one with enough words.",
+        "भारत में स्वतंत्र भाषा मॉडल निर्माण और अनुसंधान के लिए यह एक उपयोगी दस्तावेज़ है।",
+        "A third distinct document describes secure software design, evaluation, and testing.",
+        "चौथा दस्तावेज़ हिंदी भाषा और तकनीकी अनुसंधान के विषय में पर्याप्त जानकारी देता है।",
+    ])
+    with pytest.raises(ValueError, match="minimum document count"):
+        audit(corpus, min_documents=1)
+    with pytest.raises(ValueError, match="minimum character count"):
+        audit(corpus, min_characters=0)
