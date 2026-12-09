@@ -7,7 +7,7 @@ from app.native_model import ASTRABPETokenizer, ByteTokenizer
 def test_measure_tokenizer_checks_round_trip_for_hindi_and_mixed_script():
     docs = [
         ("hindi.txt", "नमस्ते दुनिया"),
-        ("mixed.txt", "ASTRA सुरक्षा 123"),
+        ("mixed.txt", "ASTRA SECURITY सुरक्षा 123"),
     ]
     metrics = measure_tokenizer(ByteTokenizer(), docs)
     assert metrics["documents"] == 2
