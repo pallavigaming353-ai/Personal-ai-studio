@@ -171,8 +171,11 @@ def import_sample(
         raise ValueError("revision must be a full 40-character Hugging Face commit SHA")
     if "hinglish" in languages and hinglish_file is None:
         raise ValueError("Hinglish requires --hinglish-file; IndicCorp v2 has no verified Hinglish subset")
-    if output_dir.exists() and (not output_dir.is_dir() or any(output_dir.iterdir())):
-        raise ValueError(f"Output directory must be new or empty: {output_dir}")
+    if output_dir.exists():
+        if not output_dir.is_dir():
+            raise ValueError(f"Output path exists and is not a directory: {output_dir}")
+        if any(output_dir.iterdir()):
+            raise ValueError(f"Output directory is not empty: {output_dir}")
     if httpx is None and any(language in languages for language in ("hindi", "english")):
         raise RuntimeError("Install the optional corpus dependencies: pip install -e .[corpus]")
 
