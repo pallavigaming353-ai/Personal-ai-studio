@@ -1,0 +1,93 @@
+{
+  "format": "astra-dataset-source-registry-v1",
+  "reviewed_on": "2026-12-09",
+  "policy": {
+    "default_disposition": "hold",
+    "require_per_source_rights_review": true,
+    "require_source_snapshot_and_sha256": true,
+    "require_attribution_record_when_license_requires_it": true,
+    "never_treat_dataset_card_license_as_independent_legal_advice": true
+  },
+  "sources": [
+    {
+      "id": "ai4bharat_indiccorp_v2",
+      "name": "AI4Bharat IndicCorp v2",
+      "url": "https://huggingface.co/datasets/ai4bharat/IndicCorpV2",
+      "modality": "text",
+      "purpose": "Primary candidate for multilingual Indic-language pretraining text",
+      "reported_coverage": "24 languages in the associated ACL 2023 paper",
+      "reported_size": "275 GB on the Hugging Face dataset page",
+      "declared_license": "CC0-1.0",
+      "license_evidence": "Dataset card states that datasets created as part of the work are released under CC-0.",
+      "disposition": "candidate_requires_source_review",
+      "download_policy": "Do not mirror the full corpus. Prototype bounded, language-specific streaming only after checking current files, split names, and per-source provenance.",
+      "known_risks": [
+        "The dataset is very large for the ASTRA development laptop.",
+        "The card describes a pretraining corpus; web-derived text may contain personal or sensitive information and uneven quality.",
+        "The CC0 statement for the curated dataset does not replace a source-level provenance and privacy review."
+      ],
+      "required_before_use": [
+        "Snapshot the dataset card, revision, file list, and license evidence.",
+        "Review the source composition and any upstream source restrictions.",
+        "Run the ASTRA PII, corruption, deduplication, and held-out contamination audits on the selected sample.",
+        "Record exact config, split, revision, selection method, and downloaded file hashes."
+      ]
+    },
+    {
+      "id": "ai4bharat_samanantar",
+      "name": "AI4Bharat Samanantar",
+      "url": "https://huggingface.co/datasets/ai4bharat/samanantar",
+      "modality": "parallel_text",
+      "purpose": "Potential translation/parallel-text resource; not a default monolingual pretraining source",
+      "reported_coverage": "11 Indic languages paired with English",
+      "declared_license": "Conflicting public statements: Hugging Face dataset metadata says CC-BY-NC-4.0; AI4Bharat project page describes CC0 for packaging while stating that the underlying text is not owned by AI4Bharat.",
+      "disposition": "hold_license_conflict",
+      "download_policy": "Do not include in any ASTRA training corpus until the rights conflict and intended commercial/non-commercial use are resolved in writing.",
+      "known_risks": [
+        "The public license declarations are not consistent.",
+        "The original text sources are not owned by the dataset curator.",
+        "Parallel pairs may be noisy and are not equivalent to clean monolingual text."
+      ],
+      "required_before_use": [
+        "Obtain authoritative clarification covering the underlying text, not only dataset packaging.",
+        "Confirm whether intended ASTRA use and distribution are permitted.",
+        "Preserve attribution and source records if use is later approved."
+      ]
+    },
+    {
+      "id": "ai4bharat_indicvoices",
+      "name": "AI4Bharat IndicVoices",
+      "url": "https://huggingface.co/datasets/ai4bharat/IndicVoices",
+      "modality": "audio_and_transcripts",
+      "purpose": "Potential future speech/transcription research; not part of the initial text-only corpus",
+      "declared_license": "CC-BY-4.0",
+      "disposition": "separate_speech_project_only",
+      "download_policy": "Do not download for ASTRA Native text pretraining in this phase. Reassess transcript-only use separately, including speaker/privacy fields and attribution.",
+      "known_risks": [
+        "The dataset includes audio and speaker/demographic metadata.",
+        "The published dataset is tens of gigabytes; not suitable for the current laptop workflow.",
+        "Transcript-only extraction requires a documented field-level privacy and provenance review."
+      ]
+    },
+    {
+      "id": "ai4bharat_indicvoices_r",
+      "name": "AI4Bharat IndicVoices-R",
+      "url": "https://aikosh.indiaai.gov.in/home/datasets/details/indicvoices_r.html",
+      "modality": "audio",
+      "purpose": "Speech synthesis research only; outside the current text-model scope",
+      "declared_license": "CC-BY-ND-4.0 on the AIKosh dataset listing",
+      "disposition": "exclude_from_current_text_corpus",
+      "download_policy": "Do not use for ASTRA Native text pretraining."
+    },
+    {
+      "id": "huggingface_fineweb",
+      "name": "Hugging Face FineWeb",
+      "url": "https://huggingface.co/datasets/HuggingFaceFW/fineweb",
+      "modality": "text",
+      "purpose": "English-only web corpus; not a priority for an India-first multilingual corpus",
+      "declared_license": "ODC-BY-1.0; dataset card also references Common Crawl terms",
+      "disposition": "defer",
+      "download_policy": "Do not download in this phase; size is measured in tens of terabytes and language coverage is English."
+    }
+  ]
+}
