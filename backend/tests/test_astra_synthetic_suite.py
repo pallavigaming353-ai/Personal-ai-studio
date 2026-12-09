@@ -10,7 +10,7 @@ def test_synthetic_unicode_fixture_round_trips_with_byte_tokenizer(label, text):
     ids = tokenizer.encode(text, add_special_tokens=False)
     decoded = tokenizer.decode(ids)
     assert decoded == text, label
-    assert "\\ufffd" not in decoded
+    assert "\ufffd" not in decoded
 
 
 def test_synthetic_unicode_fixture_round_trips_after_bpe_save_reload(tmp_path):
@@ -29,7 +29,7 @@ def test_synthetic_unicode_fixture_round_trips_after_bpe_save_reload(tmp_path):
         ids = loaded.encode(text, add_special_tokens=False)
         decoded = loaded.decode(ids)
         assert decoded == text, label
-        assert "\\ufffd" not in decoded
+        assert "\ufffd" not in decoded
 
 
 def test_synthetic_evaluation_cases_have_unique_labels_and_cover_required_scripts():
