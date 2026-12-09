@@ -99,6 +99,27 @@ def _response_lines(response) -> Iterable[bytes]:
             yield line + b"\n"
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _bounded_unique_reservoir(documents: list[str], limit: int, seed: int) -> list[str]:
+    rng = random.Random(seed)
+    selected: list[str] = []
+    for index, document in enumerate(documents):
+        if index < limit:
+            selected.append(document)
+        else:
+            slot = rng.randrange(index + 1)
+            if slot < limit:
+                selected[slot] = document
+    return selected
+
+
 def _write_jsonl(path: Path, documents: list[str]) -> str:
     digest = hashlib.sha256()
     with path.open("wb") as handle:
@@ -151,8 +172,8 @@ def import_sample(
         raise ValueError("revision must be a full 40-character Hugging Face commit SHA")
     if "hinglish" in languages and hinglish_file is None:
         raise ValueError("Hinglish requires --hinglish-file; IndicCorp v2 has no verified Hinglish subset")
-    if output_dir.exists() and any(output_dir.iterdir()):
-        raise ValueError(f"Output directory is not empty: {output_dir}")
+    if output_dir.exists() and (not output_dir.is_dir() or any(output_dir.iterdir())):
+        raise ValueError(f"Output directory must be new or empty: {output_dir}")
     if httpx is None and any(language in languages for language in ("hindi", "english")):
         raise RuntimeError("Install the optional corpus dependencies: pip install -e .[corpus]")
 
@@ -191,7 +212,7 @@ def import_sample(
                     if key not in seen:
                         seen.add(key)
                         unique.append(doc)
-                all_docs = unique[:max_documents_per_language]
+                all_docs = _bounded_unique_reservoir(unique, max_documents_per_language, seed)
             else:
                 assert hinglish_file is not None
                 source_path = hinglish_file.expanduser().resolve()
@@ -206,7 +227,7 @@ def import_sample(
                     shard_records.append({
                         "filename": source_path.name,
                         "local_path": str(source_path),
-                        "source_sha256": sha256_bytes(source_path.read_bytes()),
+                        "source_sha256": _sha256_file(source_path),
                         **stats,
                         "rights_status": "requires_user_review_and_attestation",
                     })
