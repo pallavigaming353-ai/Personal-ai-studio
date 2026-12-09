@@ -14,13 +14,13 @@
       "name": "AI4Bharat IndicCorp v2",
       "url": "https://huggingface.co/datasets/ai4bharat/IndicCorpV2",
       "modality": "text",
-      "purpose": "Primary candidate for multilingual Indic-language pretraining text",
+      "purpose": "Initial base-model corpus source for Hindi and English only; Hinglish is handled separately.",
       "reported_coverage": "24 languages in the associated ACL 2023 paper",
       "reported_size": "275 GB on the Hugging Face dataset page",
       "declared_license": "CC0-1.0",
       "license_evidence": "Dataset card states that datasets created as part of the work are released under CC-0.",
       "disposition": "candidate_requires_source_review",
-      "download_policy": "Do not mirror the full corpus. Prototype bounded, language-specific streaming only after checking current files, split names, and per-source provenance.",
+      "download_policy": "Use backend/scripts/import_indiccorp_sample.py with the pinned revision and strict per-shard scan/document caps. Never mirror the full corpus.",
       "known_risks": [
         "The dataset is very large for the ASTRA development laptop.",
         "The card describes a pretraining corpus; web-derived text may contain personal or sensitive information and uneven quality.",
@@ -31,7 +31,19 @@
         "Review the source composition and any upstream source restrictions.",
         "Run the ASTRA PII, corruption, deduplication, and held-out contamination audits on the selected sample.",
         "Record exact config, split, revision, selection method, and downloaded file hashes."
-      ]
+      ],
+      "verified_file_layout": {
+        "revision": "2d7285e6ce14fdb3fb2449c9f89427b9f582ac3f",
+        "hindi_files": [
+          "data/hi-1.txt",
+          "data/hi-2.txt",
+          "data/hi-3.txt"
+        ],
+        "english_files": [
+          "data/en.txt"
+        ],
+        "evidence": "Hugging Face dataset README and file pages inspected 2026-12-09."
+      }
     },
     {
       "id": "ai4bharat_samanantar",
@@ -89,5 +101,16 @@
       "disposition": "defer",
       "download_policy": "Do not download in this phase; size is measured in tens of terabytes and language coverage is English."
     }
-  ]
+  ],
+  "initial_language_scope": {
+    "languages": [
+      "hindi",
+      "hinglish",
+      "english"
+    ],
+    "policy": "Do not import other languages in the initial ASTRA Native base-model corpus.",
+    "hindi_source": "ai4bharat/IndicCorpV2 data/hi-1.txt, data/hi-2.txt, data/hi-3.txt",
+    "english_source": "ai4bharat/IndicCorpV2 data/en.txt",
+    "hinglish_source": "Separate locally curated or separately rights-reviewed code-mixed corpus; not represented as an IndicCorp v2 subset."
+  }
 }
