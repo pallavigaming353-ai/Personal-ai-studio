@@ -461,7 +461,11 @@ def generate_local(prompt,model_dir,max_new_tokens=256):
     resolved_dir = str(Path(model_dir).expanduser().resolve())
     signature = _checkpoint_file_signature(resolved_dir)
     model,tokenizer=_load_native_model_cached(resolved_dir,"cpu",signature)
-    ids=torch.tensor([tokenizer.encode(prompt)],dtype=torch.long)
-    if ids.shape[1]>model.config.max_seq_len: ids=ids[:,-model.config.max_seq_len:]
+    prompt_tokens = tokenizer.encode(prompt, add_special_tokens=False)
+    # Reserve one context position for BOS and retain the newest prompt tokens.
+    max_prompt_tokens = max(0, model.config.max_seq_len - 1)
+    if len(prompt_tokens) > max_prompt_tokens:
+        prompt_tokens = prompt_tokens[-max_prompt_tokens:] if max_prompt_tokens else []
+    ids = torch.tensor([[BOS_ID] + prompt_tokens], dtype=torch.long)
     output=model.generate(ids,max_new_tokens=max_new_tokens)
     return tokenizer.decode(output[0,ids.shape[1]:].tolist()).strip()
