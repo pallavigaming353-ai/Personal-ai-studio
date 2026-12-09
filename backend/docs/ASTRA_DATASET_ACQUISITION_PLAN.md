@@ -30,7 +30,7 @@ Defer **FineWeb**: it is an English web corpus with ODC-By 1.0 / Common Crawl te
 From `backend/`:
 
 ```powershell
-pip install -e .[corpus]
+pip install -e .
 python scripts/import_indiccorp_sample.py --output-dir data/raw/astra-pilot --languages hindi,english
 ```
 
@@ -54,7 +54,7 @@ The output directory must be new or empty. Importing does not attest rights, cle
 
 ## Next execution sequence
 
-- Run the bounded importer and inspect every per-language/shard result and partial-prefix hash.
+- Run the bounded importer and inspect every per-language/shard result and scanned-line-stream digest.
 - Supply a separately rights-reviewed Hinglish source; do not synthesize a Hinglish dataset label from Hindi or English.
 - Store raw samples separately from prepared corpus files.
 - Review the source manifest, rights, privacy, language quality, and duplicate findings before preprocessing.
