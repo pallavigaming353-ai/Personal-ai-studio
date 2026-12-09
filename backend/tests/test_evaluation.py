@@ -114,7 +114,7 @@ def test_human_review_benchmark_captures_answers_without_self_grading():
         def parameters(self):
             return iter([torch.nn.Parameter(torch.zeros(1))])
 
-        def generate(self, input_ids, max_new_tokens, temperature):
+        def generate(self, input_ids, max_new_tokens, temperature, **kwargs):
             suffix = torch.tensor([[ord(c) for c in "Draft response"]], dtype=torch.long)
             return torch.cat((input_ids, suffix.to(input_ids.device)), dim=1)
 
