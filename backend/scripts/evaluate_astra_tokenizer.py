@@ -15,11 +15,6 @@ from pathlib import Path
 
 from app.native_model import ASTRABPETokenizer, ByteTokenizer
 from scripts.prepare_astra_corpus import script_counts
-from scripts.train_astra_native import (
-    sha256_file,
-    verify_prepared_manifest,
-    verify_quality_approval,
-)
 
 
 def bounded_documents(directory: Path, max_chars: int, max_documents: int):
@@ -95,6 +90,14 @@ def measure_tokenizer(tokenizer, documents):
 
 def run_evaluation(corpus_dir: Path, vocab_size: int, max_train_chars: int,
                    max_eval_chars: int, max_documents: int):
+    # Import the training module only when evaluating a real approved corpus;
+    # this keeps tokenizer unit tests usable without the optional PyTorch extra.
+    from scripts.train_astra_native import (
+        sha256_file,
+        verify_prepared_manifest,
+        verify_quality_approval,
+    )
+
     verify_prepared_manifest(corpus_dir)
     quality = verify_quality_approval(corpus_dir)
 
