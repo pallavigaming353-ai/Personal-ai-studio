@@ -35,7 +35,9 @@ def test_score_review_rejects_empty_review():
 
 from types import SimpleNamespace
 from app.native_model import ASTRAConfig, ASTRAForCausalLM, ByteTokenizer
-from scripts.evaluate_astra_native import (\n    build_prompt_input_ids, evaluate_document, run_prompt_cases,\n)
+from scripts.evaluate_astra_native import (
+    build_prompt_input_ids, evaluate_document, run_prompt_cases,
+)
 
 
 def test_held_out_evaluation_counts_only_supervised_targets():
