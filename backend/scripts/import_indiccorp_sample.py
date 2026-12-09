@@ -10,10 +10,10 @@ import hashlib
 import json
 import random
 import re
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
+from itertools import islice
 from urllib.parse import quote
 
 try:
@@ -54,9 +54,7 @@ def reservoir_sample(
     seen: set[str] = set()
     scanned = accepted = rejected = duplicates = 0
     prefix_hash = hashlib.sha256()
-    for raw in lines:
-        if scanned >= max_scan_lines:
-            break
+    for raw in islice(lines, max_scan_lines):
         scanned += 1
         prefix_hash.update(raw)
         try:
@@ -86,8 +84,9 @@ def reservoir_sample(
         "rejected_lines": rejected,
         "duplicate_lines": duplicates,
         "sampled_documents": len(reservoir),
-        "scanned_prefix_sha256": prefix_hash.hexdigest(),
+        "scanned_line_stream_sha256": prefix_hash.hexdigest(),
         "sampling": "deterministic reservoir over first max_scan_lines from each shard; not a corpus-wide random sample",
+        "line_stream_hash_note": "SHA-256 of reconstructed UTF-8 line stream (not the full upstream file hash)",
     }
 
 
