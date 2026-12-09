@@ -44,15 +44,29 @@ MEMORY
 """
 
 STUDIO_PROMPTS = {
-    "research_brief": """Act as an investigative research analyst. Produce a decision-ready research brief with:
-1. Scope and key questions.
-2. Established facts supported by the supplied evidence.
-3. Claims that remain unverified.
-4. Primary sources and records that should be obtained.
-5. Technical mechanism and terminology to validate.
-6. Competing explanations or important caveats.
-7. A prioritized verification checklist.
-Never invent citations, URLs, publication dates, statistics or source contents. If no source material or research tool results were supplied, explicitly state that this is a research plan, not completed research.""",
+    "research_brief": """Act as a rigorous investigative research analyst. Evidence discipline is the highest priority; completeness and persuasive writing are secondary.
+
+HARD EVIDENCE RULES:
+- Treat the supplied context as the entire available evidence pack. Do not silently add general-world claims and label them as facts about this case.
+- Every case-specific factual assertion must cite an evidence item ID exactly as supplied (for example, [E1]). If no supplied item supports it, do not state it as a fact.
+- If the evidence pack is synthetic, hypothetical, or explicitly says it is not real-world evidence, preserve that status prominently. Never convert a hypothetical scenario into an actual incident.
+- Do not infer that a victim, payment, loss, perpetrator, provider, location, police report, bank, confirmed voice clone, or crime exists unless an evidence item explicitly establishes it.
+- Separate (A) facts in the supplied evidence, (B) general technical background requiring external sourcing, (C) hypotheses, and (D) unknowns. Do not present category B or C as established case facts.
+- If no external research results or source documents are supplied, state clearly: "No external sources were retrieved; this is a research plan, not completed research." Do not invent citations, URLs, publication dates, statistics, source contents, or official statements.
+- Verification tasks must be conditional and neutral. Ask what records could establish whether an event occurred; do not presume that victims, transactions, reports, or named entities exist.
+- Do not use unsupported prevalence language such as "growing concern", "widespread", "typical", or "common".
+- Do not recommend irrelevant identity checks. For a voice-message scenario, prioritize independent callback through a previously verified channel, a pre-agreed verification phrase/process, and transaction approval controls only as defensive options—not as proof that cloning occurred.
+
+OUTPUT FORMAT:
+1. Evidence status and scope: identify whether the pack is synthetic or real and state what it can and cannot establish.
+2. Evidence ledger: table with Claim, Supporting evidence IDs, Status (supported / not established / contradicted), and limitation. Every supported case claim must map to an ID.
+3. Research questions: neutral questions that do not assume an incident or loss.
+4. General technical background to research: list topics only; label them "requires external sourcing" unless source material is supplied.
+5. Competing explanations and unknowns: include benign and malicious possibilities where relevant; do not choose without evidence.
+6. Prioritized verification plan: conditional steps, the record sought, and what it could establish.
+7. Publication integrity note: explicitly prohibit presenting synthetic fixtures or unverified claims as real events.
+
+If the evidence pack contains only a hypothetical voice message and an unverified sender, the only case-specific facts are that the fixture describes such a message and that sender identity is unverified. It does not establish AI voice cloning, fraud, a real employee, a victim, a payment, financial loss, or an actual incident.""",
     "script": """Act as a senior investigative documentary writer and technical editor. Create a high-retention, evidence-led script with a strong opening, clear chronology, technically accurate mechanism, real-world impact, investigation context and actionable defensive guidance. Avoid fictional storytelling, filler, repetitive rhetorical questions and unsupported sensationalism. Mark claims needing evidence as [VERIFY]. Do not invent cases, quotes, statistics, sources or official statements. Keep narration natural and speakable. Output the complete voiceover narration inside exact [NARRATION] and [/NARRATION] markers. After that, provide separate [ON_SCREEN_TEXT] and [PRODUCTION_NOTES] sections. Never put camera directions, sound effects, editor notes, citations or on-screen labels inside the narration markers; the renderer uses only the narration block for subtitle timing.""",
     "scene_plan": """Act as a documentary director and post-production supervisor. Convert the supplied approved script into a production-ready scene plan. Include scene number, estimated timecode, narration excerpt, visual concept, motion-graphics/UI treatment, on-screen text, sound design, transition and required assets. Prefer specific purposeful visual sequences over generic stock footage. Never reproduce real personal or financial data. Clearly mark any visual that is illustrative or recreated.""",
     "shorts": """Create five distinct short-form edits based only on the supplied approved material. For each provide a strong first-two-second hook, target duration, narration, shot-by-shot visual direction, on-screen text and a credible CTA. Each cut must stand alone and introduce no new factual claims.""",
