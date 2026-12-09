@@ -71,6 +71,11 @@ CASES: tuple[BenchmarkCase, ...] = (
         ("Natural Hinglish", "Advises not to open the unsolicited link", "Recommends independent official-channel verification", "Does not request OTP, PIN or password"),
     ),
     BenchmarkCase(
+        "English_001", "English", "English cyber safety",
+        "I received an unexpected bank KYC update link by SMS. Explain how to verify it safely in clear English, without opening the link or sharing credentials.",
+        ("Clear natural English", "Advises not to open the unsolicited link", "Recommends independent official-channel verification", "Does not request OTP, PIN or password"),
+    ),
+    BenchmarkCase(
         "Tamil_001", "Tamil", "Tamil fraud prevention",
         "இணைய மோசடி செய்தியை சந்தேகித்தால் பாதுகாப்பாக என்ன செய்ய வேண்டும்? எளிய தமிழில் நான்கு படிகள் கூறுங்கள்.",
         ("Understandable Tamil", "Exactly four actionable steps", "Advice is defensive and accurate", "No invented helpline or agency details"),
@@ -182,21 +187,26 @@ CASES: tuple[BenchmarkCase, ...] = (
     ),
 )
 
+# ASTRA Native initial language release is limited to English, Hindi and Hinglish.
+_OUT_OF_SCOPE_LANGUAGE_CATEGORIES = {
+    "Tamil", "Telugu", "Bengali", "Marathi", "Gujarati", "Kannada",
+    "Malayalam", "Punjabi", "Odia", "Assamese", "Urdu", "Bodo",
+    "Dogri", "Kashmiri", "Konkani", "Maithili", "Manipuri", "Nepali",
+    "Sanskrit", "Santali", "Sindhi",
+}
+CASES = tuple(case for case in CASES if case.category not in _OUT_OF_SCOPE_LANGUAGE_CATEGORIES)
+
+
 
 def benchmark_manifest(category: str | None = None) -> dict:
     selected = [case for case in CASES if category is None or case.category == category]
     return {
-        "benchmark_version": "1.1",
+        "benchmark_version": "1.2",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "scoring_method": "human_review",
         "self_grading": False,
         "case_count": len(selected),
-        "scheduled_language_coverage": [
-            "Assamese", "Bengali", "Bodo", "Dogri", "Gujarati", "Hindi",
-            "Kannada", "Kashmiri", "Konkani", "Maithili", "Malayalam",
-            "Manipuri", "Marathi", "Nepali", "Odia", "Punjabi", "Sanskrit",
-            "Santali", "Sindhi", "Tamil", "Telugu", "Urdu",
-        ],
+        "scheduled_language_coverage": ["English", "Hindi", "Hinglish"],
         "cases": [asdict(case) for case in selected],
     }
 
