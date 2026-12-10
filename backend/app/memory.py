@@ -94,6 +94,7 @@ def initialize_store() -> None:
         """)
         for statement in (
             "CREATE INDEX IF NOT EXISTS idx_astra_workspaces_owner ON astra_workspaces(owner_id,updated_at DESC)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_astra_workspaces_owner_name ON astra_workspaces(owner_id,name)",
             "CREATE INDEX IF NOT EXISTS idx_astra_projects_owner ON astra_projects(owner_id,updated_at DESC)",
             "CREATE INDEX IF NOT EXISTS idx_astra_conversations_owner_updated ON astra_conversations(owner_id,updated_at DESC)",
             "CREATE INDEX IF NOT EXISTS idx_astra_conversations_project_owner ON astra_conversations(owner_id,project_id,updated_at DESC)",
@@ -132,9 +133,13 @@ def create_conversation(conversation_id: str | None = None, title: str = "New ch
         collision = db.execute("SELECT 1 FROM astra_conversations WHERE id=%s", (identifier,)).fetchone()
         if collision:
             raise WorkspaceStoreError("Conversation not found")
+        workspace = db.execute(
+            "SELECT id FROM astra_workspaces WHERE owner_id=%s AND name='Personal workspace' LIMIT 1",
+            (owner,),
+        ).fetchone()
         db.execute(
-            "INSERT INTO astra_conversations(id,owner_id,title,project_id) VALUES(%s,%s,%s,%s)",
-            (identifier, owner, title[:80] or "New chat", project_id),
+            "INSERT INTO astra_conversations(id,owner_id,workspace_id,title,project_id) VALUES(%s,%s,%s,%s,%s)",
+            (identifier, owner, workspace["id"] if workspace else None, title[:80] or "New chat", project_id),
         )
     return identifier
 
