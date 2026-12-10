@@ -112,7 +112,7 @@ def initialize_store() -> None:
         )
         existing_constraints = {
             row["conname"] for row in db.execute(
-                "SELECT conname FROM pg_constraint WHERE conname = ANY(%s)",
+                "SELECT conname::text AS conname FROM pg_constraint WHERE conname::text = ANY(%s)",
                 (list(constraint_names),),
             ).fetchall()
         }
