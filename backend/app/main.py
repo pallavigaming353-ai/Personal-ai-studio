@@ -111,6 +111,11 @@ async def protect_remote_api(request: Request, call_next):
         return JSONResponse(status_code=401, content={"detail": str(exc)})
     except Exception:
         return JSONResponse(status_code=503, content={"detail": "ASTRA account service is temporarily unavailable."})
+    # These subsystems still use legacy global stores. Fail closed until each
+    # receives owner-scoped persistence and cross-tenant authorization tests.
+    unscoped_prefixes = ("/api/connectors", "/api/approvals", "/api/evidence", "/api/research", "/api/intelligence", "/api/native", "/api/video")
+    if path.startswith(unscoped_prefixes):
+        return JSONResponse(status_code=503, content={"detail": "This ASTRA module is temporarily unavailable while per-user data isolation is being completed."})
     return await call_next(request)
 
 
