@@ -146,6 +146,12 @@ def home():
     return FileResponse(WEB_DIR / "index.html")
 
 
+@app.get("/api/auth/me", tags=["authentication"])
+def current_account(request: Request):
+    user = request.state.astra_user
+    return {"authenticated": True, "user_id": user["id"], "email": user.get("email"), "provider": "google"}
+
+
 @app.get("/health", tags=["system"])
 def health():
     return {
