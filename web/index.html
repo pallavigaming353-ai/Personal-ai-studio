@@ -379,7 +379,7 @@
           </div><select id="workModelSelect" aria-label="Work model"><option value="">Default configured model</option></select></div>
           <div id="workAttachmentList" class="attachment-list" aria-live="polite"></div>
           <div class="composer-input"><textarea id="workChatInput" placeholder="Message ASTRA in Work…" aria-label="Message ASTRA in Work"></textarea><button class="btn primary send-button" id="sendWorkChat" aria-label="Send Work message">↑</button></div>
-          <div class="composer-hint">Shared conversation history · Shift + Enter for a new line</div></div>
+          <div class="composer-hint">Private conversation history · Shift + Enter for a new line</div></div>
         </div>
         <div class="eyebrow">Decode Cyber Crime</div><div class="page-heading"><div><h1>Documentary Studio</h1><p>Turn a cybercrime topic into structured production drafts. Build with evidence, technical clarity and human review.</p></div></div>
         <div class="workspace"><div class="work-card"><div class="work-head"><h2>Production workspace</h2><span class="version">DRAFT MODE</span></div><div class="work-body">
@@ -1055,7 +1055,7 @@ $('sendLatestToScript')?.addEventListener('click',()=>{if(!astraLatestAssistantA
 async function runWorkspaceResearch(kind){const input=$(kind==='work'?'workChatInput':'chatInput'),query=input.value.trim();if(!query){input.focus();return}try{const result=await request('/api/research/run',{question:query,project_id:activeProjectFilter,max_queries:6,limit:10});const summary='Saved workspace research only · '+result.research_status+'\nQueries:\n- '+result.queries.join('\n- ')+'\nSources found: '+result.source_count+'\n'+(result.sources||[]).map(s=>'\n• '+(s.title||'Untitled')+' — '+(s.canonical_url||'No URL')+'\n'+(s.snippets||[]).map(x=>x.text).join('\n')).join('\n')+'\n\nLimitations: '+result.limitations.join(' ');addBubbleTo(kind==='work'?'workChatLog':'chatLog','assistant',summary)}catch(error){addBubbleTo(kind==='work'?'workChatLog':'chatLog','assistant','Workspace research failed: '+error.message)}}
 $('chatResearch')?.addEventListener('click',()=>runWorkspaceResearch('chat'));$('workResearch')?.addEventListener('click',()=>runWorkspaceResearch('work'));
 const previousOpenConversation=openConversation;openConversation=async function(id){await previousOpenConversation(id);const log=$('workChatLog');if(log){log.replaceChildren();const detail=await request('/api/conversations/'+encodeURIComponent(id));if(!detail.turns.length){const empty=document.createElement('div');empty.className='empty-state';empty.textContent='This conversation is empty.';log.append(empty)}else detail.turns.forEach(turn=>addBubbleTo('workChatLog',turn.role,turn.content))}};
-const previousStartNewChat=startNewChat;startNewChat=async function(){await previousStartNewChat();$('workChatLog')?.replaceChildren();const empty=document.createElement('div');empty.className='empty-state';empty.textContent='A new shared conversation is ready.';$('workChatLog')?.append(empty)};
+const previousStartNewChat=startNewChat;startNewChat=async function(){await previousStartNewChat();$('workChatLog')?.replaceChildren();const empty=document.createElement('div');empty.className='empty-state';empty.textContent='A new private conversation is ready.';$('workChatLog')?.append(empty)};
 
 $('workPluginsButton')?.addEventListener('click',()=>showPage('connectors'));
 
