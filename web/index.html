@@ -316,10 +316,44 @@
       .auth-logout{padding:5px 6px;font-size:9px}
     }
 
+
+    /* ASTRA authentication: constrained, centred and iPhone-safe */
+    html,body{max-width:100%;overflow-x:hidden}
+    .auth-gate{
+      position:fixed;inset:0;
+      min-height:100vh;min-height:100dvh;
+      display:flex;align-items:center;justify-content:center;
+      overflow-y:auto;overscroll-behavior:contain;
+      padding:calc(18px + env(safe-area-inset-top)) 16px calc(18px + env(safe-area-inset-bottom));
+    }
+    .auth-card{
+      display:block;width:100%;max-width:440px;min-width:0;
+      margin:auto;padding:clamp(20px,5vw,30px);
+      overflow:hidden;
+    }
+    .auth-card>*{min-width:0;max-width:100%}
+    .auth-card h1{font-size:clamp(23px,6vw,29px);line-height:1.18;overflow-wrap:anywhere}
+    .auth-card p{max-width:100%;margin:10px 0 18px}
+    #clerkSignIn{display:block;width:100%;max-width:100%;min-width:0;overflow:hidden}
+    #clerkSignIn>*{width:100%!important;max-width:100%!important;min-width:0!important;margin-left:auto!important;margin-right:auto!important}
+    #clerkSignIn .cl-rootBox,#clerkSignIn .cl-card,#clerkSignIn .cl-main,
+    #clerkSignIn [data-clerk-component]{width:100%!important;max-width:100%!important;min-width:0!important}
+    .auth-lock{line-height:1.6;overflow-wrap:anywhere}
+    @media(max-width:600px){
+      .auth-gate{padding-left:14px;padding-right:14px}
+      .auth-card{max-width:430px;padding:21px 18px;border-radius:17px}
+      .auth-card h1{margin-top:11px}
+      #clerkSignIn{margin-top:14px}
+    }
+    @media(max-width:360px){
+      .auth-card{padding:18px 14px}
+      .auth-card h1{font-size:22px}
+    }
+
 </style>
 </head>
 <body>
-<div class="auth-gate" id="authGate"><div class="auth-card"><div class="auth-brand">ASTRA AI 6.2</div><h1>Sign in to your workspace</h1><p>Sign in with Google, Apple, or your email and password. Create an account to keep your ASTRA workspace private.</p><div id="clerkSignIn"></div><div class="auth-error" id="authError" role="alert"></div><div class="auth-lock">Google · Apple · Email & password · Verified account access</div></div></div>
+<div class="auth-gate" id="authGate"><div class="auth-card"><div class="auth-brand">ASTRA AI 6.2</div><h1>Sign in to your workspace</h1><p>Your private AI workspace. Sign in or create an account to continue.</p><div id="clerkSignIn"></div><div class="auth-error" id="authError" role="alert"></div><div class="auth-lock">Google · Apple · Email & password · Verified account access</div></div></div>
 <div class="shell">
   <aside class="sidebar" aria-label="ASTRA identity">
     <div class="brand"><div class="brand-mark">✳</div><div class="brand-copy"><div class="brand-name">ASTRA AI <span style="color:var(--gold)">6.2</span></div><div class="brand-sub">PERSONAL INTELLIGENCE</div></div></div>
