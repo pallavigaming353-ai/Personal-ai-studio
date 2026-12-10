@@ -286,7 +286,7 @@
     @media(max-width:650px){.composer-tools{align-items:flex-start}.composer-tools select{max-width:48%}.work-chat-heading{align-items:flex-start;flex-direction:column}.work-chat-panel{padding:12px}}
 
     .work-heading-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.auth-gate{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;padding:22px;background:radial-gradient(ellipse at 50% 15%,#17243a 0%,#080c14 65%)}.auth-gate[hidden]{display:none}.auth-card{width:min(420px,100%);padding:28px;border:1px solid #34415a;border-radius:18px;background:#101827;box-shadow:0 25px 90px #0009}.auth-brand{font-size:12px;letter-spacing:.22em;color:#d9b86b;font-weight:800}.auth-card h1{font-size:27px;margin:12px 0 6px;color:#f4f1e9}.auth-card p{color:#9eabc0;font-size:13px;line-height:1.6}.auth-card label{display:block;margin:17px 0 7px;color:#c9d1df;font-size:12px}.auth-card input{width:100%;padding:13px;border-radius:9px;border:1px solid #394760;background:#0a111d;color:#fff}.auth-card button{width:100%;margin-top:20px;padding:13px;border:0;border-radius:9px;background:#d8b66a;color:#10131a;font-weight:800}.auth-error{min-height:20px;color:#ff8e8e;font-size:12px;margin-top:12px}.auth-lock{font-size:11px;color:#77859a;margin-top:18px}.auth-logout{border:1px solid #394760;background:#101827;color:#d9b86b;border-radius:8px;padding:7px 11px;font-size:11px}
+.auth-gate{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;padding:22px;background:radial-gradient(ellipse at 50% 15%,#17243a 0%,#080c14 65%)}.auth-gate[hidden]{display:none}.auth-card{width:min(420px,100%);padding:28px;border:1px solid #34415a;border-radius:18px;background:#101827;box-shadow:0 25px 90px #0009}.auth-brand{font-size:12px;letter-spacing:.22em;color:#d9b86b;font-weight:800}.auth-card h1{font-size:27px;margin:12px 0 6px;color:#f4f1e9}.auth-card p{color:#9eabc0;font-size:13px;line-height:1.6}.auth-card label{display:block;margin:17px 0 7px;color:#c9d1df;font-size:12px}.auth-card input{width:100%;padding:13px;border-radius:9px;border:1px solid #394760;background:#0a111d;color:#fff}.auth-card button{width:100%;margin-top:20px;padding:13px;border:0;border-radius:9px;background:#d8b66a;color:#10131a;font-weight:800}.auth-error{min-height:20px;color:#ff8e8e;font-size:12px;margin-top:12px}.auth-lock{font-size:11px;color:#77859a;margin-top:18px}.auth-logout{border:1px solid #394760;background:#101827;color:#d9b86b;border-radius:8px;padding:7px 11px;font-size:11px}.auth-profile-trigger{width:36px;height:36px;padding:0;border:1px solid #9b8150;border-radius:50%;overflow:hidden;background:#18263a;display:grid;place-items:center;color:#f0d69c;font-weight:800;font-size:12px;cursor:pointer;flex:none}.auth-profile-trigger:hover{border-color:#f0d69c;box-shadow:0 0 0 3px #d9b66f18}.auth-profile-trigger img{display:block;width:100%;height:100%;object-fit:cover;border-radius:50%}.auth-profile-trigger:focus-visible{outline:2px solid #f0d69c;outline-offset:3px}@media(max-width:420px){.auth-profile-trigger{width:32px;height:32px}.auth-logout{padding:6px 8px;font-size:10px}}
 </style>
 </head>
 <body>
@@ -1107,10 +1107,30 @@ async function bootAstraAuth(){
  }
 }
 function addLogoutControl(){
- const host=document.querySelector('.top-actions');if(!host||$('astraLogout'))return;
- const button=document.createElement('button');button.id='astraLogout';button.className='auth-logout';button.textContent='Sign out';
- button.addEventListener('click',async()=>{try{await window.Clerk?.signOut()}finally{location.reload()}});
- host.appendChild(button);
+ const host=document.querySelector('.top-actions');if(!host||!window.Clerk)return;
+ const user=window.Clerk.user;
+ let profile=$('astraProfile');
+ if(!profile){
+  profile=document.createElement('button');profile.type='button';profile.id='astraProfile';profile.className='auth-profile-trigger';
+  profile.addEventListener('click',()=>window.Clerk?.openUserProfile?.());
+  host.appendChild(profile);
+ }
+ const displayName=user?.fullName||user?.firstName||user?.primaryEmailAddress?.emailAddress||'Your profile';
+ profile.title=displayName+' · Open profile';profile.setAttribute('aria-label','Open profile for '+displayName);
+ profile.replaceChildren();
+ if(user?.imageUrl){
+  const image=document.createElement('img');image.src=user.imageUrl;image.alt='';image.referrerPolicy='no-referrer';
+  image.addEventListener('error',()=>{profile.textContent=(user?.firstName?.[0]||user?.primaryEmailAddress?.emailAddress?.[0]||'U').toUpperCase()},{once:true});
+  profile.appendChild(image);
+ }else{
+  profile.textContent=(user?.firstName?.[0]||user?.primaryEmailAddress?.emailAddress?.[0]||'U').toUpperCase();
+ }
+ let button=$('astraLogout');
+ if(!button){
+  button=document.createElement('button');button.type='button';button.id='astraLogout';button.className='auth-logout';button.textContent='Sign out';
+  button.addEventListener('click',async()=>{try{await window.Clerk?.signOut()}finally{location.reload()}});
+  host.appendChild(button);
+ }
 }
 bootAstraAuth();
 
