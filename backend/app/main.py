@@ -70,7 +70,6 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     initialize_store()
-    auth_store.initialize_auth_store()
     initialize_approval_store()
     initialize_evidence_store()
     initialize_connector_store()
