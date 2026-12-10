@@ -74,4 +74,7 @@ def test_video_jobs_are_isolated_between_owners(owners):
 
     assert video_job_store.get_video_job(job_id, owner_id=owner_b) is None
     assert video_job_store.list_video_jobs(owner_id=owner_b) == []
-    assert video_job_store.get_video_job(job_id, owner_id=owner_a)["filename"] == "tenant-a.mp4"
+    video_job_store.update_video_job(job_id, owner_id=owner_b, status="failed")
+    own_job = video_job_store.get_video_job(job_id, owner_id=owner_a)
+    assert own_job["filename"] == "tenant-a.mp4"
+    assert own_job["status"] == "completed"
