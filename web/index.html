@@ -1076,7 +1076,9 @@ async function mountAstraSignIn(){
  window.Clerk.mountSignIn(mount,{
   appearance:{variables:{colorPrimary:'#d9b66f',colorText:'#edf2fa',colorTextSecondary:'#9aa9bd',colorBackground:'#101827',colorInputBackground:'#0a111d',colorInputText:'#edf2fa',borderRadius:'10px'}},
   signUpForceRedirectUrl:window.location.href,
-  signInForceRedirectUrl:window.location.href
+  signInForceRedirectUrl:window.location.href,
+  withSignUp:true,
+  transferable:true
  });
 }
 function showAstraWorkspace(){
