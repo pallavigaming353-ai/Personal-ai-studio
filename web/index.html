@@ -494,7 +494,7 @@ $('apiBaseInput').value=apiBaseUrl;
 window.addEventListener('error',event=>{const status=$('connectionStatus');if(status)status.textContent='Interface error: '+(event.message||'JavaScript error')});
 window.addEventListener('unhandledrejection',event=>{const status=$('connectionStatus');if(status)status.textContent='Interface error: '+(event.reason?.message||String(event.reason||'Unknown error'))});
 function apiUrl(path){const base=apiBaseUrl?(apiBaseUrl.endsWith('/')?apiBaseUrl.slice(0,-1):apiBaseUrl):window.location.origin;return base+path}
-async function apiFetch(path,options={}){const headers=new Headers(options.headers||{});const token=await window.Clerk?.session?.getToken();if(!token)throw new Error('Your ASTRA session has expired. Sign in again.');headers.set('Authorization','Bearer '+token);return fetch(apiUrl(path),{...options,headers,mode:'cors',credentials:'omit'})}
+async function apiFetch(path,options={}){const headers=new Headers(options.headers||{});if(path.startsWith('/api/')){const token=await window.Clerk?.session?.getToken();if(!token)throw new Error('Your ASTRA session has expired. Sign in again.');headers.set('Authorization','Bearer '+token)}return fetch(apiUrl(path),{...options,headers,mode:'cors',credentials:'omit'})}
 function showPage(name){
  document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+name));
  document.querySelectorAll('.primary-nav [data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));
@@ -974,9 +974,7 @@ $('invokeConnectorTool').addEventListener('click',async()=>{
  finally{button.disabled=false}
 });
 $('connectorSecret').disabled=true;$('connectorAuthHeader').disabled=true;
-loadConnectors();
-
-$('refreshStatus').addEventListener('click',refreshStatus);refreshStatus();
+$('refreshStatus').addEventListener('click',refreshStatus);
 if('serviceWorker' in navigator && location.protocol==='https:'){navigator.serviceWorker.register('./sw.js').catch(()=>{});}
 
 // ASTRA Scene Planner v1: deterministic, transparent first-pass planning.
@@ -1084,6 +1082,7 @@ async function mountAstraSignIn(){
 function showAstraWorkspace(){
  const gate=$('authGate');if(gate){gate.hidden=true;document.body.style.overflow=''}
  addLogoutControl();
+ if(!window.__astraInitialStatusLoaded){window.__astraInitialStatusLoaded=true;refreshStatus()}
 }
 async function bootAstraAuth(){
  const gate=$('authGate'),error=$('authError');
