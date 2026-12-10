@@ -17,12 +17,12 @@
 | Evidence research | Live web research, source retrieval and claim ledger are not implemented yet |
 | Audio intelligence | No ASR or forced alignment yet; subtitle timing is estimated |
 | Visual generation | No scene-aware AI footage generation yet |
-| Security | Loopback-only without key; remote API requires `ASTRA_ACCESS_KEY`; CORS is allowlist-based |
+| Security | ASTRA owner login, revocable server-side sessions, HttpOnly cookie, CSRF validation and CORS allowlist; remote API fails closed until bootstrap credentials are configured |
 | Training | ASTRA Native from-scratch experimental training pipeline added; no production-grade trained weights included |
 
 **Current engineering branch:** `feature/astra-ai-6.2-hybrid`. Do not develop directly on `main`.
 
-## What is the model inside ASTRA?
+## ASTRA login and workspace access\n\nASTRA uses its own first-party, single-owner login system; it is separate from ScamSathi and any Emergent-hosted application. Set `ASTRA_ADMIN_EMAIL` and `ASTRA_ADMIN_PASSWORD` in the backend secret manager before remote use. The password must be at least 14 characters. On first startup, ASTRA creates the owner account and stores a scrypt password hash in `astra_auth.sqlite3`; public registration is disabled. The browser receives an opaque server-side session cookie (`HttpOnly`, `SameSite=Lax`, `Secure` on HTTPS) and a separate CSRF token cookie. Sessions expire after seven days and are revoked server-side on logout. All `/api/*` routes except login/session status/logout require authentication; unsafe methods also require the CSRF header. `/health` remains public for deployment health checks.\n\nThe first configured owner account is created only when the auth database has no user. Changing environment credentials after initial provisioning does not automatically reset the existing account. Keep the workspace directory persistent so the auth database and session revocations survive deploys. Do not expose the backend over plain HTTP.\n\n## What is the model inside ASTRA?
 
 ASTRA Native is the intended language generator. Its Transformer architecture, byte-fallback BPE tokenizer, training script, checkpoint format and inference loader are maintained in this repository. The model starts from random initialization and requires a separately prepared, legally usable corpus and substantial training before it can become useful.
 
@@ -70,7 +70,7 @@ The documentary renderer accepts optional user-supplied background music and one
 
 The documentary renderer now submits background jobs and stores job state in SQLite beside the rendered MP4 files. The browser can poll real FFmpeg encoding progress, request cancellation, and download completed output. A backend restart marks queued/running jobs as `interrupted`; an FFmpeg process itself cannot be resumed after its process is terminated. Completed jobs and their MP4s remain available across restarts only when the job directory is on persistent storage.
 
-Set `ASTRA_VIDEO_JOBS_DIR` to a persistent mounted directory on the host (for example, `/var/data/astra-video-jobs` when a Render persistent disk is mounted at `/var/data`). Ensure the service user can read/write this directory and that the mount is retained across deploys. Without a persistent disk, the SQLite database and MP4s are on ephemeral storage and may be lost on restart/redeploy. Keep the disk private; job download endpoints are protected by the same ASTRA API access-key middleware as other API routes.
+Set `ASTRA_VIDEO_JOBS_DIR` to a persistent mounted directory on the host (for example, `/var/data/astra-video-jobs` when a Render persistent disk is mounted at `/var/data`). Ensure the service user can read/write this directory and that the mount is retained across deploys. Without a persistent disk, the SQLite database and MP4s are on ephemeral storage and may be lost on restart/redeploy. Keep the disk private; job download endpoints are protected by the same ASTRA authenticated-session middleware as other API routes.
 
 The job API exposes status/progress, cancellation, and download routes under `/api/video/jobs/{job_id}`. Progress is FFmpeg's encoded media time relative to narration duration, not a guaranteed wall-clock ETA. Only two render jobs may run concurrently per backend process. Run a single backend worker unless a shared queue/worker coordination service is configured; SQLite alone does not coordinate in-memory cancellation events across multiple worker processes.
 
