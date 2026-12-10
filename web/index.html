@@ -319,7 +319,7 @@
 </style>
 </head>
 <body>
-<div class="auth-gate" id="authGate"><div class="auth-card"><div class="auth-brand">ASTRA AI 6.2</div><h1>Sign in to your workspace</h1><p>Continue securely with your Google account. Your ASTRA workspace is private to your account.</p><div id="clerkSignIn"></div><div class="auth-error" id="authError" role="alert"></div><div class="auth-lock">Google authentication · Private user workspace · Secure session</div></div></div>
+<div class="auth-gate" id="authGate"><div class="auth-card"><div class="auth-brand">ASTRA AI 6.2</div><h1>Sign in to your workspace</h1><p>Sign in with Google, Apple, or your email and password. Create an account to keep your ASTRA workspace private.</p><div id="clerkSignIn"></div><div class="auth-error" id="authError" role="alert"></div><div class="auth-lock">Google · Apple · Email & password · Verified account access</div></div></div>
 <div class="shell">
   <aside class="sidebar" aria-label="ASTRA identity">
     <div class="brand"><div class="brand-mark">✳</div><div class="brand-copy"><div class="brand-name">ASTRA AI <span style="color:var(--gold)">6.2</span></div><div class="brand-sub">PERSONAL INTELLIGENCE</div></div></div>
@@ -1132,7 +1132,7 @@ async function bootAstraAuth(){
    else{show();mountAstraSignIn().catch(()=>{})}
   });
  }catch(e){
-  show();if(error)error.textContent='Secure Google sign-in is unavailable: '+e.message;
+  show();if(error)error.textContent='Secure sign-in is unavailable: '+e.message;
  }
 }
 function addLogoutControl(){
