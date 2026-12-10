@@ -91,6 +91,8 @@ def test_first_clerk_login_creates_private_workspace(monkeypatch):
     if not database_url:
         pytest.skip("ASTRA_TEST_DATABASE_URL is not configured")
     monkeypatch.setattr(clerk_auth, "get_settings", lambda: SimpleNamespace(database_url=database_url))
+    monkeypatch.setattr(memory, "get_settings", lambda: SimpleNamespace(database_url=database_url))
+    memory.initialize_store()
     clerk_id = "user_test_" + str(uuid.uuid4())
     identity = clerk_auth.resolve_astra_identity({"sub": clerk_id, "email": "new-user@example.invalid"})
     try:
