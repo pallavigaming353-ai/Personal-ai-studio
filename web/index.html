@@ -286,7 +286,7 @@
     @media(max-width:650px){.composer-tools{align-items:flex-start}.composer-tools select{max-width:48%}.work-chat-heading{align-items:flex-start;flex-direction:column}.work-chat-panel{padding:12px}}
 
     .work-heading-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.auth-gate{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;padding:22px;background:radial-gradient(ellipse at 50% 15%,#17243a 0%,#080c14 65%)}.auth-gate[hidden]{display:none}.auth-card{width:min(420px,100%);padding:28px;border:1px solid #34415a;border-radius:18px;background:#101827;box-shadow:0 25px 90px #0009}.auth-brand{font-size:12px;letter-spacing:.22em;color:#d9b86b;font-weight:800}.auth-card h1{font-size:27px;margin:12px 0 6px;color:#f4f1e9}.auth-card p{color:#9eabc0;font-size:13px;line-height:1.6}.auth-card label{display:block;margin:17px 0 7px;color:#c9d1df;font-size:12px}.auth-card input{width:100%;padding:13px;border-radius:9px;border:1px solid #394760;background:#0a111d;color:#fff}.auth-card button{width:100%;margin-top:20px;padding:13px;border:0;border-radius:9px;background:#d8b66a;color:#10131a;font-weight:800}.auth-error{min-height:20px;color:#ff8e8e;font-size:12px;margin-top:12px}.auth-lock{font-size:11px;color:#77859a;margin-top:18px}.auth-logout{border:1px solid #394760;background:#101827;color:#d9b86b;border-radius:8px;padding:7px 11px;font-size:11px}.auth-profile-trigger{width:36px;height:36px;padding:0;border:1px solid #9b8150;border-radius:50%;overflow:hidden;background:#18263a;display:grid;place-items:center;color:#f0d69c;font-weight:800;font-size:12px;cursor:pointer;flex:none}.auth-profile-trigger:hover{border-color:#f0d69c;box-shadow:0 0 0 3px #d9b66f18}.auth-profile-trigger img{display:block;width:100%;height:100%;object-fit:cover;border-radius:50%}.auth-profile-trigger:focus-visible{outline:2px solid #f0d69c;outline-offset:3px}@media(max-width:420px){.auth-profile-trigger{width:32px;height:32px}.auth-logout{padding:6px 8px;font-size:10px}}
+.auth-gate{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;padding:22px;background:radial-gradient(ellipse at 50% 15%,#17243a 0%,#080c14 65%)}.auth-gate[hidden]{display:none}.auth-card{width:min(420px,100%);padding:28px;border:1px solid #34415a;border-radius:18px;background:#101827;box-shadow:0 25px 90px #0009}.auth-brand{font-size:12px;letter-spacing:.22em;color:#d9b86b;font-weight:800}.auth-card h1{font-size:27px;margin:12px 0 6px;color:#f4f1e9}.auth-card p{color:#9eabc0;font-size:13px;line-height:1.6}.auth-card label{display:block;margin:17px 0 7px;color:#c9d1df;font-size:12px}.auth-card input{width:100%;padding:13px;border-radius:9px;border:1px solid #394760;background:#0a111d;color:#fff}.auth-card>button.auth-create-account{display:block;width:100%;margin:16px 0 0;padding:13px 16px;border:1px solid #9b8150;border-radius:10px;background:#d8b66a;color:#10131a;font-weight:800;font-size:14px;cursor:pointer}.auth-card>button.auth-create-account[hidden]{display:none}.auth-error{min-height:20px;color:#ff8e8e;font-size:12px;margin-top:12px}.auth-lock{font-size:11px;color:#77859a;margin-top:18px}.auth-logout{border:1px solid #394760;background:#101827;color:#d9b86b;border-radius:8px;padding:7px 11px;font-size:11px}.auth-profile-trigger{width:36px;height:36px;padding:0;border:1px solid #9b8150;border-radius:50%;overflow:hidden;background:#18263a;display:grid;place-items:center;color:#f0d69c;font-weight:800;font-size:12px;cursor:pointer;flex:none}.auth-profile-trigger:hover{border-color:#f0d69c;box-shadow:0 0 0 3px #d9b66f18}.auth-profile-trigger img{display:block;width:100%;height:100%;object-fit:cover;border-radius:50%}.auth-profile-trigger:focus-visible{outline:2px solid #f0d69c;outline-offset:3px}@media(max-width:420px){.auth-profile-trigger{width:32px;height:32px}.auth-logout{padding:6px 8px;font-size:10px}}
 
     /* Responsive stability patch: keep navigation and account controls inside the viewport. */
     .topbar{min-width:0}
@@ -353,7 +353,7 @@
 </style>
 </head>
 <body>
-<div class="auth-gate" id="authGate"><div class="auth-card"><div class="auth-brand">ASTRA AI 6.2</div><h1>Sign in to your workspace</h1><p>Your private AI workspace. Sign in or create an account to continue.</p><div id="clerkSignIn"></div><div class="auth-error" id="authError" role="alert"></div><div class="auth-lock">Google · Apple · Email & password · Verified account access</div></div></div>
+<div class="auth-gate" id="authGate"><div class="auth-card"><div class="auth-brand">ASTRA AI 6.2</div><h1>Sign in to your workspace</h1><p>Your private AI workspace. Sign in or create an account to continue.</p><div id="clerkSignIn"></div><button class="auth-create-account" id="astraCreateAccount" type="button">New to ASTRA? Create account</button><div class="auth-error" id="authError" role="alert"></div><div class="auth-lock">Google · Apple · Email & password · Verified account access</div></div></div>
 <div class="shell">
   <aside class="sidebar" aria-label="ASTRA identity">
     <div class="brand"><div class="brand-mark">✳</div><div class="brand-copy"><div class="brand-name">ASTRA AI <span style="color:var(--gold)">6.2</span></div><div class="brand-sub">PERSONAL INTELLIGENCE</div></div></div>
@@ -1132,17 +1132,29 @@ async function loadClerkScript(src,attributes={}) {
   document.head.appendChild(script);
  });
 }
-async function mountAstraSignIn(){
+const astraAuthAppearance={variables:{colorPrimary:'#d9b66f',colorText:'#edf2fa',colorTextSecondary:'#9aa9bd',colorBackground:'#101827',colorInputBackground:'#0a111d',colorInputText:'#edf2fa',borderRadius:'10px'}};
+function setAstraAuthMode(mode){
+ const heading=$('authGate')?.querySelector('h1');
+ const copy=$('authGate')?.querySelector('.auth-card>p');
+ const create=$('astraCreateAccount');
+ if(heading)heading.textContent=mode==='sign-up'?'Create your ASTRA account':'Sign in to your workspace';
+ if(copy)copy.textContent=mode==='sign-up'?'Create your private account with your email and password. Verify your email to activate access.':'Your private AI workspace. Sign in to continue.';
+ if(create)create.hidden=mode==='sign-up';
+}
+function mountAstraSignIn(){
  const mount=$('clerkSignIn');
  if(!mount||!window.Clerk)return;
  mount.replaceChildren();
- window.Clerk.mountSignIn(mount,{
-  appearance:{variables:{colorPrimary:'#d9b66f',colorText:'#edf2fa',colorTextSecondary:'#9aa9bd',colorBackground:'#101827',colorInputBackground:'#0a111d',colorInputText:'#edf2fa',borderRadius:'10px'}},
-  signUpForceRedirectUrl:window.location.href,
-  signInForceRedirectUrl:window.location.href,
-  withSignUp:true,
-  transferable:true
- });
+ setAstraAuthMode('sign-in');
+ window.Clerk.mountSignIn(mount,{appearance:astraAuthAppearance,signUpForceRedirectUrl:window.location.href,signInForceRedirectUrl:window.location.href,withSignUp:true,transferable:true});
+}
+function mountAstraSignUp(){
+ const mount=$('clerkSignIn');
+ if(!mount||!window.Clerk)return;
+ if(typeof window.Clerk.mountSignUp!=='function'){$('authError').textContent='Account creation is temporarily unavailable.';return;}
+ mount.replaceChildren();
+ setAstraAuthMode('sign-up');
+ window.Clerk.mountSignUp(mount,{appearance:astraAuthAppearance,signInUrl:window.location.href,signUpForceRedirectUrl:window.location.href,transferable:true});
 }
 function showAstraWorkspace(){
  const gate=$('authGate');if(gate){gate.hidden=true;document.body.style.overflow=''}
@@ -1158,6 +1170,7 @@ async function bootAstraAuth(){
   await loadClerkScript('https://'+domain+'/npm/@clerk/clerk-js@6/dist/clerk.browser.js',{'data-clerk-publishable-key':ASTRA_CLERK_PUBLISHABLE_KEY});
   if(!window.Clerk)throw new Error('Clerk SDK did not initialize.');
   await window.Clerk.load({ui:{ClerkUI:window.__internal_ClerkUICtor}});
+   $('astraCreateAccount')?.addEventListener('click',mountAstraSignUp);
   astraClerkReady=true;
   if(window.Clerk.isSignedIn)showAstraWorkspace();
   else{show();await mountAstraSignIn()}
