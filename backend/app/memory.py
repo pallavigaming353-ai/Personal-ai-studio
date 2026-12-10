@@ -29,17 +29,78 @@ def _db() -> Iterator:
 
 
 def initialize_store() -> None:
-    """Validate that the multi-user workspace schema has been provisioned."""
+    """Apply idempotent PostgreSQL schema migrations for tenant-owned workspace data."""
     with _db() as db:
-        required = {"astra_identities", "astra_projects", "astra_conversations", "astra_turns", "astra_memories"}
-        rows = db.execute(
-            "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name = ANY(%s)",
-            (list(required),),
-        ).fetchall()
-        found = {row["table_name"] for row in rows}
-        missing = required - found
-        if missing:
-            raise RuntimeError("ASTRA workspace schema is incomplete: " + ", ".join(sorted(missing)))
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS astra_identities (
+                id TEXT PRIMARY KEY,
+                clerk_user_id TEXT NOT NULL UNIQUE,
+                email TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                last_login_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        db.execute("ALTER TABLE astra_identities ALTER COLUMN email DROP NOT NULL")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS astra_workspaces (
+                id UUID PRIMARY KEY,
+                owner_id TEXT NOT NULL REFERENCES astra_identities(id) ON DELETE CASCADE,
+                name TEXT NOT NULL CHECK(char_length(name) BETWEEN 1 AND 120),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS astra_projects (
+                id UUID PRIMARY KEY,
+                owner_id TEXT NOT NULL REFERENCES astra_identities(id) ON DELETE CASCADE,
+                name TEXT NOT NULL CHECK(char_length(name) BETWEEN 1 AND 80),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS astra_conversations (
+                id UUID PRIMARY KEY,
+                owner_id TEXT NOT NULL REFERENCES astra_identities(id) ON DELETE CASCADE,
+                workspace_id UUID REFERENCES astra_workspaces(id) ON DELETE SET NULL,
+                project_id UUID REFERENCES astra_projects(id) ON DELETE SET NULL,
+                title TEXT NOT NULL DEFAULT 'New chat',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        db.execute("""
+            ALTER TABLE astra_conversations
+            ADD COLUMN IF NOT EXISTS project_id UUID REFERENCES astra_projects(id) ON DELETE SET NULL
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS astra_turns (
+                id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                conversation_id UUID NOT NULL REFERENCES astra_conversations(id) ON DELETE CASCADE,
+                owner_id TEXT NOT NULL REFERENCES astra_identities(id) ON DELETE CASCADE,
+                role TEXT NOT NULL CHECK(role IN ('user','assistant')),
+                content TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS astra_memories (
+                id UUID PRIMARY KEY,
+                owner_id TEXT NOT NULL REFERENCES astra_identities(id) ON DELETE CASCADE,
+                content TEXT NOT NULL CHECK(char_length(content) <= 2000),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        for statement in (
+            "CREATE INDEX IF NOT EXISTS idx_astra_workspaces_owner ON astra_workspaces(owner_id,updated_at DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_astra_projects_owner ON astra_projects(owner_id,updated_at DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_astra_conversations_owner_updated ON astra_conversations(owner_id,updated_at DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_astra_conversations_project_owner ON astra_conversations(owner_id,project_id,updated_at DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_astra_turns_owner_conversation ON astra_turns(owner_id,conversation_id,id)",
+            "CREATE INDEX IF NOT EXISTS idx_astra_memories_owner_created ON astra_memories(owner_id,created_at DESC)",
+        ):
+            db.execute(statement)
 
 
 def _owner(owner_id: str) -> str:
