@@ -1,0 +1,63 @@
+"""Integration tests for cross-user workspace isolation.
+
+Set ASTRA_TEST_DATABASE_URL to a disposable ASTRA-schema PostgreSQL database.
+"""
+from __future__ import annotations
+
+import os
+import uuid
+from types import SimpleNamespace
+
+import psycopg
+import pytest
+
+from app import memory
+
+
+@pytest.fixture
+def owners(monkeypatch):
+    database_url = os.getenv("ASTRA_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("ASTRA_TEST_DATABASE_URL is not configured")
+    monkeypatch.setattr(memory, "get_settings", lambda: SimpleNamespace(database_url=database_url))
+    owner_a, owner_b = str(uuid.uuid4()), str(uuid.uuid4())
+    with psycopg.connect(database_url) as db:
+        db.execute(
+            "INSERT INTO astra_identities(id,clerk_user_id,email) VALUES(%s,%s,%s),(%s,%s,%s)",
+            (owner_a, "user_test_" + owner_a, "tenant-a@example.invalid",
+             owner_b, "user_test_" + owner_b, "tenant-b@example.invalid"),
+        )
+    try:
+        yield owner_a, owner_b
+    finally:
+        with psycopg.connect(database_url) as db:
+            db.execute("DELETE FROM astra_identities WHERE id = ANY(%s)", ([owner_a, owner_b],))
+
+
+def test_workspace_records_are_isolated_between_owners(owners):
+    owner_a, owner_b = owners
+    project = memory.create_project("Tenant A project", owner_id=owner_a)
+    conversation = memory.create_conversation(project_id=project["id"], owner_id=owner_a)
+    memory.save_turn(conversation, "user", "private tenant A content", owner_id=owner_a)
+    private_memory = memory.add_memory("tenant A secret context", owner_id=owner_a)
+
+    assert memory.list_projects(owner_id=owner_b) == []
+    assert memory.list_conversations(owner_id=owner_b) == []
+    assert memory.list_memories(owner_id=owner_b) == []
+    assert memory.get_conversation(conversation, owner_id=owner_b) is None
+    assert memory.rename_conversation(conversation, "cross-tenant edit", owner_id=owner_b) is False
+    assert memory.move_conversation(conversation, None, owner_id=owner_b) is False
+    assert memory.delete_conversation(conversation, owner_id=owner_b) is False
+    assert memory.delete_memory(private_memory["id"], owner_id=owner_b) is False
+
+    own_conversation = memory.get_conversation(conversation, owner_id=owner_a)
+    assert own_conversation is not None
+    assert own_conversation["turns"][0]["content"] == "private tenant A content"
+    assert memory.list_memories(owner_id=owner_a)[0]["content"] == "tenant A secret context"
+
+
+def test_project_cannot_be_attached_across_owners(owners):
+    owner_a, owner_b = owners
+    project = memory.create_project("Tenant A project", owner_id=owner_a)
+    with pytest.raises(memory.WorkspaceStoreError, match="Project not found"):
+        memory.create_conversation(project_id=project["id"], owner_id=owner_b)
