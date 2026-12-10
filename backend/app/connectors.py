@@ -30,38 +30,6 @@ from .approval_store import ApprovalStoreError, consume_token
 from .config import get_settings
 
 router = APIRouter(prefix="/api/connectors", tags=["connectors"])
-""Secure, user-managed REST plugin connectors for ASTRA.
-
-Credentials are encrypted at rest and never returned by API responses. Connector
-requests are HTTPS-only, reject private/reserved DNS targets, do not follow
-redirects, and require one-time approval tokens for every non-GET operation.
-"""
-from __future__ import annotations
-
-import ipaddress
-import json
-import math
-import re
-import socket
-import uuid
-from contextlib import contextmanager
-from typing import Any
-from datetime import datetime, timezone
-
-import psycopg
-from psycopg.rows import dict_row
-from psycopg.types.json import Jsonb
-from urllib.parse import urlsplit
-
-import httpx
-from cryptography.fernet import Fernet, InvalidToken
-from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
-
-from .approval_store import ApprovalStoreError, consume_token
-from .config import get_settings
-
-router = APIRouter(prefix="/api/connectors", tags=["connectors"])
 _NAME = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]{1,63}$")
 _HEADER = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 _ALLOWED_TYPES = {"string", "integer", "number", "boolean"}
