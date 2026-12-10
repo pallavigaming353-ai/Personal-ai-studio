@@ -1141,14 +1141,14 @@ function setAstraAuthMode(mode){
  if(copy)copy.textContent=mode==='sign-up'?'Create your private account with your email and password. Verify your email to activate access.':'Your private AI workspace. Sign in to continue.';
  if(create)create.hidden=mode==='sign-up';
 }
-function mountAstraSignIn(){
+async function mountAstraSignIn(){
  const mount=$('clerkSignIn');
  if(!mount||!window.Clerk)return;
  mount.replaceChildren();
  setAstraAuthMode('sign-in');
  window.Clerk.mountSignIn(mount,{appearance:astraAuthAppearance,signUpForceRedirectUrl:window.location.href,signInForceRedirectUrl:window.location.href,withSignUp:true,transferable:true});
 }
-function mountAstraSignUp(){
+async function mountAstraSignUp(){
  const mount=$('clerkSignIn');
  if(!mount||!window.Clerk)return;
  if(typeof window.Clerk.mountSignUp!=='function'){$('authError').textContent='Account creation is temporarily unavailable.';return;}
@@ -1170,13 +1170,13 @@ async function bootAstraAuth(){
   await loadClerkScript('https://'+domain+'/npm/@clerk/clerk-js@6/dist/clerk.browser.js',{'data-clerk-publishable-key':ASTRA_CLERK_PUBLISHABLE_KEY});
   if(!window.Clerk)throw new Error('Clerk SDK did not initialize.');
   await window.Clerk.load({ui:{ClerkUI:window.__internal_ClerkUICtor}});
-   $('astraCreateAccount')?.addEventListener('click',mountAstraSignUp);
+   $('astraCreateAccount')?.addEventListener('click',()=>{mountAstraSignUp().catch(e=>{const el=$('authError');if(el)el.textContent='Account creation failed: '+(e?.message||'Please try again.');});});
   astraClerkReady=true;
   if(window.Clerk.isSignedIn)showAstraWorkspace();
   else{show();await mountAstraSignIn()}
   window.Clerk.addListener(({session})=>{
    if(session)showAstraWorkspace();
-   else{show();mountAstraSignIn().catch(()=>{})}
+   else{show();mountAstraSignIn().catch(e=>{const el=$('authError');if(el)el.textContent='Secure sign-in failed: '+(e?.message||'Please refresh and try again.');})}
   });
  }catch(e){
   show();if(error)error.textContent='Secure sign-in is unavailable: '+e.message;
