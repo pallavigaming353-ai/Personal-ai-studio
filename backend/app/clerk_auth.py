@@ -49,7 +49,7 @@ def verify_clerk_token(token: str) -> dict[str, Any]:
         else:
             decode_args["options"]["verify_aud"] = False
         claims = jwt.decode(token, **decode_args)
-    except (jwt.PyJWTError, Exception) as exc:
+    except Exception as exc:
         # Keep cryptographic/network details out of client responses.
         raise ClerkAuthenticationError("Clerk session token could not be verified.") from exc
     subject = claims.get("sub")
