@@ -20,13 +20,13 @@ def login(payload:LoginRequest,request:Request,response:Response):
     response.set_cookie(SESSION_COOKIE,token,max_age=604800,httponly=True,secure=secure,samesite="lax",path="/")
     response.set_cookie(CSRF_COOKIE,csrf,max_age=604800,httponly=False,secure=secure,samesite="lax",path="/")
     response.headers["Cache-Control"]="no-store"
-    return {"authenticated":True,"email":user["email"],"expires_at":expires}
+    return {"authenticated":True,"email":user["email"],"expires_at":expires,"csrf_token":csrf}
 @router.get("/me")
 def me(request:Request):
     if not auth_store.auth_is_configured(): return {"authenticated":False,"setup_required":True}
     session=auth_store.get_session(request.cookies.get(SESSION_COOKIE))
     if not session: return {"authenticated":False,"setup_required":False}
-    return {"authenticated":True,"email":session["email"],"expires_at":session["expires_at"]}
+    return {"authenticated":True,"email":session["email"],"expires_at":session["expires_at"],"csrf_token":request.cookies.get(CSRF_COOKIE,"")}
 @router.post("/logout")
 def logout(request:Request,response:Response):
     token=request.cookies.get(SESSION_COOKIE); session=auth_store.get_session(token)
