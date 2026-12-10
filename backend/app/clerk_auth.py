@@ -72,7 +72,7 @@ def resolve_astra_identity(claims: dict[str, Any]) -> dict[str, str | None]:
     """Map a verified Clerk subject to a stable internal ASTRA owner ID."""
     settings = get_settings()
     if not settings.database_url:
-        raise ClerkAuthenticationError("ASTRA account storage is unavailable.")
+        raise RuntimeError("ASTRA account storage is not configured.")
     clerk_user_id = str(claims["sub"])
     email = claims.get("email")
     if not isinstance(email, str) or not email.strip():
@@ -107,4 +107,4 @@ def resolve_astra_identity(claims: dict[str, Any]) -> dict[str, str | None]:
             "email": row["email"],
         }
     except Exception as exc:
-        raise ClerkAuthenticationError("ASTRA could not load the signed-in account.") from exc
+        raise RuntimeError("ASTRA account storage is temporarily unavailable.") from exc
