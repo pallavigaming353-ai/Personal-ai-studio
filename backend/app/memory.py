@@ -158,7 +158,7 @@ def create_conversation(conversation_id: str | None = None, title: str = "New ch
         ).fetchone():
             raise WorkspaceStoreError("Project not found")
         existing = db.execute(
-            "SELECT id FROM astra_conversations WHERE id=%s AND owner_id=%s", (identifier, owner)
+            "SELECT id FROM astra_conversations WHERE id=%s AND owner_id=%s", (conversation_uuid, owner)
         ).fetchone()
         if existing:
             return identifier
@@ -224,7 +224,7 @@ def get_conversation(conversation_id: str, *, owner_id: str) -> dict | None:
     with _db() as db:
         row = db.execute(
             """SELECT id,title,project_id,created_at,updated_at FROM astra_conversations
-               WHERE id=%s AND owner_id=%s""", (conversation_id, owner)
+               WHERE id=%s AND owner_id=%s""", (conversation_uuid, owner)
         ).fetchone()
         if not row:
             return None
