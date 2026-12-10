@@ -488,7 +488,7 @@ function storageGet(key){try{return window.localStorage.getItem(key)||''}catch(e
 function storageSet(key,value){try{window.localStorage.setItem(key,value);return true}catch(error){return false}}
 function storageRemove(key){try{window.localStorage.removeItem(key)}catch(error){}}
 let astraClerkReady=false;let models=[],apiOnline=false,ollamaOnline=false,busy=false,lastGeneratedDraft='',currentConversationId=storageGet('astraConversationId')||null,projects=[],conversations=[],activeProjectFilter=null;
-const DEFAULT_API_BASE_URL='https://astra-ai-api-0x2e.onrender.com';
+const DEFAULT_API_BASE_URL=window.location.origin;
 let apiBaseUrl=storageGet('astraApiBaseUrl')||DEFAULT_API_BASE_URL;
 $('apiBaseInput').value=apiBaseUrl;
 window.addEventListener('error',event=>{const status=$('connectionStatus');if(status)status.textContent='Interface error: '+(event.message||'JavaScript error')});
