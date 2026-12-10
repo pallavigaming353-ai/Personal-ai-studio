@@ -13,7 +13,7 @@ from cryptography.fernet import Fernet
 import psycopg
 import pytest
 
-from app import approval_store, clerk_auth, connectors, evidence_store, memory, research, video_job_store
+from app import approval_store, clerk_auth, connectors, evidence_store, memory, native_monitor, research, video_job_store
 
 
 @pytest.fixture
@@ -192,3 +192,27 @@ def test_connectors_and_encrypted_secrets_are_owner_scoped(owners):
     own_connector = connectors._connector(connector["id"], owner_id=owner_a, include_secret=True)
     assert own_connector["secret"] == "owner-a-secret"
     assert connectors.list_tools(connector["id"], owner_id=owner_a)[0]["id"] == tool["id"]
+
+
+
+def test_native_monitor_is_deny_by_default_and_admin_only(monkeypatch):
+    from fastapi import HTTPException
+
+    settings = SimpleNamespace(astra_admin_clerk_user_ids="")
+    monkeypatch.setattr(native_monitor, "get_settings", lambda: settings)
+    normal_user = SimpleNamespace(state=SimpleNamespace(astra_user={
+        "id": str(uuid.uuid4()), "clerk_user_id": "user_regular",
+    }))
+    with pytest.raises(HTTPException) as denied_unconfigured:
+        native_monitor._require_native_admin(normal_user)
+    assert denied_unconfigured.value.status_code == 403
+
+    settings.astra_admin_clerk_user_ids = "user_admin_1,user_admin_2"
+    with pytest.raises(HTTPException) as denied_regular:
+        native_monitor._require_native_admin(normal_user)
+    assert denied_regular.value.status_code == 403
+
+    admin_user = SimpleNamespace(state=SimpleNamespace(astra_user={
+        "id": str(uuid.uuid4()), "clerk_user_id": "user_admin_2",
+    }))
+    assert native_monitor._require_native_admin(admin_user) is None
