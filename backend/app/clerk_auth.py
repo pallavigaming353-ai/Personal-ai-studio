@@ -99,7 +99,7 @@ def resolve_astra_identity(claims: dict[str, Any]) -> dict[str, str | None]:
                 VALUES (%s, %s, 'Personal workspace')
                 ON CONFLICT (owner_id, name) DO NOTHING
                 """,
-                (str(uuid4()), str(row["id"])),
+                (uuid4(), str(row["id"])),
             )
         return {
             "id": str(row["id"]),
