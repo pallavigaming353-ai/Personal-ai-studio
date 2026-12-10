@@ -20,6 +20,7 @@ def owners(monkeypatch):
     if not database_url:
         pytest.skip("ASTRA_TEST_DATABASE_URL is not configured")
     monkeypatch.setattr(memory, "get_settings", lambda: SimpleNamespace(database_url=database_url))
+    memory.initialize_store()
     owner_a, owner_b = str(uuid.uuid4()), str(uuid.uuid4())
     with psycopg.connect(database_url) as db:
         db.execute(
