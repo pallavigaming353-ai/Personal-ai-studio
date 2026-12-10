@@ -141,9 +141,8 @@ def initialize_connector_store() -> None:
         db.execute("CREATE INDEX IF NOT EXISTS idx_astra_connector_audit_owner_time ON astra_connector_audit(owner_id,occurred_at DESC)")
 
 
-def _now() -> str:
-    from datetime import datetime, timezone
-    return datetime.now(timezone.utc).isoformat()
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 def _cipher() -> Fernet:
@@ -428,26 +427,29 @@ def _validate_arguments(schema: dict, arguments: dict) -> None:
         raise ConnectorStoreError("Tool arguments exceed the 64 KB limit.")
 
 
-def _audit(connector_id: str, tool_name: str, method: str, outcome: str, details: dict) -> None:
+def _audit(owner_id: str, connector_id: str, tool_name: str, method: str,
+           outcome: str, details: dict) -> None:
     with _db() as db:
         db.execute(
-            "INSERT INTO connector_audit VALUES (?,?,?,?,?,?,?)",
-            (str(uuid.uuid4()), connector_id, tool_name, method, outcome, _now(),
-             json.dumps(details, separators=(",", ":"), ensure_ascii=False)[:4000]),
+            """INSERT INTO astra_connector_audit
+            (id,owner_id,connector_id,tool_name,method,outcome,occurred_at,details_json)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (uuid.uuid4(), owner_id, uuid.UUID(connector_id), tool_name, method,
+             outcome, _now(), Jsonb(details)),
         )
 
 
 async def invoke_tool(connector_id: str, tool_name: str, arguments: dict,
-                      approval_token: str | None = None) -> dict:
-    connector = _connector(connector_id, include_secret=True)
+                      approval_token: str | None = None, *, owner_id: str) -> dict:
+    connector = _connector(connector_id, owner_id=owner_id, include_secret=True)
     if not connector:
         raise ConnectorStoreError("Connector not found.")
     if not connector["enabled"]:
         raise ConnectorStoreError("Connector is disabled.")
     with _db() as db:
         tool = db.execute(
-            "SELECT * FROM connector_tools WHERE connector_id=? AND name=?",
-            (connector_id, tool_name),
+            "SELECT * FROM astra_connector_tools WHERE connector_id=%s AND owner_id=%s AND name=%s",
+            (uuid.UUID(connector_id), owner_id, tool_name),
         ).fetchone()
     if not tool:
         raise ConnectorStoreError("Connector tool not found.")
@@ -466,7 +468,7 @@ async def invoke_tool(connector_id: str, tool_name: str, arguments: dict,
             consume_token(
                 raw_token=approval_token, action_type="external.account.modify",
                 target=target, parameters=action_parameters, scope=scope,
-                estimated_cost=0.0,
+                estimated_cost=0.0, owner_id=owner_id,
             )
         except ApprovalStoreError as exc:
             raise ConnectorStoreError(str(exc)) from exc
@@ -496,7 +498,7 @@ async def invoke_tool(connector_id: str, tool_name: str, arguments: dict,
                 if 300 <= status_code < 400:
                     raise ConnectorStoreError("Connector redirects are blocked for security.")
                 if status_code >= 400:
-                    _audit(connector_id, tool_name, method, "HTTP_ERROR", {"status": status_code})
+                    _audit(owner_id, connector_id, tool_name, method, "HTTP_ERROR", {"status": status_code})
                     raise ConnectorStoreError(f"Connector request failed with HTTP {status_code}.")
                 content = bytearray()
                 async for chunk in response.aiter_bytes():
@@ -508,11 +510,11 @@ async def invoke_tool(connector_id: str, tool_name: str, arguments: dict,
             payload = json.loads(bytes(content)) if "json" in response_type.lower() else bytes(content).decode("utf-8", errors="replace")[:64000]
         except (ValueError, UnicodeDecodeError):
             payload = bytes(content).decode("utf-8", errors="replace")[:64000]
-        _audit(connector_id, tool_name, method, "SUCCESS", {"status": status_code})
+        _audit(owner_id, connector_id, tool_name, method, "SUCCESS", {"status": status_code})
         return {"connector_id": connector_id, "tool": tool_name,
                 "status_code": status_code, "result": payload}
     except (httpx.HTTPError, OSError) as exc:
-        _audit(connector_id, tool_name, method, "NETWORK_ERROR", {})
+        _audit(owner_id, connector_id, tool_name, method, "NETWORK_ERROR", {})
         raise ConnectorStoreError("Connector request failed. Check its public HTTPS endpoint and availability.") from exc
 
 
