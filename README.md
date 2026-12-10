@@ -22,7 +22,13 @@
 
 **Current engineering branch:** `feature/astra-ai-6.2-hybrid`. Do not develop directly on `main`.
 
-## ASTRA login and workspace access\n\nASTRA uses its own first-party, single-owner login system; it is separate from ScamSathi and any Emergent-hosted application. Set `ASTRA_ADMIN_EMAIL` and `ASTRA_ADMIN_PASSWORD` in the backend secret manager before remote use. The password must be at least 14 characters. On first startup, ASTRA creates the owner account and stores a scrypt password hash in `astra_auth.sqlite3`; public registration is disabled. The browser receives an opaque server-side session cookie (`HttpOnly`, `SameSite=Lax`, `Secure` on HTTPS) and a separate CSRF token cookie. Sessions expire after seven days and are revoked server-side on logout. All `/api/*` routes except login/session status/logout require authentication; unsafe methods also require the CSRF header. `/health` remains public for deployment health checks.\n\nThe first configured owner account is created only when the auth database has no user. Changing environment credentials after initial provisioning does not automatically reset the existing account. Keep the workspace directory persistent so the auth database and session revocations survive deploys. Do not expose the backend over plain HTTP.\n\n## What is the model inside ASTRA?
+## ASTRA login and workspace access
+
+ASTRA uses its own first-party, single-owner login system; it is separate from ScamSathi and any Emergent-hosted application. Set `ASTRA_ADMIN_EMAIL` and `ASTRA_ADMIN_PASSWORD` in the backend secret manager before remote use. The password must be at least 14 characters. On first startup, ASTRA creates the owner account and stores a scrypt password hash in `astra_auth.sqlite3`; public registration is disabled. The browser receives an opaque server-side session cookie (`HttpOnly`, `SameSite=Lax`, `Secure` on HTTPS) and a separate CSRF token cookie. Sessions expire after seven days and are revoked server-side on logout. All `/api/*` routes except login/session status/logout require authentication; unsafe methods also require the CSRF header. `/health` remains public for deployment health checks.
+
+The first configured owner account is created only when the auth database has no user. Changing environment credentials after initial provisioning does not automatically reset the existing account. Keep the workspace directory persistent so the auth database and session revocations survive deploys. Do not expose the backend over plain HTTP.
+
+## What is the model inside ASTRA?
 
 ASTRA Native is the intended language generator. Its Transformer architecture, byte-fallback BPE tokenizer, training script, checkpoint format and inference loader are maintained in this repository. The model starts from random initialization and requires a separately prepared, legally usable corpus and substantial training before it can become useful.
 
@@ -74,7 +80,11 @@ Set `ASTRA_VIDEO_JOBS_DIR` to a persistent mounted directory on the host (for ex
 
 The job API exposes status/progress, cancellation, and download routes under `/api/video/jobs/{job_id}`. Progress is FFmpeg's encoded media time relative to narration duration, not a guaranteed wall-clock ETA. Only two render jobs may run concurrently per backend process. Run a single backend worker unless a shared queue/worker coordination service is configured; SQLite alone does not coordinate in-memory cancellation events across multiple worker processes.
 
-## Documentary video compositor\n\nThe Work studio supports a reviewed scene timeline with per-scene motion (slow zoom, pan left/right or static) and optional animated overlays: security notification, message reveal, evidence highlight and illustrative data chart. These are composited with FFmpeg over uploaded or ASTRA-generated illustrative scene graphics. They are visual storytelling devices, not verified evidence or screenshots. The renderer also detects clear audio pauses to adjust scene cuts when possible; subtitle timing remains estimated from script text and is not speech recognition or forced alignment. FFmpeg must be installed on the backend with `libx264`, `libass`, `drawtext`, `drawbox`, `zoompan` and `showwaves` support.\n\n## Model and application flow
+## Documentary video compositor
+
+The Work studio supports a reviewed scene timeline with per-scene motion (slow zoom, pan left/right or static) and optional animated overlays: security notification, message reveal, evidence highlight and illustrative data chart. These are composited with FFmpeg over uploaded or ASTRA-generated illustrative scene graphics. They are visual storytelling devices, not verified evidence or screenshots. The renderer also detects clear audio pauses to adjust scene cuts when possible; subtitle timing remains estimated from script text and is not speech recognition or forced alignment. FFmpeg must be installed on the backend with `libx264`, `libass`, `drawtext`, `drawbox`, `zoompan` and `showwaves` support.
+
+## Model and application flow
 
 ```text
 Browser / iPhone PWA
@@ -102,14 +112,16 @@ For documentary work, ASTRA currently sends a stage-specific prompt and your top
 ## Security behaviour after hardening
 
 - `/health` is public for connection checks.
-- With no `ASTRA_ACCESS_KEY`, `/api/*` is available only to loopback clients (localhost). Non-loopback clients receive HTTP 503.
-- When `ASTRA_ACCESS_KEY` is configured, every non-OPTIONS `/api/*` request must include the matching `X-ASTRA-KEY`; missing or incorrect keys receive HTTP 401.
-- CORS is disabled for cross-origin access by default. Configure exact frontend origins in `CORS_ALLOWED_ORIGINS` (comma-separated). Do not use `*`.
-- Browser-based remote access requires HTTPS, an exact CORS origin and a strong server-side access key.
-- The chat request schema rejects caller-supplied `system_prompt`; client text cannot add a second system-role message.
+- `/health` is public for deployment checks.
+- ASTRA remote access uses its own owner login, not the legacy shared `ASTRA_ACCESS_KEY`.
+- `/api/auth/login`, `/api/auth/me` and `/api/auth/logout` are the only unauthenticated auth routes; all other `/api/*` routes require a valid server-side session when bootstrap credentials are configured.
+- Mutating API requests also require the session-bound `X-ASTRA-CSRF` header.
+- Sessions use opaque random tokens stored only as hashes, HttpOnly cookies, seven-day expiry and server-side logout revocation.
+- CORS is allowlist-based. Configure the exact frontend origin in `CORS_ALLOWED_ORIGINS`; do not use `*`.
+- The chat request schema rejects caller-supplied `system_prompt`.
 - Ollama port 11434 must never be exposed directly to the internet.
 
-**Important limitation:** the current access key is a single shared application key, not user accounts, role-based access control or per-user data isolation. Do not treat this milestone as a production multi-user security system. Reverse-proxy and deployment networking must be tested before public exposure.
+**Scope:** this release is intentionally single-owner. It gates the complete workspace and model API behind one owner account; it is not yet a multi-user tenant system with separate per-user project databases. Public signup is disabled.
 
 
 A local-first AI assistant and Decode Cyber Crime documentary drafting workspace. This milestone uses Ollama on your own computer and requires no paid model API.
@@ -358,23 +370,23 @@ The web UI now provides a persistent text-labelled **Chat / Work / Settings** to
 - Chat and Work navigation: Chat opens the conversation workspace; Work opens the existing Documentary Studio.
 - Automatic restoration of the last active conversation in the browser.
 
-Project and conversation APIs: `GET/POST /api/projects`, `DELETE /api/projects/{id}`, `GET/POST /api/conversations`, `GET /api/conversations/{id}`, `PATCH /api/conversations/{id}/project`, and `DELETE /api/conversations/{id}`. Deleting a project moves its conversations back to All chats rather than deleting the conversations. Storage remains local to the configured SQLite workspace; there is no account login or cross-device sync in this milestone.
+Project and conversation APIs: `GET/POST /api/projects`, `DELETE /api/projects/{id}`, `GET/POST /api/conversations`, `GET /api/conversations/{id}`, `PATCH /api/conversations/{id}/project`, and `DELETE /api/conversations/{id}`. Deleting a project moves its conversations back to All chats rather than deleting the conversations. Storage remains local to the configured SQLite workspace. ASTRA owner login protects remote API access; the initial release is single-owner and does not provide multi-user tenant isolation.
 
 
 ## Mobile-accessible ASTRA web app
 
-The `web/` directory is a responsive browser interface and installable PWA shell. It can be published as a static website independently of the local inference backend. The UI supports a configurable API base URL and an `X-ASTRA-KEY` value saved in that browser's local storage.
+The `web/` directory is a responsive browser interface and installable PWA shell. It can be published as a static website independently of the local inference backend. The UI supports a configurable API base URL and signs in using the ASTRA owner session cookie; credentials are never stored in browser local storage.
 
 For remote use while keeping inference on the laptop:
-1. Run the FastAPI backend on the laptop and keep Ollama running locally.
-2. Set a strong random `ASTRA_ACCESS_KEY` in `backend/.env` before exposing the backend.
+1. Run the FastAPI backend on the laptop and keep the selected model runtime available.
+2. Set `ASTRA_ADMIN_EMAIL` and a unique `ASTRA_ADMIN_PASSWORD` (minimum 14 characters) in `backend/.env` or the host's secret manager.
 3. Expose only the FastAPI port through a secure HTTPS tunnel. Do not expose Ollama port 11434 directly.
-4. Open the public ASTRA web app on the phone, visit System status, enter the HTTPS tunnel URL and the matching access key, then test the connection.
-5. The laptop and backend must remain online for chat, Work generation, history, project folders and rendering. The browser shell can load offline, but model operations cannot.
+4. Set `CORS_ALLOWED_ORIGINS` to the exact HTTPS origin of the browser UI.
+5. Open the ASTRA web app on the phone and sign in with the owner credentials. The backend and model runtime must remain online for model operations, history and rendering.
 
 To install the web app on iPhone, open its HTTPS website in Safari and use Share → Add to Home Screen. On Android, use the browser's Install app / Add to Home screen option. This PWA shell does not provide background model inference or cloud-synced storage.
 
-Security: `/health` is public. Without `ASTRA_ACCESS_KEY`, API routes are loopback-only; non-loopback clients are denied. When configured, the key is required on every non-OPTIONS `/api/*` request. CORS allows only origins listed in `CORS_ALLOWED_ORIGINS`; same-origin use needs no CORS entry. For remote browser access, configure the exact frontend origin, use HTTPS, and keep the shared access key private.
+Security: `/health` is public. All other workspace APIs require the ASTRA owner session, and mutating requests require CSRF validation. CORS is restricted to exact configured origins. Use HTTPS and persistent storage for the authentication database.
 
 
 ## ASTRA Intelligence Core — provider-independent runtime
@@ -427,7 +439,7 @@ The local SQLite evidence ledger stores source material, provenance metadata, co
 
 Each stored source includes a SHA-256 hash of the exact normalized content. The response explicitly labels supplied material `USER_SUPPLIED_CONTENT_NOT_AUTHENTICATED`. A hash proves content identity relative to the stored record; it does not prove publisher identity, publication date or truth. Status values are review labels and are not automatically inferred by the model.
 
-The evidence database is `astra_evidence.sqlite3` under the configured workspace directory. This first version is local and single-application-key scoped; it is not a multi-user tenant-isolated service. Do not expose it publicly until account identity and project authorization are implemented.
+The evidence database is `astra_evidence.sqlite3` under the configured workspace directory. This initial version is single-owner and protected by the ASTRA login gate. It is not yet multi-user tenant-isolated; do not enable public signup or treat it as a shared SaaS workspace.
 
 ## Model Gateway hardening
 
@@ -510,7 +522,8 @@ Do not train on private conversations or unlicensed copyrighted material. Keep s
 - No GPU acceleration, distributed training, instruction tuning, preference optimization or retrieval-augmented generation is implemented in this first milestone.
 - The starter architecture and BPE implementation are intentionally small and experimental; they are not comparable to frontier assistants.
 - Training quality depends on corpus quality, diversity, licensing, compute and evaluation. Do not claim multilingual competence until benchmarked separately for each language and task.
-\n
+
+
 ## Current engineering additions (branch `feature/astra-ai-6.2-hybrid`)
 
 - Chat user turns are written to SQLite before inference starts; successful assistant turns are stored after generation. A provider failure therefore does not discard the submitted user message.
