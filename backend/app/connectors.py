@@ -11,16 +11,51 @@ import json
 import math
 import re
 import socket
-import sqlite3
 import uuid
 from contextlib import contextmanager
-from pathlib import Path
 from typing import Any
+from datetime import datetime, timezone
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from urllib.parse import urlsplit
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
+
+from .approval_store import ApprovalStoreError, consume_token
+from .config import get_settings
+
+router = APIRouter(prefix="/api/connectors", tags=["connectors"])
+""Secure, user-managed REST plugin connectors for ASTRA.
+
+Credentials are encrypted at rest and never returned by API responses. Connector
+requests are HTTPS-only, reject private/reserved DNS targets, do not follow
+redirects, and require one-time approval tokens for every non-GET operation.
+"""
+from __future__ import annotations
+
+import ipaddress
+import json
+import math
+import re
+import socket
+import uuid
+from contextlib import contextmanager
+from typing import Any
+from datetime import datetime, timezone
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+from urllib.parse import urlsplit
+
+import httpx
+from cryptography.fernet import Fernet, InvalidToken
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from .approval_store import ApprovalStoreError, consume_token
@@ -38,13 +73,11 @@ class ConnectorStoreError(ValueError):
     pass
 
 
-def _connect() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(DB_PATH, timeout=15, isolation_level=None)
-    db.row_factory = sqlite3.Row
-    db.execute("PRAGMA foreign_keys=ON")
-    db.execute("PRAGMA busy_timeout=15000")
-    return db
+def _connect():
+    settings = get_settings()
+    if not settings.database_url:
+        raise RuntimeError("ASTRA PostgreSQL storage is not configured.")
+    return psycopg.connect(settings.database_url, row_factory=dict_row, connect_timeout=10)
 
 
 @contextmanager
@@ -58,48 +91,54 @@ def _db():
 
 def initialize_connector_store() -> None:
     with _db() as db:
-        db.execute("PRAGMA journal_mode=WAL")
-        db.executescript("""
-        CREATE TABLE IF NOT EXISTS connectors (
-            id TEXT PRIMARY KEY,
-            name TEXT NOT NULL UNIQUE,
-            base_url TEXT NOT NULL,
-            auth_type TEXT NOT NULL CHECK(auth_type IN ('none','bearer','api_key')),
-            auth_header TEXT,
-            encrypted_secret BLOB,
-            enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS connector_tools (
-            id TEXT PRIMARY KEY,
-            connector_id TEXT NOT NULL REFERENCES connectors(id) ON DELETE CASCADE,
-            name TEXT NOT NULL,
-            description TEXT NOT NULL,
-            method TEXT NOT NULL,
-            path TEXT NOT NULL,
-            input_schema_json TEXT NOT NULL,
-            read_only INTEGER NOT NULL DEFAULT 0 CHECK(read_only IN (0,1)),
-            created_at TEXT NOT NULL,
-            UNIQUE(connector_id, name)
-        );
-        CREATE TABLE IF NOT EXISTS connector_audit (
-            id TEXT PRIMARY KEY,
-            connector_id TEXT NOT NULL,
-            tool_name TEXT NOT NULL,
-            method TEXT NOT NULL,
-            outcome TEXT NOT NULL,
-            occurred_at TEXT NOT NULL,
-            details_json TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS idx_connector_tools_connector
-          ON connector_tools(connector_id, name);
-        CREATE INDEX IF NOT EXISTS idx_connector_audit_time
-          ON connector_audit(occurred_at);
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS astra_connectors (
+                id UUID PRIMARY KEY,
+                owner_id TEXT NOT NULL REFERENCES astra_identities(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                base_url TEXT NOT NULL,
+                auth_type TEXT NOT NULL CHECK(auth_type IN ('none','bearer','api_key')),
+                auth_header TEXT,
+                encrypted_secret BYTEA,
+                enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                created_at TIMESTAMPTZ NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL,
+                UNIQUE(owner_id,name),
+                UNIQUE(id,owner_id)
+            )
         """)
-        tool_columns = {row[1] for row in db.execute("PRAGMA table_info(connector_tools)").fetchall()}
-        if "read_only" not in tool_columns:
-            db.execute("ALTER TABLE connector_tools ADD COLUMN read_only INTEGER NOT NULL DEFAULT 0")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS astra_connector_tools (
+                id UUID PRIMARY KEY,
+                connector_id UUID NOT NULL,
+                owner_id TEXT NOT NULL REFERENCES astra_identities(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                description TEXT NOT NULL,
+                method TEXT NOT NULL,
+                path TEXT NOT NULL,
+                input_schema_json JSONB NOT NULL,
+                read_only BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMPTZ NOT NULL,
+                UNIQUE(connector_id,name),
+                FOREIGN KEY(connector_id,owner_id)
+                    REFERENCES astra_connectors(id,owner_id) ON DELETE CASCADE
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS astra_connector_audit (
+                id UUID PRIMARY KEY,
+                owner_id TEXT NOT NULL REFERENCES astra_identities(id) ON DELETE CASCADE,
+                connector_id UUID NOT NULL,
+                tool_name TEXT NOT NULL,
+                method TEXT NOT NULL,
+                outcome TEXT NOT NULL,
+                occurred_at TIMESTAMPTZ NOT NULL,
+                details_json JSONB NOT NULL
+            )
+        """)
+        db.execute("CREATE INDEX IF NOT EXISTS idx_astra_connectors_owner ON astra_connectors(owner_id,name)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_astra_connector_tools_owner ON astra_connector_tools(owner_id,connector_id,name)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_astra_connector_audit_owner_time ON astra_connector_audit(owner_id,occurred_at DESC)")
 
 
 def _now() -> str:
