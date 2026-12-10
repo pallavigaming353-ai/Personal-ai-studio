@@ -52,7 +52,7 @@ def verify_clerk_token(token: str) -> dict[str, Any]:
             "algorithms": ["RS256"],
             "issuer": issuer,
             "options": options,
-            "leeway": 30,
+            "leeway": 5,
         }
         if settings.clerk_jwt_audience:
             decode_args["audience"] = settings.clerk_jwt_audience
