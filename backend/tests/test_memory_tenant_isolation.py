@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import psycopg
 import pytest
 
-from app import approval_store, clerk_auth, evidence_store, memory, video_job_store
+from app import approval_store, clerk_auth, evidence_store, memory, research, video_job_store
 
 
 @pytest.fixture
@@ -147,6 +147,8 @@ def test_evidence_sources_and_claims_are_owner_scoped(owners):
         provenance_note="User-provided test evidence",
     )
     assert evidence_store.list_sources(owner_id=owner_b) == []
+    assert research.search_local_evidence("Private source text", owner_id=owner_b) == []
+    assert research.search_local_evidence("Private source text", owner_id=owner_a)
     assert evidence_store.get_source(source["id"], owner_id=owner_b) is None
     with pytest.raises(evidence_store.EvidenceLedgerError, match="not found"):
         evidence_store.add_claim(
