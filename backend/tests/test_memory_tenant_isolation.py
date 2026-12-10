@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import psycopg
 import pytest
 
-from app import memory, video_job_store
+from app import clerk_auth, memory, video_job_store
 
 
 @pytest.fixture
@@ -78,3 +78,24 @@ def test_video_jobs_are_isolated_between_owners(owners):
     own_job = video_job_store.get_video_job(job_id, owner_id=owner_a)
     assert own_job["filename"] == "tenant-a.mp4"
     assert own_job["status"] == "completed"
+
+
+def test_first_clerk_login_creates_private_workspace(monkeypatch):
+    database_url = os.getenv("ASTRA_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("ASTRA_TEST_DATABASE_URL is not configured")
+    monkeypatch.setattr(clerk_auth, "get_settings", lambda: SimpleNamespace(database_url=database_url))
+    clerk_id = "user_test_" + str(uuid.uuid4())
+    identity = clerk_auth.resolve_astra_identity({"sub": clerk_id, "email": "new-user@example.invalid"})
+    try:
+        with psycopg.connect(database_url) as db:
+            rows = db.execute(
+                "SELECT id,owner_id,name FROM astra_workspaces WHERE owner_id=%s",
+                (identity["id"],),
+            ).fetchall()
+        assert len(rows) == 1
+        assert rows[0]["name"] == "Personal workspace"
+        assert rows[0]["owner_id"] == identity["id"]
+    finally:
+        with psycopg.connect(database_url) as db:
+            db.execute("DELETE FROM astra_identities WHERE id=%s", (identity["id"],))
