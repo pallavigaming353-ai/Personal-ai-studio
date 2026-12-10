@@ -487,14 +487,14 @@ const $=id=>document.getElementById(id);
 function storageGet(key){try{return window.localStorage.getItem(key)||''}catch(error){return ''}}
 function storageSet(key,value){try{window.localStorage.setItem(key,value);return true}catch(error){return false}}
 function storageRemove(key){try{window.localStorage.removeItem(key)}catch(error){}}
-let models=[],apiOnline=false,ollamaOnline=false,busy=false,lastGeneratedDraft='',currentConversationId=storageGet('astraConversationId')||null,projects=[],conversations=[],activeProjectFilter=null;
+let astraCsrfToken='';let models=[],apiOnline=false,ollamaOnline=false,busy=false,lastGeneratedDraft='',currentConversationId=storageGet('astraConversationId')||null,projects=[],conversations=[],activeProjectFilter=null;
 const DEFAULT_API_BASE_URL='https://astra-ai-api-0x2e.onrender.com';
 let apiBaseUrl=storageGet('astraApiBaseUrl')||DEFAULT_API_BASE_URL;
 $('apiBaseInput').value=apiBaseUrl;
 window.addEventListener('error',event=>{const status=$('connectionStatus');if(status)status.textContent='Interface error: '+(event.message||'JavaScript error')});
 window.addEventListener('unhandledrejection',event=>{const status=$('connectionStatus');if(status)status.textContent='Interface error: '+(event.reason?.message||String(event.reason||'Unknown error'))});
 function apiUrl(path){const base=apiBaseUrl?(apiBaseUrl.endsWith('/')?apiBaseUrl.slice(0,-1):apiBaseUrl):window.location.origin;return base+path}
-function apiFetch(path,options={}){const headers=new Headers(options.headers||{});const csrf=(document.cookie.split('; ').find(x=>x.startsWith('astra_csrf='))||'').split('=').slice(1).join('=');if(csrf&&!['GET','HEAD','OPTIONS'].includes((options.method||'GET').toUpperCase()))headers.set('X-ASTRA-CSRF',decodeURIComponent(csrf));return fetch(apiUrl(path),{...options,headers,mode:'cors',credentials:'include'})}
+function apiFetch(path,options={}){const headers=new Headers(options.headers||{});if(astraCsrfToken&&!['GET','HEAD','OPTIONS'].includes((options.method||'GET').toUpperCase()))headers.set('X-ASTRA-CSRF',astraCsrfToken);return fetch(apiUrl(path),{...options,headers,mode:'cors',credentials:'include'})}
 function showPage(name){
  document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+name));
  document.querySelectorAll('.primary-nav [data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));
@@ -1067,7 +1067,7 @@ async function bootAstraAuth(){
  try{
   const response=await fetch(apiUrl('/api/auth/me'),{credentials:'include',mode:'cors'});
   const state=await response.json();
-  if(state.authenticated){gate.hidden=true;document.body.style.overflow='';addLogoutControl();return}
+  if(state.authenticated){astraCsrfToken=state.csrf_token||'';gate.hidden=true;document.body.style.overflow='';addLogoutControl();return}
   if(state.setup_required){show();error.textContent='Login setup is required. Configure ASTRA_ADMIN_EMAIL and ASTRA_ADMIN_PASSWORD in the backend environment.';button.disabled=true;return}
   show();
  }catch(e){show();error.textContent='Cannot reach ASTRA login service: '+e.message}
@@ -1083,7 +1083,7 @@ async function bootAstraAuth(){
 function addLogoutControl(){
  const host=document.querySelector('.top-actions');if(!host||$('astraLogout'))return;
  const button=document.createElement('button');button.id='astraLogout';button.className='auth-logout';button.textContent='Sign out';
- button.addEventListener('click',async()=>{try{await fetch(apiUrl('/api/auth/logout'),{method:'POST',credentials:'include',headers:{'X-ASTRA-CSRF':decodeURIComponent((document.cookie.split('; ').find(x=>x.startsWith('astra_csrf='))||'').split('=').slice(1).join('='))}})}finally{location.reload()}});
+ button.addEventListener('click',async()=>{try{await fetch(apiUrl('/api/auth/logout'),{method:'POST',credentials:'include',headers:{'X-ASTRA-CSRF':astraCsrfToken}})}finally{location.reload()}});
  host.appendChild(button);
 }
 bootAstraAuth();
