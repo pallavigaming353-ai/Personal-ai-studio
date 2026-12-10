@@ -1,5 +1,5 @@
 """Evidence ledger API. No endpoint claims independent source verification."""
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from .evidence_store import (
@@ -33,33 +33,33 @@ class ClaimCreate(StrictRequest):
 
 
 @router.post("/sources")
-def create_evidence_source(request: SourceCreate):
+def create_evidence_source(request: SourceCreate, http_request: Request):
     try:
-        return add_source(**request.model_dump())
+        return add_source(**request.model_dump(), owner_id=http_request.state.astra_user['id'])
     except EvidenceLedgerError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/sources")
-def evidence_sources(project_id: str | None = None):
+def evidence_sources(request: Request, project_id: str | None = None):
     try:
-        return {"items": list_sources(project_id)}
+        return {"items": list_sources(owner_id=request.state.astra_user['id'], project_id=project_id)}
     except EvidenceLedgerError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/sources/{source_id}")
-def evidence_source(source_id: str):
-    item = get_source(source_id)
+def evidence_source(source_id: str, request: Request):
+    item = get_source(source_id, owner_id=request.state.astra_user['id'])
     if not item:
         raise HTTPException(status_code=404, detail="Evidence source not found")
     return item
 
 
 @router.post("/claims")
-def create_evidence_claim(request: ClaimCreate):
+def create_evidence_claim(request: ClaimCreate, http_request: Request):
     try:
-        return add_claim(**request.model_dump())
+        return add_claim(**request.model_dump(), owner_id=http_request.state.astra_user['id'])
     except EvidenceLedgerError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -70,9 +70,9 @@ class ClaimReview(StrictRequest):
 
 
 @router.patch("/claims/{claim_id}")
-def review_evidence_claim(claim_id: str, request: ClaimReview):
+def review_evidence_claim(claim_id: str, request: ClaimReview, http_request: Request):
     try:
-        item = update_claim(claim_id, status=request.status, rationale=request.rationale)
+        item = update_claim(claim_id, status=request.status, rationale=request.rationale, owner_id=http_request.state.astra_user['id'])
     except EvidenceLedgerError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if not item:
@@ -81,8 +81,8 @@ def review_evidence_claim(claim_id: str, request: ClaimReview):
 
 
 @router.get("/claims")
-def evidence_claims(project_id: str | None = None):
+def evidence_claims(request: Request, project_id: str | None = None):
     try:
-        return {"items": list_claims(project_id)}
+        return {"items": list_claims(owner_id=request.state.astra_user['id'], project_id=project_id)}
     except EvidenceLedgerError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
