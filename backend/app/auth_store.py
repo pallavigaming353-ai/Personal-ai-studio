@@ -12,6 +12,7 @@ from pathlib import Path
 from .config import get_settings
 
 SESSION_TTL_HOURS = 24 * 7
+DB_PATH = Path(get_settings().workspace_dir).resolve() / "astra_auth.sqlite3"
 
 
 class _PostgresAdapter:
@@ -50,7 +51,7 @@ def _db():
         finally:
             connection.close()
     else:
-        db_path = Path(settings.workspace_dir).resolve() / "astra_auth.sqlite3"
+        db_path = DB_PATH
         db_path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(db_path, timeout=15)
         connection.row_factory = sqlite3.Row
