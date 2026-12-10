@@ -233,7 +233,12 @@ def render_documentary_video(
             status_code=503,
             detail="FFmpeg and FFprobe are required on the connected ASTRA backend. Install FFmpeg on the backend host and restart the service.",
         )
-    owner_folder = uuid.UUID(owner_id).hex if owner_id else "local"
+    if not owner_id:
+        raise HTTPException(status_code=401, detail="Authenticated ASTRA owner is required for video rendering.")
+    try:
+        owner_folder = uuid.UUID(owner_id).hex
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=401, detail="Invalid ASTRA owner identity.") from exc
     job_dir = VIDEO_JOBS_DIR / "owners" / owner_folder / uuid.uuid4().hex
     job_dir.mkdir(parents=True, exist_ok=False)
     audio_path = job_dir / f"narration{suffix}"
