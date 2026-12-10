@@ -44,11 +44,11 @@ unexposed by this branch; no legacy data is assigned to a new account.
 
 ## Modules still fail-closed
 
-The connectors and native-monitoring APIs still rely on legacy global stores.
-The API middleware returns 503 for those routes until owner-scoped storage and
-cross-tenant tests are implemented. Approval requests, one-time approval tokens,
-the evidence ledger, local research, intelligence briefs and documentary video
-jobs have been migrated to owner-scoped PostgreSQL. Do not remove the remaining protection
+The native-monitoring API still relies on a legacy global store and remains
+fail-closed with HTTP 503. Connectors (including encrypted credentials and tool
+definitions), approval requests, one-time approval tokens, the evidence ledger,
+local research, intelligence briefs and documentary video jobs use owner-scoped
+PostgreSQL storage. Do not remove the remaining protection
 simply to restore the endpoints.
 
 ## Tests
