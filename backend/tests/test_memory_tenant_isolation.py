@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import psycopg
 import pytest
 
-from app import clerk_auth, memory, video_job_store
+from app import approval_store, clerk_auth, memory, video_job_store
 
 
 @pytest.fixture
@@ -21,8 +21,10 @@ def owners(monkeypatch):
         pytest.skip("ASTRA_TEST_DATABASE_URL is not configured")
     monkeypatch.setattr(memory, "get_settings", lambda: SimpleNamespace(database_url=database_url))
     monkeypatch.setattr(video_job_store, "get_settings", lambda: SimpleNamespace(database_url=database_url))
+    monkeypatch.setattr(approval_store, "get_settings", lambda: SimpleNamespace(database_url=database_url))
     memory.initialize_store()
     video_job_store.initialize_video_job_store()
+    approval_store.initialize_approval_store()
     owner_a, owner_b = str(uuid.uuid4()), str(uuid.uuid4())
     with psycopg.connect(database_url) as db:
         db.execute(
@@ -107,3 +109,30 @@ def test_first_clerk_login_creates_private_workspace(monkeypatch):
     finally:
         with psycopg.connect(database_url) as db:
             db.execute("DELETE FROM astra_identities WHERE id=%s", (identity["id"],))
+
+
+def test_approval_requests_and_tokens_are_owner_scoped(owners):
+    owner_a, owner_b = owners
+    parameters = {"repository": "private/repo", "branch": "feature"}
+    scope = ("repository:private/repo",)
+    request = approval_store.create_request(
+        action_type="repository.write", target="private/repo",
+        parameters=parameters, scope=scope, estimated_cost=0.0,
+        owner_id=owner_a,
+    )
+    with pytest.raises(approval_store.ApprovalStoreError, match="not found"):
+        approval_store.decide_request(request["id"], approve=True, owner_id=owner_b)
+
+    approved = approval_store.decide_request(request["id"], approve=True, owner_id=owner_a)
+    with pytest.raises(approval_store.ApprovalStoreError, match="invalid"):
+        approval_store.consume_token(
+            raw_token=approved["token"], action_type="repository.write",
+            target="private/repo", parameters=parameters, scope=scope,
+            estimated_cost=0.0, owner_id=owner_b,
+        )
+    consumed = approval_store.consume_token(
+        raw_token=approved["token"], action_type="repository.write",
+        target="private/repo", parameters=parameters, scope=scope,
+        estimated_cost=0.0, owner_id=owner_a,
+    )
+    assert consumed["authorized"] is True
