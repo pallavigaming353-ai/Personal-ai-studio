@@ -113,7 +113,7 @@ async def protect_remote_api(request: Request, call_next):
         return JSONResponse(status_code=503, content={"detail": "ASTRA account service is temporarily unavailable."})
     # These subsystems still use legacy global stores. Fail closed until each
     # receives owner-scoped persistence and cross-tenant authorization tests.
-    unscoped_prefixes = ("/api/connectors", "/api/approvals", "/api/evidence", "/api/research", "/api/intelligence", "/api/native", "/api/video")
+    unscoped_prefixes = ("/api/connectors", "/api/approvals", "/api/evidence", "/api/research", "/api/intelligence", "/api/native")
     if path.startswith(unscoped_prefixes):
         return JSONResponse(status_code=503, content={"detail": "This ASTRA module is temporarily unavailable while per-user data isolation is being completed."})
     return await call_next(request)
@@ -457,18 +457,19 @@ _VIDEO_CANCEL_EVENTS: dict[str, threading.Event] = {}
 _VIDEO_ACTIVE_LIMIT = 2
 
 
-async def _run_video_job(job_id: str, render_args: tuple, cancel_event: threading.Event) -> None:
-    store_update_video_job(job_id, status="running", stage="Preparing render", progress=0, error=None)
+async def _run_video_job(job_id: str, owner_id: str, render_args: tuple, cancel_event: threading.Event) -> None:
+    store_update_video_job(job_id, owner_id=owner_id, status="running", stage="Preparing render", progress=0, error=None)
     try:
         if cancel_event.is_set():
-            store_update_video_job(job_id, status="cancelled", stage="Cancelled", error="Render cancelled by user.")
+            store_update_video_job(job_id, owner_id=owner_id, status="cancelled", stage="Cancelled", error="Render cancelled by user.")
             return
         def report_progress(percent: int, stage: str) -> None:
-            store_update_video_job(job_id, progress=percent, stage=stage)
+            store_update_video_job(job_id, owner_id=owner_id, progress=percent, stage=stage)
         output_path, metadata = await run_in_threadpool(
             render_documentary_video, *render_args,
             progress_callback=report_progress,
             cancel_event=cancel_event,
+            owner_id=owner_id,
         )
         if cancel_event.is_set():
             store_update_video_job(job_id, status="cancelled", stage="Cancelled", error="Render cancelled by user.")
@@ -478,7 +479,7 @@ async def _run_video_job(job_id: str, render_args: tuple, cancel_event: threadin
                 pass
             return
         store_update_video_job(
-            job_id, status="completed", stage="Ready", progress=100,
+            job_id, owner_id=owner_id, status="completed", stage="Ready", progress=100,
             output_path=str(output_path),
             metadata=metadata,
             filename=f"ASTRA_Documentary_{metadata.get('render_mode', 'final')}_{metadata['aspect_ratio'].replace(':', 'x')}.mp4",
@@ -488,14 +489,14 @@ async def _run_video_job(job_id: str, render_args: tuple, cancel_event: threadin
         if cancel_event.is_set():
             store_update_video_job(job_id, status="cancelled", stage="Cancelled", error="Render cancelled by user.")
         else:
-            store_update_video_job(job_id, status="failed", stage="Render failed", error=str(detail)[:1200])
+            store_update_video_job(job_id, owner_id=owner_id, status="failed", stage="Render failed", error=str(detail)[:1200])
     finally:
         _VIDEO_CANCEL_EVENTS.pop(job_id, None)
 
 
 @app.get("/api/video/jobs", tags=["documentary-video"])
-def list_video_job_statuses():
-    jobs = store_list_video_jobs()[:20]
+def list_video_job_statuses(request: Request):
+    jobs = store_list_video_jobs(owner_id=_owner_id(request))[:20]
     return {"items": [
         {
             "job_id": job["job_id"],
@@ -511,17 +512,18 @@ def list_video_job_statuses():
 
 
 @app.get("/api/video/jobs/{job_id}", tags=["documentary-video"])
-def get_video_job(job_id: str):
+def get_video_job(job_id: str, request: Request):
+    owner_id = _owner_id(request)
     try:
         UUID(job_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Invalid render job ID.") from exc
-    job = store_get_video_job(job_id)
+    job = store_get_video_job(job_id, owner_id=owner_id)
     if not job:
         raise HTTPException(status_code=404, detail="Render job not found.")
     output_exists = bool(job.get("output_path") and Path(job["output_path"]).is_file())
     if job["status"] == "completed" and not output_exists:
-        store_update_video_job(job_id, status="interrupted", stage="Output unavailable",
+        store_update_video_job(job_id, owner_id=owner_id, status="interrupted", stage="Output unavailable",
                                error="The MP4 file is missing from persistent storage.")
         job = store_get_video_job(job_id)
     return {
@@ -539,7 +541,8 @@ def get_video_job(job_id: str):
 
 
 @app.post("/api/video/jobs/{job_id}/cancel", tags=["documentary-video"])
-def cancel_video_job(job_id: str):
+def cancel_video_job(job_id: str, request: Request):
+    owner_id = _owner_id(request)
     try:
         UUID(job_id)
     except ValueError as exc:
@@ -553,12 +556,13 @@ def cancel_video_job(job_id: str):
     if event is None:
         raise HTTPException(status_code=409, detail="This job is not running in the current backend process.")
     event.set()
-    store_update_video_job(job_id, status="cancelling", stage="Stopping FFmpeg")
+    store_update_video_job(job_id, owner_id=owner_id, status="cancelling", stage="Stopping FFmpeg")
     return {"job_id": job_id, "status": "cancelling", "message": "Cancellation requested."}
 
 
 @app.get("/api/video/jobs/{job_id}/download", tags=["documentary-video"])
-def download_video_job(job_id: str):
+def download_video_job(job_id: str, request: Request):
+    owner_id = _owner_id(request)
     try:
         UUID(job_id)
     except ValueError as exc:
@@ -578,6 +582,7 @@ def download_video_job(job_id: str):
 
 @app.post("/api/video/render", tags=["documentary-video"])
 async def render_video(
+    request: Request,
     background_tasks: BackgroundTasks,
     audio: UploadFile = File(...),
     script: str = Form(..., min_length=1, max_length=100000),
@@ -594,6 +599,7 @@ async def render_video(
     duck_music: bool = Form(default=True),
     render_mode: str = Form(default="final", pattern="^(preview|final)$"),
 ):
+    owner_id = _owner_id(request)
     audio_name = Path(audio.filename or "narration.mp3").name
     audio_bytes = await audio.read(MAX_AUDIO_BYTES + 1)
     await audio.close()
@@ -630,21 +636,21 @@ async def render_video(
             raise HTTPException(status_code=413, detail="Sound effect exceeds the 100 MB upload limit.")
         sfx_track = (sfx_bytes, sfx_name)
 
-    jobs = store_list_video_jobs()
+    jobs = store_list_video_jobs(owner_id=owner_id)
     active_jobs = sum(1 for item in jobs if item["status"] in {"queued", "running", "cancelling"})
     if active_jobs >= _VIDEO_ACTIVE_LIMIT:
         raise HTTPException(status_code=429, detail="ASTRA is already rendering two videos. Wait for one job to finish, then retry.")
-    prune_video_jobs(keep=50)
+    prune_video_jobs(keep=50, owner_id=owner_id)
     job_id = str(uuid4())
     render_args = (
         audio_bytes, audio_name, script, title, aspect_ratio, visuals,
         scene_timeline, caption_style, music_track, sfx_track,
         music_volume, sfx_volume, sfx_start_seconds, duck_music, render_mode,
     )
-    store_create_video_job(job_id)
+    store_create_video_job(job_id, owner_id=owner_id)
     cancel_event = threading.Event()
     _VIDEO_CANCEL_EVENTS[job_id] = cancel_event
-    background_tasks.add_task(_run_video_job, job_id, render_args, cancel_event)
+    background_tasks.add_task(_run_video_job, job_id, owner_id, render_args, cancel_event)
     return JSONResponse(
         status_code=202,
         content={"job_id": job_id, "status": "queued", "stage": "Waiting for renderer", "progress": 0},
