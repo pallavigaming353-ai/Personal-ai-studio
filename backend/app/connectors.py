@@ -71,6 +71,11 @@ _ALLOWED_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
 class ConnectorStoreError(ValueError):
     pass
 
+def _owner(owner_id: str) -> str:
+    if not owner_id or len(owner_id) > 64:
+        raise ConnectorStoreError("Authenticated ASTRA owner is required.")
+    return owner_id
+
 
 def _connect():
     settings = get_settings()
@@ -210,6 +215,7 @@ def _public_connector(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def list_connectors(*, owner_id: str) -> list[dict[str, Any]]:
+    owner_id = _owner(owner_id)
     with _db() as db:
         rows = db.execute("SELECT * FROM astra_connectors WHERE owner_id=%s ORDER BY LOWER(name)", (owner_id,)).fetchall()
     return [_public_connector(row) for row in rows]
@@ -217,6 +223,7 @@ def list_connectors(*, owner_id: str) -> list[dict[str, Any]]:
 
 def create_connector(*, name: str, base_url: str, auth_type: str,
                      secret: str | None, owner_id: str, auth_header: str = "X-API-Key") -> dict:
+    owner_id = _owner(owner_id)
     clean_name = name.strip()
     if not _NAME.fullmatch(clean_name):
         raise ConnectorStoreError("Connector name must start with a letter and contain 2–64 letters, numbers, '_' or '-'.")
@@ -251,6 +258,7 @@ def create_connector(*, name: str, base_url: str, auth_type: str,
 
 
 def _connector(connector_id: str, *, owner_id: str, include_secret: bool = False) -> dict[str, Any] | None:
+    owner_id = _owner(owner_id)
     try:
         connector_uuid = uuid.UUID(connector_id)
     except (ValueError, TypeError):
@@ -270,6 +278,7 @@ def _connector(connector_id: str, *, owner_id: str, include_secret: bool = False
 
 
 def set_connector_enabled(connector_id: str, enabled: bool, *, owner_id: str) -> bool:
+    owner_id = _owner(owner_id)
     try:
         connector_uuid = uuid.UUID(connector_id)
     except (ValueError, TypeError):
@@ -283,6 +292,7 @@ def set_connector_enabled(connector_id: str, enabled: bool, *, owner_id: str) ->
 
 
 def delete_connector(connector_id: str, *, owner_id: str) -> bool:
+    owner_id = _owner(owner_id)
     try:
         connector_uuid = uuid.UUID(connector_id)
     except (ValueError, TypeError):
@@ -340,6 +350,7 @@ def _validate_path(path: str) -> str:
 
 def create_tool(connector_id: str, *, name: str, description: str,
                 method: str, path: str, input_schema: dict, owner_id: str, read_only: bool = False) -> dict:
+    owner_id = _owner(owner_id)
     connector = _connector(connector_id, owner_id=owner_id)
     if not connector:
         raise ConnectorStoreError("Connector not found.")
@@ -378,6 +389,7 @@ def create_tool(connector_id: str, *, name: str, description: str,
 
 
 def list_tools(connector_id: str, *, owner_id: str) -> list[dict]:
+    owner_id = _owner(owner_id)
     try:
         connector_uuid = uuid.UUID(connector_id)
     except (ValueError, TypeError):
@@ -440,6 +452,7 @@ def _audit(owner_id: str, connector_id: str, tool_name: str, method: str,
 
 async def invoke_tool(connector_id: str, tool_name: str, arguments: dict,
                       approval_token: str | None = None, *, owner_id: str) -> dict:
+    owner_id = _owner(owner_id)
     connector = _connector(connector_id, owner_id=owner_id, include_secret=True)
     if not connector:
         raise ConnectorStoreError("Connector not found.")
