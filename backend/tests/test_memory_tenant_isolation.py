@@ -20,6 +20,7 @@ def owners(monkeypatch):
     if not database_url:
         pytest.skip("ASTRA_TEST_DATABASE_URL is not configured")
     monkeypatch.setattr(memory, "get_settings", lambda: SimpleNamespace(database_url=database_url))
+    monkeypatch.setattr(video_job_store, "get_settings", lambda: SimpleNamespace(database_url=database_url))
     memory.initialize_store()
     video_job_store.initialize_video_job_store()
     owner_a, owner_b = str(uuid.uuid4()), str(uuid.uuid4())
