@@ -1,238 +1,267 @@
-"""Local SQLite persistence for ASTRA conversations, projects and user-approved memories."""
+"""PostgreSQL-backed, tenant-scoped ASTRA workspace data.
 
-import sqlite3
+Every operation requires an internal ASTRA owner ID resolved from a verified
+Clerk session. No function accepts a client-supplied owner ID from request data.
+"""
+from __future__ import annotations
+
 import uuid
 from contextlib import contextmanager
-from pathlib import Path
+from typing import Iterator
+
+import psycopg
+from psycopg.rows import dict_row
 
 from .config import get_settings
 
-DB_PATH = Path(get_settings().workspace_dir).resolve() / "astra_memory.sqlite3"
 
-
-def _connect() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(DB_PATH, timeout=10)
-    db.row_factory = sqlite3.Row
-    db.execute("PRAGMA foreign_keys = ON")
-    db.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS conversations (
-            id TEXT PRIMARY KEY,
-            title TEXT NOT NULL DEFAULT 'New chat',
-            project_id TEXT,
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-        );
-        CREATE TABLE IF NOT EXISTS turns (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-            role TEXT NOT NULL CHECK(role IN ('user', 'assistant')),
-            content TEXT NOT NULL,
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-        );
-        CREATE INDEX IF NOT EXISTS idx_turns_conversation ON turns(conversation_id, id);
-        CREATE TABLE IF NOT EXISTS memories (
-            id TEXT PRIMARY KEY,
-            content TEXT NOT NULL CHECK(length(content) <= 2000),
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-        );
-        CREATE TABLE IF NOT EXISTS projects (
-            id TEXT PRIMARY KEY,
-            name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 80),
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-        );
-        """
-    )
-    # Safe migration for databases created by earlier ASTRA versions.
-    columns = {row["name"] for row in db.execute("PRAGMA table_info(conversations)")}
-    if "title" not in columns:
-        db.execute("ALTER TABLE conversations ADD COLUMN title TEXT NOT NULL DEFAULT 'New chat'")
-    if "project_id" not in columns:
-        db.execute("ALTER TABLE conversations ADD COLUMN project_id TEXT")
-    return db
+class WorkspaceStoreError(ValueError):
+    pass
 
 
 @contextmanager
-def _db():
-    connection = _connect()
-    try:
-        with connection:
-            yield connection
-    finally:
-        connection.close()
+def _db() -> Iterator:
+    settings = get_settings()
+    if not settings.database_url:
+        raise RuntimeError("ASTRA PostgreSQL storage is not configured.")
+    with psycopg.connect(settings.database_url, row_factory=dict_row, connect_timeout=10) as db:
+        yield db
 
 
 def initialize_store() -> None:
-    with _db():
-        pass
+    """Validate that the multi-user workspace schema has been provisioned."""
+    with _db() as db:
+        required = {"astra_identities", "astra_projects", "astra_conversations", "astra_turns", "astra_memories"}
+        rows = db.execute(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name = ANY(%s)",
+            (list(required),),
+        ).fetchall()
+        found = {row["table_name"] for row in rows}
+        missing = required - found
+        if missing:
+            raise RuntimeError("ASTRA workspace schema is incomplete: " + ", ".join(sorted(missing)))
 
 
-def create_conversation(conversation_id: str | None = None, title: str = "New chat", project_id: str | None = None) -> str:
+def _owner(owner_id: str) -> str:
+    if not owner_id or len(owner_id) > 64:
+        raise WorkspaceStoreError("Authenticated ASTRA owner is required.")
+    return owner_id
+
+
+def create_conversation(conversation_id: str | None = None, title: str = "New chat",
+                        project_id: str | None = None, *, owner_id: str) -> str:
+    owner = _owner(owner_id)
     identifier = conversation_id or str(uuid.uuid4())
     try:
         uuid.UUID(identifier)
         if project_id:
             uuid.UUID(project_id)
     except (ValueError, TypeError) as exc:
-        raise ValueError("Conversation and project IDs must be valid UUIDs") from exc
+        raise WorkspaceStoreError("Conversation and project IDs must be valid UUIDs") from exc
     with _db() as db:
-        if project_id and not db.execute("SELECT 1 FROM projects WHERE id = ?", (project_id,)).fetchone():
-            raise ValueError("Project not found")
+        if project_id and not db.execute(
+            "SELECT 1 FROM astra_projects WHERE id=%s AND owner_id=%s", (project_id, owner)
+        ).fetchone():
+            raise WorkspaceStoreError("Project not found")
+        existing = db.execute(
+            "SELECT id FROM astra_conversations WHERE id=%s AND owner_id=%s", (identifier, owner)
+        ).fetchone()
+        if existing:
+            return identifier
+        collision = db.execute("SELECT 1 FROM astra_conversations WHERE id=%s", (identifier,)).fetchone()
+        if collision:
+            raise WorkspaceStoreError("Conversation not found")
         db.execute(
-            "INSERT OR IGNORE INTO conversations(id, title, project_id) VALUES (?, ?, ?)",
-            (identifier, title[:80] or "New chat", project_id),
+            "INSERT INTO astra_conversations(id,owner_id,title,project_id) VALUES(%s,%s,%s,%s)",
+            (identifier, owner, title[:80] or "New chat", project_id),
         )
     return identifier
 
 
-def save_turn(conversation_id: str, role: str, content: str) -> None:
+def save_turn(conversation_id: str, role: str, content: str, *, owner_id: str) -> None:
+    owner = _owner(owner_id)
     if role not in {"user", "assistant"}:
-        raise ValueError("Unsupported conversation role")
+        raise WorkspaceStoreError("Unsupported conversation role")
     with _db() as db:
-        db.execute("INSERT OR IGNORE INTO conversations(id) VALUES (?)", (conversation_id,))
-        row = db.execute("SELECT title FROM conversations WHERE id = ?", (conversation_id,)).fetchone()
-        if row and row["title"] == "New chat" and role == "user":
+        row = db.execute(
+            "SELECT title FROM astra_conversations WHERE id=%s AND owner_id=%s FOR UPDATE",
+            (conversation_id, owner),
+        ).fetchone()
+        if not row:
+            raise WorkspaceStoreError("Conversation not found")
+        if row["title"] == "New chat" and role == "user":
             title = " ".join(content.strip().split())[:72] or "New chat"
-            db.execute("UPDATE conversations SET title = ? WHERE id = ?", (title, conversation_id))
+            db.execute(
+                "UPDATE astra_conversations SET title=%s,updated_at=NOW() WHERE id=%s AND owner_id=%s",
+                (title, conversation_id, owner),
+            )
         db.execute(
-            "INSERT INTO turns(conversation_id, role, content) VALUES (?, ?, ?)",
-            (conversation_id, role, content),
+            "INSERT INTO astra_turns(conversation_id,owner_id,role,content) VALUES(%s,%s,%s,%s)",
+            (conversation_id, owner, role, content),
         )
-        db.execute("UPDATE conversations SET updated_at = CURRENT_TIMESTAMP WHERE id = ?", (conversation_id,))
+        db.execute(
+            "UPDATE astra_conversations SET updated_at=NOW() WHERE id=%s AND owner_id=%s",
+            (conversation_id, owner),
+        )
 
 
-def recent_turns(conversation_id: str, limit: int = 12) -> list[dict[str, str]]:
+def recent_turns(conversation_id: str, limit: int = 12, *, owner_id: str) -> list[dict[str, str]]:
+    owner = _owner(owner_id)
     with _db() as db:
         rows = db.execute(
-            """SELECT role, content FROM (
-                SELECT id, role, content FROM turns WHERE conversation_id = ?
-                ORDER BY id DESC LIMIT ?
-            ) ORDER BY id ASC""",
-            (conversation_id, limit),
+            """SELECT role,content FROM (
+                 SELECT id,role,content FROM astra_turns
+                 WHERE conversation_id=%s AND owner_id=%s ORDER BY id DESC LIMIT %s
+               ) recent ORDER BY id ASC""",
+            (conversation_id, owner, max(1, min(limit, 100))),
         ).fetchall()
     return [{"role": row["role"], "content": row["content"]} for row in rows]
 
 
-def get_conversation(conversation_id: str) -> dict | None:
+def get_conversation(conversation_id: str, *, owner_id: str) -> dict | None:
+    owner = _owner(owner_id)
     with _db() as db:
         row = db.execute(
-            "SELECT id, title, project_id, created_at, updated_at FROM conversations WHERE id = ?",
-            (conversation_id,),
+            """SELECT id,title,project_id,created_at,updated_at FROM astra_conversations
+               WHERE id=%s AND owner_id=%s""", (conversation_id, owner)
         ).fetchone()
         if not row:
             return None
         turns = db.execute(
-            "SELECT role, content, created_at FROM turns WHERE conversation_id = ? ORDER BY id",
-            (conversation_id,),
+            """SELECT role,content,created_at FROM astra_turns
+               WHERE conversation_id=%s AND owner_id=%s ORDER BY id""",
+            (conversation_id, owner),
         ).fetchall()
     return {**dict(row), "turns": [dict(turn) for turn in turns]}
 
 
-def list_conversations(project_id: str | None = None) -> list[dict]:
-    with _db() as db:
-        if project_id == "none":
-            rows = db.execute(
-                """SELECT c.id, c.title, c.project_id, c.created_at, c.updated_at,
-                   (SELECT content FROM turns t WHERE t.conversation_id=c.id ORDER BY t.id DESC LIMIT 1) AS preview
-                   FROM conversations c WHERE c.project_id IS NULL ORDER BY c.updated_at DESC"""
-            ).fetchall()
-        elif project_id:
-            rows = db.execute(
-                """SELECT c.id, c.title, c.project_id, c.created_at, c.updated_at,
-                   (SELECT content FROM turns t WHERE t.conversation_id=c.id ORDER BY t.id DESC LIMIT 1) AS preview
-                   FROM conversations c WHERE c.project_id = ? ORDER BY c.updated_at DESC""",
-                (project_id,),
-            ).fetchall()
-        else:
-            rows = db.execute(
-                """SELECT c.id, c.title, c.project_id, c.created_at, c.updated_at,
-                   (SELECT content FROM turns t WHERE t.conversation_id=c.id ORDER BY t.id DESC LIMIT 1) AS preview
-                   FROM conversations c ORDER BY c.updated_at DESC"""
-            ).fetchall()
-    return [dict(row) for row in rows]
-
-
-def create_project(name: str) -> dict:
-    clean = " ".join(name.strip().split())
-    if not clean or len(clean) > 80:
-        raise ValueError("Project name must be between 1 and 80 characters")
-    identifier = str(uuid.uuid4())
-    with _db() as db:
-        db.execute("INSERT INTO projects(id, name) VALUES (?, ?)", (identifier, clean))
-    return {"id": identifier, "name": clean}
-
-
-def list_projects() -> list[dict]:
+def list_conversations(project_id: str | None = None, *, owner_id: str) -> list[dict]:
+    owner = _owner(owner_id)
+    params: list = [owner]
+    where = "c.owner_id=%s"
+    if project_id == "none":
+        where += " AND c.project_id IS NULL"
+    elif project_id:
+        where += " AND c.project_id=%s"
+        params.append(project_id)
     with _db() as db:
         rows = db.execute(
-            """SELECT p.id, p.name, p.created_at, p.updated_at,
-               (SELECT COUNT(*) FROM conversations c WHERE c.project_id=p.id) AS conversation_count
-               FROM projects p ORDER BY p.updated_at DESC, p.name COLLATE NOCASE"""
+            f"""SELECT c.id,c.title,c.project_id,c.created_at,c.updated_at,
+                (SELECT t.content FROM astra_turns t
+                 WHERE t.conversation_id=c.id AND t.owner_id=c.owner_id
+                 ORDER BY t.id DESC LIMIT 1) AS preview
+                FROM astra_conversations c WHERE {where}
+                ORDER BY c.updated_at DESC""",
+            params,
         ).fetchall()
     return [dict(row) for row in rows]
 
 
-def rename_conversation(conversation_id: str, title: str) -> bool:
+def create_project(name: str, *, owner_id: str) -> dict:
+    owner = _owner(owner_id)
+    clean = " ".join(name.strip().split())
+    if not clean or len(clean) > 80:
+        raise WorkspaceStoreError("Project name must be between 1 and 80 characters")
+    identifier = str(uuid.uuid4())
+    with _db() as db:
+        db.execute("INSERT INTO astra_projects(id,owner_id,name) VALUES(%s,%s,%s)",
+                   (identifier, owner, clean))
+    return {"id": identifier, "name": clean}
+
+
+def list_projects(*, owner_id: str) -> list[dict]:
+    owner = _owner(owner_id)
+    with _db() as db:
+        rows = db.execute(
+            """SELECT p.id,p.name,p.created_at,p.updated_at,
+               (SELECT COUNT(*) FROM astra_conversations c
+                WHERE c.project_id=p.id AND c.owner_id=p.owner_id) AS conversation_count
+               FROM astra_projects p WHERE p.owner_id=%s
+               ORDER BY p.updated_at DESC,p.name""", (owner,)
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def rename_conversation(conversation_id: str, title: str, *, owner_id: str) -> bool:
+    owner = _owner(owner_id)
     clean = " ".join(title.strip().split())
     if not clean or len(clean) > 80:
-        raise ValueError("Conversation title must be between 1 and 80 characters")
+        raise WorkspaceStoreError("Conversation title must be between 1 and 80 characters")
     with _db() as db:
-        cursor = db.execute(
-            "UPDATE conversations SET title = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-            (clean, conversation_id),
+        result = db.execute(
+            "UPDATE astra_conversations SET title=%s,updated_at=NOW() WHERE id=%s AND owner_id=%s",
+            (clean, conversation_id, owner),
         )
-    return cursor.rowcount > 0
+    return result.rowcount > 0
 
 
-def move_conversation(conversation_id: str, project_id: str | None) -> bool:
+def move_conversation(conversation_id: str, project_id: str | None, *, owner_id: str) -> bool:
+    owner = _owner(owner_id)
     with _db() as db:
-        if not db.execute("SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)).fetchone():
+        exists = db.execute(
+            "SELECT 1 FROM astra_conversations WHERE id=%s AND owner_id=%s",
+            (conversation_id, owner),
+        ).fetchone()
+        if not exists:
             return False
-        if project_id and not db.execute("SELECT 1 FROM projects WHERE id = ?", (project_id,)).fetchone():
-            raise ValueError("Project not found")
+        if project_id and not db.execute(
+            "SELECT 1 FROM astra_projects WHERE id=%s AND owner_id=%s", (project_id, owner)
+        ).fetchone():
+            raise WorkspaceStoreError("Project not found")
         db.execute(
-            "UPDATE conversations SET project_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-            (project_id, conversation_id),
+            "UPDATE astra_conversations SET project_id=%s,updated_at=NOW() WHERE id=%s AND owner_id=%s",
+            (project_id, conversation_id, owner),
         )
     return True
 
 
-def delete_project(project_id: str) -> bool:
+def delete_project(project_id: str, *, owner_id: str) -> bool:
+    owner = _owner(owner_id)
     with _db() as db:
-        cursor = db.execute("DELETE FROM projects WHERE id = ?", (project_id,))
-        if cursor.rowcount:
-            db.execute("UPDATE conversations SET project_id = NULL WHERE project_id = ?", (project_id,))
-    return cursor.rowcount > 0
+        db.execute(
+            "UPDATE astra_conversations SET project_id=NULL,updated_at=NOW() WHERE project_id=%s AND owner_id=%s",
+            (project_id, owner),
+        )
+        result = db.execute("DELETE FROM astra_projects WHERE id=%s AND owner_id=%s", (project_id, owner))
+    return result.rowcount > 0
 
 
-def add_memory(content: str) -> dict[str, str]:
+def add_memory(content: str, *, owner_id: str) -> dict[str, str]:
+    owner = _owner(owner_id)
     clean = content.strip()
-    if not clean:
-        raise ValueError("Memory content cannot be empty")
+    if not clean or len(clean) > 2000:
+        raise WorkspaceStoreError("Memory content must contain 1 to 2000 characters")
     identifier = str(uuid.uuid4())
     with _db() as db:
-        count = db.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
+        count = db.execute("SELECT COUNT(*) AS count FROM astra_memories WHERE owner_id=%s", (owner,)).fetchone()["count"]
         if count >= 500:
-            raise ValueError("Memory store is full (500 items). Delete old items first.")
-        db.execute("INSERT INTO memories(id, content) VALUES (?, ?)", (identifier, clean))
+            raise WorkspaceStoreError("Memory store is full (500 items). Delete old items first.")
+        db.execute("INSERT INTO astra_memories(id,owner_id,content) VALUES(%s,%s,%s)",
+                   (identifier, owner, clean))
     return {"id": identifier, "content": clean}
 
 
-def list_memories() -> list[dict[str, str]]:
+def list_memories(*, owner_id: str) -> list[dict[str, str]]:
+    owner = _owner(owner_id)
     with _db() as db:
-        rows = db.execute("SELECT id, content, created_at FROM memories ORDER BY created_at DESC, rowid DESC").fetchall()
+        rows = db.execute(
+            "SELECT id,content,created_at FROM astra_memories WHERE owner_id=%s ORDER BY created_at DESC,id DESC",
+            (owner,),
+        ).fetchall()
     return [dict(row) for row in rows]
 
 
-def delete_memory(memory_id: str) -> bool:
+def delete_memory(memory_id: str, *, owner_id: str) -> bool:
+    owner = _owner(owner_id)
     with _db() as db:
-        cursor = db.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
-    return cursor.rowcount > 0
+        result = db.execute("DELETE FROM astra_memories WHERE id=%s AND owner_id=%s", (memory_id, owner))
+    return result.rowcount > 0
 
 
-def delete_conversation(conversation_id: str) -> bool:
+def delete_conversation(conversation_id: str, *, owner_id: str) -> bool:
+    owner = _owner(owner_id)
     with _db() as db:
-        cursor = db.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))
-    return cursor.rowcount > 0
+        result = db.execute(
+            "DELETE FROM astra_conversations WHERE id=%s AND owner_id=%s", (conversation_id, owner)
+        )
+    return result.rowcount > 0
