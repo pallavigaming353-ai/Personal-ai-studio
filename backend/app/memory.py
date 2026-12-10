@@ -100,11 +100,13 @@ def initialize_store() -> None:
             "CREATE INDEX IF NOT EXISTS idx_astra_conversations_project_owner ON astra_conversations(owner_id,project_id,updated_at DESC)",
             "CREATE INDEX IF NOT EXISTS idx_astra_turns_owner_conversation ON astra_turns(owner_id,conversation_id,id)",
             "CREATE INDEX IF NOT EXISTS idx_astra_memories_owner_created ON astra_memories(owner_id,created_at DESC)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_astra_workspaces_id_owner_unique ON astra_workspaces(id,owner_id)",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_astra_projects_id_owner_unique ON astra_projects(id,owner_id)",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_astra_conversations_id_owner_unique ON astra_conversations(id,owner_id)",
         ):
             db.execute(statement)
         constraint_names = (
+            "fk_astra_conversations_workspace_owner",
             "fk_astra_conversations_project_owner",
             "fk_astra_turns_conversation_owner",
         )
@@ -114,6 +116,12 @@ def initialize_store() -> None:
                 (list(constraint_names),),
             ).fetchall()
         }
+        if "fk_astra_conversations_workspace_owner" not in existing_constraints:
+            db.execute("""
+                ALTER TABLE astra_conversations
+                ADD CONSTRAINT fk_astra_conversations_workspace_owner
+                FOREIGN KEY(workspace_id,owner_id) REFERENCES astra_workspaces(id,owner_id)
+            """)
         if "fk_astra_conversations_project_owner" not in existing_constraints:
             db.execute("""
                 ALTER TABLE astra_conversations
