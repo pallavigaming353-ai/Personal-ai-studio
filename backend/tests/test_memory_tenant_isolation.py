@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import psycopg
 import pytest
 
-from app import approval_store, clerk_auth, memory, video_job_store
+from app import approval_store, clerk_auth, evidence_store, memory, video_job_store
 
 
 @pytest.fixture
@@ -22,9 +22,11 @@ def owners(monkeypatch):
     monkeypatch.setattr(memory, "get_settings", lambda: SimpleNamespace(database_url=database_url))
     monkeypatch.setattr(video_job_store, "get_settings", lambda: SimpleNamespace(database_url=database_url))
     monkeypatch.setattr(approval_store, "get_settings", lambda: SimpleNamespace(database_url=database_url))
+    monkeypatch.setattr(evidence_store, "get_settings", lambda: SimpleNamespace(database_url=database_url))
     memory.initialize_store()
     video_job_store.initialize_video_job_store()
     approval_store.initialize_approval_store()
+    evidence_store.initialize_evidence_store()
     owner_a, owner_b = str(uuid.uuid4()), str(uuid.uuid4())
     with psycopg.connect(database_url) as db:
         db.execute(
@@ -136,3 +138,28 @@ def test_approval_requests_and_tokens_are_owner_scoped(owners):
         estimated_cost=0.0, owner_id=owner_a,
     )
     assert consumed["authorized"] is True
+
+
+def test_evidence_sources_and_claims_are_owner_scoped(owners):
+    owner_a, owner_b = owners
+    source = evidence_store.add_source(
+        source_type="text", content="Private source text", owner_id=owner_a,
+        provenance_note="User-provided test evidence",
+    )
+    assert evidence_store.list_sources(owner_id=owner_b) == []
+    assert evidence_store.get_source(source["id"], owner_id=owner_b) is None
+    with pytest.raises(evidence_store.EvidenceLedgerError, match="not found"):
+        evidence_store.add_claim(
+            text="Cross-tenant claim", source_ids=[source["id"]],
+            owner_id=owner_b,
+        )
+    claim = evidence_store.add_claim(
+        text="Owner A claim", source_ids=[source["id"]], owner_id=owner_a,
+    )
+    assert evidence_store.list_claims(owner_id=owner_b) == []
+    assert evidence_store.update_claim(
+        claim["id"], status="SUPPORTED", owner_id=owner_b,
+    ) is None
+    own_claims = evidence_store.list_claims(owner_id=owner_a)
+    assert len(own_claims) == 1
+    assert own_claims[0]["text"] == "Owner A claim"
