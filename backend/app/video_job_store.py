@@ -50,6 +50,12 @@ def initialize_video_job_store() -> None:
             CREATE INDEX IF NOT EXISTS idx_astra_video_jobs_owner_created
             ON astra_video_jobs(owner_id,created_at DESC)
         """)
+        db.execute("""
+            UPDATE astra_video_jobs
+            SET status='interrupted', stage='Backend restarted',
+                error='The backend restarted before this render finished.', updated_at=NOW()
+            WHERE status IN ('queued','running','cancelling')
+        """)
 
 
 def create_video_job(job_id: str, *, owner_id: str) -> None:
