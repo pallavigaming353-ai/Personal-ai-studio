@@ -1162,20 +1162,22 @@ async function mountAstraSignIn(){
  astraAuthMountedMode='sign-in';
 }
 async function mountAstraSignUp(){
- const mount=$('clerkSignIn'),error=$('authError');
- if(!mount||!window.Clerk)throw new Error('Authentication service is not ready. Refresh and try again.');
- clearAstraAuthMount();
- setAstraAuthMode('sign-up');
- if(typeof window.Clerk.mountSignUp!=='function'){
-  if(typeof window.Clerk.redirectToSignUp==='function'){await window.Clerk.redirectToSignUp({signInForceRedirectUrl:window.location.href});return;}
-  throw new Error('Clerk sign-up component is unavailable.');
- }
+ const error=$('authError');
+ if(!window.Clerk)throw new Error('Authentication service is not ready. Refresh and try again.');
+ if(typeof window.Clerk.openSignUp!=='function')throw new Error('Clerk sign-up overlay is unavailable. Please refresh and try again.');
  try{
-  window.Clerk.mountSignUp(mount,{appearance:astraAuthAppearance,signInUrl:window.location.href,signInForceRedirectUrl:window.location.href,forceRedirectUrl:window.location.href,transferable:true});
-  astraAuthMountedMode='sign-up';
   if(error)error.textContent='';
+  // Keep the existing sign-in component mounted. Clerk owns the sign-up overlay lifecycle.
+  window.Clerk.openSignUp({
+   appearance:astraAuthAppearance,
+   signInUrl:window.location.href,
+   signInFallbackRedirectUrl:window.location.href,
+   signInForceRedirectUrl:window.location.href,
+   forceRedirectUrl:window.location.href,
+   transferable:true
+  });
  }catch(e){
-  if(error)error.textContent='Could not load account creation: '+(e?.message||'Please refresh and try again.');
+  if(error)error.textContent='Could not open account creation: '+(e?.message||'Please refresh and try again.');
   throw e;
  }
 }
