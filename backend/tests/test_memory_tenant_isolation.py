@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from cryptography.fernet import Fernet
 
 import psycopg
+from psycopg.rows import dict_row
 import pytest
 
 from app import approval_store, clerk_auth, connectors, evidence_store, memory, native_monitor, research, video_job_store
@@ -105,7 +106,7 @@ def test_first_clerk_login_creates_private_workspace(monkeypatch):
     clerk_id = "user_test_" + str(uuid.uuid4())
     identity = clerk_auth.resolve_astra_identity({"sub": clerk_id, "email": "new-user@example.invalid"})
     try:
-        with psycopg.connect(database_url) as db:
+        with psycopg.connect(database_url, row_factory=dict_row) as db:
             rows = db.execute(
                 "SELECT id,owner_id,name FROM astra_workspaces WHERE owner_id=%s",
                 (identity["id"],),
