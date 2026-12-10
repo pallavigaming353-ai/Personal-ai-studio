@@ -39,7 +39,8 @@ def login(payload:LoginRequest,request:Request,response:Response):
     response.headers["Cache-Control"]="no-store"
     return {"authenticated":True,"email":user["email"],"expires_at":expires,"csrf_token":csrf}
 @router.get("/me")
-def me(request:Request):
+def me(request:Request,response:Response):
+    response.headers["Cache-Control"]="no-store"
     if not auth_store.auth_is_configured(): return {"authenticated":False,"setup_required":True}
     session=auth_store.get_session(request.cookies.get(SESSION_COOKIE))
     if not session: return {"authenticated":False,"setup_required":False}
