@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import psycopg
 import pytest
 
-from app import memory
+from app import memory, video_job_store
 
 
 @pytest.fixture
@@ -21,6 +21,7 @@ def owners(monkeypatch):
         pytest.skip("ASTRA_TEST_DATABASE_URL is not configured")
     monkeypatch.setattr(memory, "get_settings", lambda: SimpleNamespace(database_url=database_url))
     memory.initialize_store()
+    video_job_store.initialize_video_job_store()
     owner_a, owner_b = str(uuid.uuid4()), str(uuid.uuid4())
     with psycopg.connect(database_url) as db:
         db.execute(
@@ -62,3 +63,14 @@ def test_project_cannot_be_attached_across_owners(owners):
     project = memory.create_project("Tenant A project", owner_id=owner_a)
     with pytest.raises(memory.WorkspaceStoreError, match="Project not found"):
         memory.create_conversation(project_id=project["id"], owner_id=owner_b)
+
+
+def test_video_jobs_are_isolated_between_owners(owners):
+    owner_a, owner_b = owners
+    job_id = str(uuid.uuid4())
+    video_job_store.create_video_job(job_id, owner_id=owner_a)
+    video_job_store.update_video_job(job_id, owner_id=owner_a, status="completed", filename="tenant-a.mp4")
+
+    assert video_job_store.get_video_job(job_id, owner_id=owner_b) is None
+    assert video_job_store.list_video_jobs(owner_id=owner_b) == []
+    assert video_job_store.get_video_job(job_id, owner_id=owner_a)["filename"] == "tenant-a.mp4"
