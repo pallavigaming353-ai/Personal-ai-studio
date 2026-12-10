@@ -50,7 +50,10 @@ def evidence_sources(request: Request, project_id: str | None = None):
 
 @router.get("/sources/{source_id}")
 def evidence_source(source_id: str, request: Request):
-    item = get_source(source_id, owner_id=request.state.astra_user['id'])
+    try:
+        item = get_source(source_id, owner_id=request.state.astra_user['id'])
+    except EvidenceLedgerError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if not item:
         raise HTTPException(status_code=404, detail="Evidence source not found")
     return item
