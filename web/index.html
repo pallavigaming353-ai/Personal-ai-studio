@@ -1141,20 +1141,43 @@ function setAstraAuthMode(mode){
  if(copy)copy.textContent=mode==='sign-up'?'Create your private account with your email and password. Verify your email to activate access.':'Your private AI workspace. Sign in to continue.';
  if(create)create.hidden=mode==='sign-up';
 }
+let astraAuthMountedMode=null;
+function clearAstraAuthMount(){
+ const mount=$('clerkSignIn');
+ if(!mount||!window.Clerk)return;
+ try{
+  if(astraAuthMountedMode==='sign-in'&&typeof window.Clerk.unmountSignIn==='function')window.Clerk.unmountSignIn(mount);
+  if(astraAuthMountedMode==='sign-up'&&typeof window.Clerk.unmountSignUp==='function')window.Clerk.unmountSignUp(mount);
+ }catch(e){console.warn('ASTRA auth unmount:',e)}
+ astraAuthMountedMode=null;
+ mount.replaceChildren();
+}
 async function mountAstraSignIn(){
  const mount=$('clerkSignIn');
- if(!mount||!window.Clerk)return;
- mount.replaceChildren();
+ if(!mount||!window.Clerk)throw new Error('Authentication service is not ready. Refresh and try again.');
+ clearAstraAuthMount();
  setAstraAuthMode('sign-in');
+ if(typeof window.Clerk.mountSignIn!=='function')throw new Error('Clerk sign-in component is unavailable.');
  window.Clerk.mountSignIn(mount,{appearance:astraAuthAppearance,signUpForceRedirectUrl:window.location.href,signInForceRedirectUrl:window.location.href,withSignUp:true,transferable:true});
+ astraAuthMountedMode='sign-in';
 }
 async function mountAstraSignUp(){
- const mount=$('clerkSignIn');
- if(!mount||!window.Clerk)return;
- if(typeof window.Clerk.mountSignUp!=='function'){$('authError').textContent='Account creation is temporarily unavailable.';return;}
- mount.replaceChildren();
+ const mount=$('clerkSignIn'),error=$('authError');
+ if(!mount||!window.Clerk)throw new Error('Authentication service is not ready. Refresh and try again.');
+ clearAstraAuthMount();
  setAstraAuthMode('sign-up');
- window.Clerk.mountSignUp(mount,{appearance:astraAuthAppearance,signInUrl:window.location.href,signUpForceRedirectUrl:window.location.href,transferable:true});
+ if(typeof window.Clerk.mountSignUp!=='function'){
+  if(typeof window.Clerk.redirectToSignUp==='function'){await window.Clerk.redirectToSignUp({signInForceRedirectUrl:window.location.href});return;}
+  throw new Error('Clerk sign-up component is unavailable.');
+ }
+ try{
+  window.Clerk.mountSignUp(mount,{appearance:astraAuthAppearance,signInUrl:window.location.href,signInForceRedirectUrl:window.location.href,forceRedirectUrl:window.location.href,transferable:true});
+  astraAuthMountedMode='sign-up';
+  if(error)error.textContent='';
+ }catch(e){
+  if(error)error.textContent='Could not load account creation: '+(e?.message||'Please refresh and try again.');
+  throw e;
+ }
 }
 function showAstraWorkspace(){
  const gate=$('authGate');if(gate){gate.hidden=true;document.body.style.overflow=''}
