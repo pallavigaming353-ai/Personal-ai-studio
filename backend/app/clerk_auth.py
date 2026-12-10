@@ -93,6 +93,14 @@ def resolve_astra_identity(claims: dict[str, Any]) -> dict[str, str | None]:
                 """,
                 (str(uuid4()), clerk_user_id, email),
             ).fetchone()
+            db.execute(
+                """
+                INSERT INTO astra_workspaces (id, owner_id, name)
+                VALUES (%s, %s, 'Personal workspace')
+                ON CONFLICT (owner_id, name) DO NOTHING
+                """,
+                (str(uuid4()), str(row["id"])),
+            )
         return {
             "id": str(row["id"]),
             "clerk_user_id": row["clerk_user_id"],
