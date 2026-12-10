@@ -11,6 +11,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from .config import get_settings
+from . import auth_store
+from .auth_api import router as auth_router, SESSION_COOKIE, CSRF_COOKIE
 from .memory import (
     add_memory,
     create_conversation,
@@ -69,6 +71,7 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     initialize_store()
+    auth_store.initialize_auth_store()
     initialize_approval_store()
     initialize_evidence_store()
     initialize_connector_store()
@@ -94,24 +97,19 @@ def _is_loopback_client(request: Request) -> bool:
 
 @app.middleware("http")
 async def protect_remote_api(request: Request, call_next):
-    if not request.url.path.startswith("/api/") or request.method == "OPTIONS":
-        return await call_next(request)
-
-    configured_key = settings.astra_access_key
-    if not configured_key:
-        if _is_loopback_client(request):
-            return await call_next(request)
-        return JSONResponse(
-            status_code=503,
-            content={"detail": "Remote API access is disabled until ASTRA_ACCESS_KEY is configured."},
-        )
-
-    supplied_key = request.headers.get("x-astra-key", "")
-    if not secrets.compare_digest(supplied_key, configured_key):
-        return JSONResponse(
-            status_code=401,
-            content={"detail": "Invalid or missing ASTRA access key"},
-        )
+    path=request.url.path
+    if not path.startswith("/api/") or request.method=="OPTIONS": return await call_next(request)
+    if path in {"/api/auth/login","/api/auth/me","/api/auth/logout"}: return await call_next(request)
+    if not auth_store.auth_is_configured():
+        if _is_loopback_client(request): return await call_next(request)
+        return JSONResponse(status_code=503,content={"detail":"ASTRA login is not configured. Set ASTRA_ADMIN_EMAIL and ASTRA_ADMIN_PASSWORD."})
+    session=auth_store.get_session(request.cookies.get(SESSION_COOKIE))
+    if not session: return JSONResponse(status_code=401,content={"detail":"Authentication required."})
+    if request.method not in {"GET","HEAD","OPTIONS"}:
+        csrf_header=request.headers.get("x-astra-csrf"); csrf_cookie=request.cookies.get(CSRF_COOKIE)
+        if not csrf_header or not csrf_cookie or not secrets.compare_digest(csrf_header,csrf_cookie) or not auth_store.csrf_is_valid(session,csrf_header):
+            return JSONResponse(status_code=403,content={"detail":"CSRF validation failed."})
+    request.state.astra_user={"id":session["user_id"],"email":session["email"]}
     return await call_next(request)
 
 
@@ -121,7 +119,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_allowed_origins_list,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "X-ASTRA-KEY"],
+    allow_headers=["Content-Type", "X-ASTRA-CSRF"],
+    allow_credentials=True,
     max_age=600,
 )
 
@@ -634,6 +633,7 @@ async def render_video(
 # Opt-in evidence-bounded review; normal chat remains single-pass.
 from .verification import router as verification_router
 
+app.include_router(auth_router)
 app.include_router(verification_router)
 app.include_router(approvals_router)
 app.include_router(evidence_router)
