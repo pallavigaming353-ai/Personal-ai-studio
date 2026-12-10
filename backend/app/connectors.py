@@ -62,7 +62,6 @@ from .approval_store import ApprovalStoreError, consume_token
 from .config import get_settings
 
 router = APIRouter(prefix="/api/connectors", tags=["connectors"])
-DB_PATH = Path(get_settings().workspace_dir).resolve() / "astra_connectors.sqlite3"
 _NAME = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]{1,63}$")
 _HEADER = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 _ALLOWED_TYPES = {"string", "integer", "number", "boolean"}
@@ -203,7 +202,7 @@ def _assert_public_destination(host: str) -> None:
 
 def _public_connector(row: dict[str, Any]) -> dict[str, Any]:
     return {
-        "id": row["id"], "name": row["name"], "base_url": row["base_url"],
+        "id": str(row["id"]), "name": row["name"], "base_url": row["base_url"],
         "auth_type": row["auth_type"], "auth_configured": bool(row["encrypted_secret"]) or row["auth_type"] == "none",
         "enabled": bool(row["enabled"]), "created_at": row["created_at"],
         "updated_at": row["updated_at"],
@@ -453,7 +452,7 @@ async def invoke_tool(connector_id: str, tool_name: str, arguments: dict,
         ).fetchone()
     if not tool:
         raise ConnectorStoreError("Connector tool not found.")
-    schema = json.loads(tool["input_schema_json"])
+    schema = tool["input_schema_json"]
     _validate_arguments(schema, arguments)
     method = tool["method"]
     target = f"connector:{connector_id}:{tool_name}"
@@ -549,40 +548,41 @@ class ToolInvoke(StrictModel):
 
 
 @router.get("")
-def get_connectors():
-    return {"items": list_connectors()}
+def get_connectors(request: Request):
+    return {"items": list_connectors(owner_id=request.state.astra_user["id"])}
 
 
 @router.post("", status_code=201)
-def add_connector(request: ConnectorCreate):
+def add_connector(request: ConnectorCreate, http_request: Request):
     try:
-        return create_connector(**request.model_dump())
+        return create_connector(**request.model_dump(), owner_id=http_request.state.astra_user["id"])
     except ConnectorStoreError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.patch("/{connector_id}")
-def update_connector(connector_id: str, request: ConnectorEnabled):
-    if not set_connector_enabled(connector_id, request.enabled):
+def update_connector(connector_id: str, request: ConnectorEnabled, http_request: Request):
+    if not set_connector_enabled(connector_id, request.enabled, owner_id=http_request.state.astra_user["id"]):
         raise HTTPException(status_code=404, detail="Connector not found.")
     return {"id": connector_id, "enabled": request.enabled}
 
 
 @router.delete("/{connector_id}")
-def remove_connector(connector_id: str):
-    if not delete_connector(connector_id):
+def remove_connector(connector_id: str, request: Request):
+    if not delete_connector(connector_id, owner_id=request.state.astra_user["id"]):
         raise HTTPException(status_code=404, detail="Connector not found.")
     return {"deleted": True, "id": connector_id}
 
 
 @router.get("/catalog")
-def get_tool_catalog():
+def get_tool_catalog(request: Request):
     """Return safe model-facing function definitions; never includes connector secrets."""
+    owner_id = request.state.astra_user["id"]
     catalog = []
-    for connector in list_connectors():
+    for connector in list_connectors(owner_id=owner_id):
         if not connector["enabled"]:
             continue
-        for tool in list_tools(connector["id"]):
+        for tool in list_tools(connector["id"], owner_id=owner_id):
             catalog.append({
                 "type": "function",
                 "function": {
@@ -600,26 +600,28 @@ def get_tool_catalog():
 
 
 @router.get("/{connector_id}/tools")
-def get_tools(connector_id: str):
-    if not _connector(connector_id):
+def get_tools(connector_id: str, request: Request):
+    owner_id = request.state.astra_user["id"]
+    if not _connector(connector_id, owner_id=owner_id):
         raise HTTPException(status_code=404, detail="Connector not found.")
-    return {"items": list_tools(connector_id)}
+    return {"items": list_tools(connector_id, owner_id=owner_id)}
 
 
 @router.post("/{connector_id}/tools", status_code=201)
-def add_tool(connector_id: str, request: ToolCreate):
+def add_tool(connector_id: str, request: ToolCreate, http_request: Request):
     try:
-        return create_tool(connector_id, **request.model_dump())
+        return create_tool(connector_id, **request.model_dump(), owner_id=http_request.state.astra_user["id"])
     except ConnectorStoreError as exc:
         code = 404 if "not found" in str(exc).lower() else 422
         raise HTTPException(status_code=code, detail=str(exc)) from exc
 
 
 @router.post("/{connector_id}/tools/{tool_name}/invoke")
-async def run_tool(connector_id: str, tool_name: str, request: ToolInvoke):
+async def run_tool(connector_id: str, tool_name: str, request: ToolInvoke, http_request: Request):
     try:
         return await invoke_tool(
-            connector_id, tool_name, request.arguments, request.approval_token
+            connector_id, tool_name, request.arguments, request.approval_token,
+            owner_id=http_request.state.astra_user["id"],
         )
     except ConnectorStoreError as exc:
         message = str(exc)
