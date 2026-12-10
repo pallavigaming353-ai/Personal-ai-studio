@@ -452,7 +452,7 @@ def create_documentary_scene_assets(request: SceneAssetsRequest):
     }
 
 
-# SQLite stores job state and output metadata; the configured video-jobs volume stores MP4 files.
+# PostgreSQL stores owner-scoped job metadata; MP4 files live in per-owner directories.
 _VIDEO_CANCEL_EVENTS: dict[str, threading.Event] = {}
 _VIDEO_ACTIVE_LIMIT = 2
 
