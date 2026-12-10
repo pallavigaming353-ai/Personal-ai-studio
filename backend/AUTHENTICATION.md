@@ -11,7 +11,7 @@ Set these as secrets on the ASTRA API service:
 
 Do not put these values in the repository, browser storage, a public build, or a frontend environment variable. Public signup is disabled.
 
-On first boot, ASTRA creates one owner account in `astra_auth.sqlite3` and stores a scrypt password hash, not the plaintext password. Keep `WORKSPACE_DIR` on persistent storage. The first owner is created only when the auth database has no users; changing the environment values later does not reset the existing account.
+On first boot, ASTRA creates one owner account and stores a scrypt password hash, not the plaintext password. Set `DATABASE_URL` to the dedicated PostgreSQL database for persistent cloud sessions. If `DATABASE_URL` is blank, local development falls back to `astra_auth.sqlite3` under `WORKSPACE_DIR`. The first owner is created only when the auth database has no users; changing the environment values later does not reset the existing account.
 
 ## Session and API rules
 
@@ -26,7 +26,7 @@ On first boot, ASTRA creates one owner account in `astra_auth.sqlite3` and store
 ## First-run checklist
 
 1. Set the two owner secrets on the backend service.
-2. Confirm `WORKSPACE_DIR` is persistent.
+2. Confirm `DATABASE_URL` points to the dedicated ASTRA PostgreSQL database (or use persistent storage for local SQLite).
 3. Set `CORS_ALLOWED_ORIGINS` to the exact HTTPS origin serving the ASTRA browser UI.
 4. Deploy the backend and open the ASTRA UI over HTTPS.
 5. Sign in with the owner email and password.
