@@ -28,6 +28,8 @@ These values are configured on the service but have not been deployed from this
 branch. The API fails closed when any required Clerk setting is absent or does
 not match the publishable key.
 
+Connector credentials also require `ASTRA_CONNECTOR_ENCRYPTION_KEY`, which is stored as a Render secret. `ASTRA_CONNECTOR_ALLOWED_HOSTS` is a comma-separated allowlist of public connector hostnames; it remains empty by default, so no external host is implicitly trusted.
+
 ## Data ownership
 
 The first authenticated API request creates or resolves an internal ASTRA
