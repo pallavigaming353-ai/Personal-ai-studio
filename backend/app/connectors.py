@@ -202,7 +202,7 @@ def _assert_public_destination(host: str) -> None:
             raise ConnectorStoreError("Connector host resolves to a private, reserved or non-public address.")
 
 
-def _public_connector(row: sqlite3.Row) -> dict[str, Any]:
+def _public_connector(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": row["id"], "name": row["name"], "base_url": row["base_url"],
         "auth_type": row["auth_type"], "auth_configured": bool(row["encrypted_secret"]) or row["auth_type"] == "none",
@@ -211,14 +211,14 @@ def _public_connector(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
-def list_connectors() -> list[dict[str, Any]]:
+def list_connectors(*, owner_id: str) -> list[dict[str, Any]]:
     with _db() as db:
-        rows = db.execute("SELECT * FROM connectors ORDER BY name COLLATE NOCASE").fetchall()
+        rows = db.execute("SELECT * FROM astra_connectors WHERE owner_id=%s ORDER BY LOWER(name)", (owner_id,)).fetchall()
     return [_public_connector(row) for row in rows]
 
 
 def create_connector(*, name: str, base_url: str, auth_type: str,
-                     secret: str | None, auth_header: str = "X-API-Key") -> dict:
+                     secret: str | None, owner_id: str, auth_header: str = "X-API-Key") -> dict:
     clean_name = name.strip()
     if not _NAME.fullmatch(clean_name):
         raise ConnectorStoreError("Connector name must start with a letter and contain 2–64 letters, numbers, '_' or '-'.")
@@ -235,25 +235,31 @@ def create_connector(*, name: str, base_url: str, auth_type: str,
                                        "content-type"}):
         raise ConnectorStoreError("API key header name is invalid or reserved.")
     encrypted = _cipher().encrypt(secret.encode("utf-8")) if secret else None
-    now, identifier = _now(), str(uuid.uuid4())
+    now, identifier = datetime.now(timezone.utc), uuid.uuid4()
     with _db() as db:
         try:
             db.execute(
-                """INSERT INTO connectors
-                (id,name,base_url,auth_type,auth_header,encrypted_secret,enabled,created_at,updated_at)
-                VALUES (?,?,?,?,?,?,1,?,?)""",
-                (identifier, clean_name, url, auth_type,
+                """INSERT INTO astra_connectors
+                (id,owner_id,name,base_url,auth_type,auth_header,encrypted_secret,enabled,created_at,updated_at)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,TRUE,%s,%s)""",
+                (identifier, owner_id, clean_name, url, auth_type,
                  auth_header if auth_type == "api_key" else None, encrypted, now, now),
             )
-        except sqlite3.IntegrityError as exc:
+        except psycopg.errors.UniqueViolation as exc:
             raise ConnectorStoreError("A connector with this name already exists.") from exc
-        row = db.execute("SELECT * FROM connectors WHERE id=?", (identifier,)).fetchone()
+        row = db.execute("SELECT * FROM astra_connectors WHERE id=%s AND owner_id=%s",
+                         (identifier, owner_id)).fetchone()
     return _public_connector(row)
 
 
-def _connector(connector_id: str, *, include_secret: bool = False) -> dict[str, Any] | None:
+def _connector(connector_id: str, *, owner_id: str, include_secret: bool = False) -> dict[str, Any] | None:
+    try:
+        connector_uuid = uuid.UUID(connector_id)
+    except (ValueError, TypeError):
+        return None
     with _db() as db:
-        row = db.execute("SELECT * FROM connectors WHERE id=?", (connector_id,)).fetchone()
+        row = db.execute("SELECT * FROM astra_connectors WHERE id=%s AND owner_id=%s",
+                         (connector_uuid, owner_id)).fetchone()
     if not row:
         return None
     result = dict(row)
@@ -265,16 +271,27 @@ def _connector(connector_id: str, *, include_secret: bool = False) -> dict[str, 
     return result
 
 
-def set_connector_enabled(connector_id: str, enabled: bool) -> bool:
+def set_connector_enabled(connector_id: str, enabled: bool, *, owner_id: str) -> bool:
+    try:
+        connector_uuid = uuid.UUID(connector_id)
+    except (ValueError, TypeError):
+        return False
     with _db() as db:
-        cursor = db.execute("UPDATE connectors SET enabled=?,updated_at=? WHERE id=?",
-                            (int(enabled), _now(), connector_id))
+        cursor = db.execute(
+            "UPDATE astra_connectors SET enabled=%s,updated_at=%s WHERE id=%s AND owner_id=%s",
+            (enabled, datetime.now(timezone.utc), connector_uuid, owner_id),
+        )
     return cursor.rowcount == 1
 
 
-def delete_connector(connector_id: str) -> bool:
+def delete_connector(connector_id: str, *, owner_id: str) -> bool:
+    try:
+        connector_uuid = uuid.UUID(connector_id)
+    except (ValueError, TypeError):
+        return False
     with _db() as db:
-        cursor = db.execute("DELETE FROM connectors WHERE id=?", (connector_id,))
+        cursor = db.execute("DELETE FROM astra_connectors WHERE id=%s AND owner_id=%s",
+                            (connector_uuid, owner_id))
     return cursor.rowcount == 1
 
 
