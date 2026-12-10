@@ -33,9 +33,9 @@ def login(payload:LoginRequest,request:Request,response:Response):
     user=auth_store.authenticate(str(payload.email),payload.password)
     if not user: raise HTTPException(401,"Invalid email or password.")
     _clear_login_attempts(client_ip)
-    token,csrf,expires=auth_store.create_session(user["id"]); secure=_secure(request)
-    response.set_cookie(SESSION_COOKIE,token,max_age=604800,httponly=True,secure=secure,samesite="lax",path="/")
-    response.set_cookie(CSRF_COOKIE,csrf,max_age=604800,httponly=False,secure=secure,samesite="lax",path="/")
+    token,csrf,expires=auth_store.create_session(user["id"]); secure=_secure(request); same_site="none" if secure else "lax"
+    response.set_cookie(SESSION_COOKIE,token,max_age=604800,httponly=True,secure=secure,samesite=same_site,path="/")
+    response.set_cookie(CSRF_COOKIE,csrf,max_age=604800,httponly=False,secure=secure,samesite=same_site,path="/")
     response.headers["Cache-Control"]="no-store"
     return {"authenticated":True,"email":user["email"],"expires_at":expires,"csrf_token":csrf}
 @router.get("/me")
@@ -51,8 +51,8 @@ def logout(request:Request,response:Response):
         csrf=request.headers.get("x-astra-csrf") or request.cookies.get(CSRF_COOKIE)
         if not auth_store.csrf_is_valid(session,csrf): raise HTTPException(403,"CSRF validation failed.")
         auth_store.revoke_session(token)
-    secure=_secure(request)
-    response.delete_cookie(SESSION_COOKIE,path="/",secure=secure,httponly=True,samesite="lax")
-    response.delete_cookie(CSRF_COOKIE,path="/",secure=secure,httponly=False,samesite="lax")
+    secure=_secure(request); same_site="none" if secure else "lax"
+    response.delete_cookie(SESSION_COOKIE,path="/",secure=secure,httponly=True,samesite=same_site)
+    response.delete_cookie(CSRF_COOKIE,path="/",secure=secure,httponly=False,samesite=same_site)
     response.headers["Cache-Control"]="no-store"
     return {"authenticated":False,"logged_out":True}
