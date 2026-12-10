@@ -21,7 +21,9 @@ class Settings(BaseSettings):
     model_repeat_penalty: float = Field(default=1.08, ge=0.5, le=2.0)
     workspace_dir: str = "../workspaces"
     native_model_dir: str = "../workspaces/astra-native"
-    astra_access_key: str = ""
+    astra_access_key: str = ""  # Deprecated; browser access uses server sessions.
+    astra_admin_email: str = ""
+    astra_admin_password: str = ""
     astra_connector_encryption_key: str = ""
     astra_connector_allowed_hosts: str = ""
     cors_allowed_origins: str = "https://astra-ai-vxvy.onrender.com"
