@@ -75,3 +75,14 @@ project's own Google OAuth client ID and client secret through Clerk's secure
 dashboard configuration. Do not enable production sign-in until end-to-end
 Google sign-in, cross-tenant API tests and the remaining module isolation work
 have passed.
+
+
+## Native diagnostics administrator policy
+
+The native monitor and smoke-test endpoints are authenticated and separately
+restricted by `ASTRA_ADMIN_CLERK_USER_IDS`. Set this Render environment variable
+to a comma-separated allowlist of exact Clerk user IDs (the stable `user_...`
+identifiers), not email addresses. If it is unset or empty, all accounts receive
+HTTP 403. Regular users cannot inspect runtime telemetry or trigger native
+inference diagnostics. Do not add an email supplied by the browser to this list;
+obtain the Clerk user ID from the trusted Clerk dashboard.
