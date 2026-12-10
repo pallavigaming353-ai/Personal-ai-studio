@@ -1,5 +1,5 @@
 """API for query planning and local evidence discovery."""
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from .research import run_research
@@ -16,10 +16,11 @@ class ResearchRequest(BaseModel):
 
 
 @router.post("/run")
-def research(request: ResearchRequest):
+def research(request: ResearchRequest, http_request: Request):
     try:
         return run_research(
-            request.question, request.project_id, request.max_queries, request.limit
+            request.question, request.project_id, request.max_queries, request.limit,
+            owner_id=http_request.state.astra_user['id'],
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
