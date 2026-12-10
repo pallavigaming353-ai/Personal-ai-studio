@@ -24,7 +24,12 @@ class Settings(BaseSettings):
     database_url: str = ""
     astra_access_key: str = ""  # Deprecated; browser access uses server sessions.
     astra_admin_email: str = ""
-    astra_admin_password: str = ""
+    astra_admin_clerk_user_ids: str = ""
+    astra_admin_password: str = ""  # Deprecated; Google/Clerk auth replaces password login.
+    clerk_publishable_key: str = ""
+    clerk_issuer: str = ""
+    clerk_jwks_url: str = ""
+    clerk_jwt_audience: str = ""
     astra_connector_encryption_key: str = ""
     astra_connector_allowed_hosts: str = ""
     cors_allowed_origins: str = "https://astra-ai-vxvy.onrender.com"

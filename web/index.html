@@ -286,11 +286,74 @@
     @media(max-width:650px){.composer-tools{align-items:flex-start}.composer-tools select{max-width:48%}.work-chat-heading{align-items:flex-start;flex-direction:column}.work-chat-panel{padding:12px}}
 
     .work-heading-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.auth-gate{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;padding:22px;background:radial-gradient(ellipse at 50% 15%,#17243a 0%,#080c14 65%)}.auth-gate[hidden]{display:none}.auth-card{width:min(420px,100%);padding:28px;border:1px solid #34415a;border-radius:18px;background:#101827;box-shadow:0 25px 90px #0009}.auth-brand{font-size:12px;letter-spacing:.22em;color:#d9b86b;font-weight:800}.auth-card h1{font-size:27px;margin:12px 0 6px;color:#f4f1e9}.auth-card p{color:#9eabc0;font-size:13px;line-height:1.6}.auth-card label{display:block;margin:17px 0 7px;color:#c9d1df;font-size:12px}.auth-card input{width:100%;padding:13px;border-radius:9px;border:1px solid #394760;background:#0a111d;color:#fff}.auth-card button{width:100%;margin-top:20px;padding:13px;border:0;border-radius:9px;background:#d8b66a;color:#10131a;font-weight:800}.auth-error{min-height:20px;color:#ff8e8e;font-size:12px;margin-top:12px}.auth-lock{font-size:11px;color:#77859a;margin-top:18px}.auth-logout{border:1px solid #394760;background:#101827;color:#d9b86b;border-radius:8px;padding:7px 11px;font-size:11px}
+.auth-gate{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;padding:22px;background:radial-gradient(ellipse at 50% 15%,#17243a 0%,#080c14 65%)}.auth-gate[hidden]{display:none}.auth-card{width:min(420px,100%);padding:28px;border:1px solid #34415a;border-radius:18px;background:#101827;box-shadow:0 25px 90px #0009}.auth-brand{font-size:12px;letter-spacing:.22em;color:#d9b86b;font-weight:800}.auth-card h1{font-size:27px;margin:12px 0 6px;color:#f4f1e9}.auth-card p{color:#9eabc0;font-size:13px;line-height:1.6}.auth-card label{display:block;margin:17px 0 7px;color:#c9d1df;font-size:12px}.auth-card input{width:100%;padding:13px;border-radius:9px;border:1px solid #394760;background:#0a111d;color:#fff}.auth-card>button.auth-create-account{display:block;width:100%;margin:16px 0 0;padding:13px 16px;border:1px solid #9b8150;border-radius:10px;background:#d8b66a;color:#10131a;font-weight:800;font-size:14px;cursor:pointer}.auth-card>button.auth-create-account[hidden]{display:none}.auth-error{min-height:20px;color:#ff8e8e;font-size:12px;margin-top:12px}.auth-lock{font-size:11px;color:#77859a;margin-top:18px}.auth-logout{border:1px solid #394760;background:#101827;color:#d9b86b;border-radius:8px;padding:7px 11px;font-size:11px}.auth-profile-trigger{width:36px;height:36px;padding:0;border:1px solid #9b8150;border-radius:50%;overflow:hidden;background:#18263a;display:grid;place-items:center;color:#f0d69c;font-weight:800;font-size:12px;cursor:pointer;flex:none}.auth-profile-trigger:hover{border-color:#f0d69c;box-shadow:0 0 0 3px #d9b66f18}.auth-profile-trigger img{display:block;width:100%;height:100%;object-fit:cover;border-radius:50%}.auth-profile-trigger:focus-visible{outline:2px solid #f0d69c;outline-offset:3px}@media(max-width:420px){.auth-profile-trigger{width:32px;height:32px}.auth-logout{padding:6px 8px;font-size:10px}}
+
+    /* Responsive stability patch: keep navigation and account controls inside the viewport. */
+    .topbar{min-width:0}
+    .topbar-brand{min-width:0}
+    .primary-nav{flex:1 1 auto;min-width:0;justify-content:center}
+    .primary-nav button{white-space:nowrap;flex:0 1 auto}
+    .top-actions{display:flex;align-items:center;gap:7px;flex:0 0 auto;min-width:0}
+    .auth-profile-trigger,.auth-logout{flex:0 0 auto;white-space:nowrap}
+    @media(max-width:650px){
+      .topbar{display:grid;grid-template-columns:34px auto minmax(0,1fr) auto;align-items:center;gap:6px;padding:0 9px}
+      .app-menu-toggle{width:32px;height:34px}
+      .topbar-brand{gap:5px}
+      .topbar-brand strong{font-size:12px}
+      .primary-nav{gap:2px}
+      .primary-nav button{padding:7px 8px;font-size:11px;min-width:0}
+      .top-actions{gap:5px}
+      .top-actions .version{display:none}
+      .auth-profile-trigger{width:32px;height:32px}
+      .auth-logout{padding:6px 8px;font-size:10px}
+    }
+    @media(max-width:380px){
+      .topbar{grid-template-columns:30px auto minmax(0,1fr) auto;gap:4px;padding:0 6px}
+      .app-menu-toggle{width:29px;height:32px}
+      .topbar-brand strong{font-size:11px}
+      .primary-nav button{padding:6px 6px;font-size:10px}
+      .auth-profile-trigger{width:29px;height:29px}
+      .auth-logout{padding:5px 6px;font-size:9px}
+    }
+
+
+    /* ASTRA authentication: constrained, centred and iPhone-safe */
+    html,body{max-width:100%;overflow-x:hidden}
+    .auth-gate{
+      position:fixed;inset:0;
+      min-height:100vh;min-height:100dvh;
+      display:flex;align-items:center;justify-content:center;
+      overflow-y:auto;overscroll-behavior:contain;
+      padding:calc(18px + env(safe-area-inset-top)) 16px calc(18px + env(safe-area-inset-bottom));
+    }
+    .auth-card{
+      display:block;width:100%;max-width:440px;min-width:0;
+      margin:auto;padding:clamp(20px,5vw,30px);
+      overflow:hidden;
+    }
+    .auth-card>*{min-width:0;max-width:100%}
+    .auth-card h1{font-size:clamp(23px,6vw,29px);line-height:1.18;overflow-wrap:anywhere}
+    .auth-card p{max-width:100%;margin:10px 0 18px}
+    #clerkSignIn{display:block;width:100%;max-width:100%;min-width:0;overflow:hidden}
+    #clerkSignIn>*{width:100%!important;max-width:100%!important;min-width:0!important;margin-left:auto!important;margin-right:auto!important}
+    #clerkSignIn .cl-rootBox,#clerkSignIn .cl-card,#clerkSignIn .cl-main,
+    #clerkSignIn [data-clerk-component]{width:100%!important;max-width:100%!important;min-width:0!important}
+    .auth-lock{line-height:1.6;overflow-wrap:anywhere}
+    @media(max-width:600px){
+      .auth-gate{padding-left:14px;padding-right:14px}
+      .auth-card{max-width:430px;padding:21px 18px;border-radius:17px}
+      .auth-card h1{margin-top:11px}
+      #clerkSignIn{margin-top:14px}
+    }
+    @media(max-width:360px){
+      .auth-card{padding:18px 14px}
+      .auth-card h1{font-size:22px}
+    }
+
 </style>
 </head>
 <body>
-<div class="auth-gate" id="authGate"><form class="auth-card" id="authForm"><div class="auth-brand">ASTRA AI 6.2</div><h1>Sign in to your workspace</h1><p>Your account protects your projects, conversations, research, documentary studio and model access.</p><label for="authEmail">Email address</label><input id="authEmail" type="email" autocomplete="username" required><label for="authPassword">Password</label><input id="authPassword" type="password" autocomplete="current-password" required><button id="authSubmit" type="submit">Sign in securely</button><div class="auth-error" id="authError" role="alert"></div><div class="auth-lock">Private workspace · Registration disabled · Session expires after 7 days</div></form></div>
+<div class="auth-gate" id="authGate"><div class="auth-card"><div class="auth-brand">ASTRA AI 6.2</div><h1>Sign in to your workspace</h1><p>Your private AI workspace. Sign in or create an account to continue.</p><div id="clerkSignIn"></div><button class="auth-create-account" id="astraCreateAccount" type="button">New to ASTRA? Create account</button><div class="auth-error" id="authError" role="alert"></div><div class="auth-lock">Google · Apple · Email & password · Verified account access</div></div></div>
 <div class="shell">
   <aside class="sidebar" aria-label="ASTRA identity">
     <div class="brand"><div class="brand-mark">✳</div><div class="brand-copy"><div class="brand-name">ASTRA AI <span style="color:var(--gold)">6.2</span></div><div class="brand-sub">PERSONAL INTELLIGENCE</div></div></div>
@@ -379,7 +442,7 @@
           </div><select id="workModelSelect" aria-label="Work model"><option value="">Default configured model</option></select></div>
           <div id="workAttachmentList" class="attachment-list" aria-live="polite"></div>
           <div class="composer-input"><textarea id="workChatInput" placeholder="Message ASTRA in Work…" aria-label="Message ASTRA in Work"></textarea><button class="btn primary send-button" id="sendWorkChat" aria-label="Send Work message">↑</button></div>
-          <div class="composer-hint">Shared conversation history · Shift + Enter for a new line</div></div>
+          <div class="composer-hint">Private conversation history · Shift + Enter for a new line</div></div>
         </div>
         <div class="eyebrow">Decode Cyber Crime</div><div class="page-heading"><div><h1>Documentary Studio</h1><p>Turn a cybercrime topic into structured production drafts. Build with evidence, technical clarity and human review.</p></div></div>
         <div class="workspace"><div class="work-card"><div class="work-head"><h2>Production workspace</h2><span class="version">DRAFT MODE</span></div><div class="work-body">
@@ -487,14 +550,14 @@ const $=id=>document.getElementById(id);
 function storageGet(key){try{return window.localStorage.getItem(key)||''}catch(error){return ''}}
 function storageSet(key,value){try{window.localStorage.setItem(key,value);return true}catch(error){return false}}
 function storageRemove(key){try{window.localStorage.removeItem(key)}catch(error){}}
-let astraCsrfToken='';let models=[],apiOnline=false,ollamaOnline=false,busy=false,lastGeneratedDraft='',currentConversationId=storageGet('astraConversationId')||null,projects=[],conversations=[],activeProjectFilter=null;
-const DEFAULT_API_BASE_URL='https://astra-ai-api-0x2e.onrender.com';
+let astraClerkReady=false;let models=[],apiOnline=false,ollamaOnline=false,busy=false,lastGeneratedDraft='',currentConversationId=storageGet('astraConversationId')||null,projects=[],conversations=[],activeProjectFilter=null;
+const DEFAULT_API_BASE_URL=window.location.origin;
 let apiBaseUrl=storageGet('astraApiBaseUrl')||DEFAULT_API_BASE_URL;
 $('apiBaseInput').value=apiBaseUrl;
 window.addEventListener('error',event=>{const status=$('connectionStatus');if(status)status.textContent='Interface error: '+(event.message||'JavaScript error')});
 window.addEventListener('unhandledrejection',event=>{const status=$('connectionStatus');if(status)status.textContent='Interface error: '+(event.reason?.message||String(event.reason||'Unknown error'))});
 function apiUrl(path){const base=apiBaseUrl?(apiBaseUrl.endsWith('/')?apiBaseUrl.slice(0,-1):apiBaseUrl):window.location.origin;return base+path}
-function apiFetch(path,options={}){const headers=new Headers(options.headers||{});if(astraCsrfToken&&!['GET','HEAD','OPTIONS'].includes((options.method||'GET').toUpperCase()))headers.set('X-ASTRA-CSRF',astraCsrfToken);return fetch(apiUrl(path),{...options,headers,mode:'cors',credentials:'include'})}
+async function apiFetch(path,options={}){const headers=new Headers(options.headers||{});const target=new URL(apiUrl(path),window.location.origin);const trustedOrigin=target.origin===new URL(DEFAULT_API_BASE_URL).origin||['http://127.0.0.1:8000','http://localhost:8000'].includes(target.origin);if(path.startsWith('/api/')){if(!trustedOrigin)throw new Error('Blocked an untrusted ASTRA API address. Sign-in tokens are only sent to the configured ASTRA service.');const token=await window.Clerk?.session?.getToken();if(!token)throw new Error('Your ASTRA session has expired. Sign in again.');headers.set('Authorization','Bearer '+token)}return fetch(target.href,{...options,headers,mode:'cors',credentials:'omit'})}
 function showPage(name){
  document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+name));
  document.querySelectorAll('.primary-nav [data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));
@@ -974,9 +1037,7 @@ $('invokeConnectorTool').addEventListener('click',async()=>{
  finally{button.disabled=false}
 });
 $('connectorSecret').disabled=true;$('connectorAuthHeader').disabled=true;
-loadConnectors();
-
-$('refreshStatus').addEventListener('click',refreshStatus);refreshStatus();
+$('refreshStatus').addEventListener('click',refreshStatus);
 if('serviceWorker' in navigator && location.protocol==='https:'){navigator.serviceWorker.register('./sw.js').catch(()=>{});}
 
 // ASTRA Scene Planner v1: deterministic, transparent first-pass planning.
@@ -1057,34 +1118,120 @@ $('sendLatestToScript')?.addEventListener('click',()=>{if(!astraLatestAssistantA
 async function runWorkspaceResearch(kind){const input=$(kind==='work'?'workChatInput':'chatInput'),query=input.value.trim();if(!query){input.focus();return}try{const result=await request('/api/research/run',{question:query,project_id:activeProjectFilter,max_queries:6,limit:10});const summary='Saved workspace research only · '+result.research_status+'\nQueries:\n- '+result.queries.join('\n- ')+'\nSources found: '+result.source_count+'\n'+(result.sources||[]).map(s=>'\n• '+(s.title||'Untitled')+' — '+(s.canonical_url||'No URL')+'\n'+(s.snippets||[]).map(x=>x.text).join('\n')).join('\n')+'\n\nLimitations: '+result.limitations.join(' ');addBubbleTo(kind==='work'?'workChatLog':'chatLog','assistant',summary)}catch(error){addBubbleTo(kind==='work'?'workChatLog':'chatLog','assistant','Workspace research failed: '+error.message)}}
 $('chatResearch')?.addEventListener('click',()=>runWorkspaceResearch('chat'));$('workResearch')?.addEventListener('click',()=>runWorkspaceResearch('work'));
 const previousOpenConversation=openConversation;openConversation=async function(id){await previousOpenConversation(id);const log=$('workChatLog');if(log){log.replaceChildren();const detail=await request('/api/conversations/'+encodeURIComponent(id));if(!detail.turns.length){const empty=document.createElement('div');empty.className='empty-state';empty.textContent='This conversation is empty.';log.append(empty)}else detail.turns.forEach(turn=>addBubbleTo('workChatLog',turn.role,turn.content))}};
-const previousStartNewChat=startNewChat;startNewChat=async function(){await previousStartNewChat();$('workChatLog')?.replaceChildren();const empty=document.createElement('div');empty.className='empty-state';empty.textContent='A new shared conversation is ready.';$('workChatLog')?.append(empty)};
+const previousStartNewChat=startNewChat;startNewChat=async function(){await previousStartNewChat();$('workChatLog')?.replaceChildren();const empty=document.createElement('div');empty.className='empty-state';empty.textContent='A new private conversation is ready.';$('workChatLog')?.append(empty)};
 
 $('workPluginsButton')?.addEventListener('click',()=>showPage('connectors'));
 
-async function bootAstraAuth(){
- const gate=$('authGate'),form=$('authForm'),error=$('authError'),button=$('authSubmit');
- const show=()=>{gate.hidden=false;document.body.style.overflow='hidden'};
- try{
-  const response=await fetch(apiUrl('/api/auth/me'),{credentials:'include',mode:'cors'});
-  const state=await response.json();
-  if(state.authenticated){astraCsrfToken=state.csrf_token||'';gate.hidden=true;document.body.style.overflow='';addLogoutControl();return}
-  if(state.setup_required){show();error.textContent='Login setup is required. Configure ASTRA_ADMIN_EMAIL and ASTRA_ADMIN_PASSWORD in the backend environment.';button.disabled=true;return}
-  show();
- }catch(e){show();error.textContent='Cannot reach ASTRA login service: '+e.message}
- form.addEventListener('submit',async event=>{
-  event.preventDefault();button.disabled=true;button.textContent='Signing in…';error.textContent='';
-  try{
-   const response=await fetch(apiUrl('/api/auth/login'),{method:'POST',credentials:'include',mode:'cors',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('authEmail').value.trim(),password:$('authPassword').value})});
-   const data=await response.json();if(!response.ok)throw new Error(data.detail||'Sign-in failed');
-   location.reload();
-  }catch(e){error.textContent=e.message;button.disabled=false;button.textContent='Sign in securely'}
+const ASTRA_CLERK_PUBLISHABLE_KEY='pk_test_bG92aW5nLWRvZ2Zpc2gtNzc2Ni5jbGVyay5hY2NvdW50cy5kZXYk';
+async function loadClerkScript(src,attributes={}) {
+ return new Promise((resolve,reject)=>{
+  const script=document.createElement('script');
+  script.src=src;script.async=true;script.crossOrigin='anonymous';
+  Object.entries(attributes).forEach(([key,value])=>script.setAttribute(key,value));
+  script.onload=resolve;script.onerror=()=>reject(new Error('Unable to load secure sign-in service.'));
+  document.head.appendChild(script);
  });
 }
+const astraAuthAppearance={variables:{colorPrimary:'#d9b66f',colorText:'#edf2fa',colorTextSecondary:'#9aa9bd',colorBackground:'#101827',colorInputBackground:'#0a111d',colorInputText:'#edf2fa',borderRadius:'10px'}};
+function setAstraAuthMode(mode){
+ const heading=$('authGate')?.querySelector('h1');
+ const copy=$('authGate')?.querySelector('.auth-card>p');
+ const create=$('astraCreateAccount');
+ if(heading)heading.textContent=mode==='sign-up'?'Create your ASTRA account':'Sign in to your workspace';
+ if(copy)copy.textContent=mode==='sign-up'?'Create your private account with your email and password. Verify your email to activate access.':'Your private AI workspace. Sign in to continue.';
+ if(create)create.hidden=mode==='sign-up';
+}
+let astraAuthMountedMode=null;
+function clearAstraAuthMount(){
+ const mount=$('clerkSignIn');
+ if(!mount||!window.Clerk)return;
+ try{
+  if(astraAuthMountedMode==='sign-in'&&typeof window.Clerk.unmountSignIn==='function')window.Clerk.unmountSignIn(mount);
+  if(astraAuthMountedMode==='sign-up'&&typeof window.Clerk.unmountSignUp==='function')window.Clerk.unmountSignUp(mount);
+ }catch(e){console.warn('ASTRA auth unmount:',e)}
+ astraAuthMountedMode=null;
+ mount.replaceChildren();
+}
+async function mountAstraSignIn(){
+ const mount=$('clerkSignIn');
+ if(!mount||!window.Clerk)throw new Error('Authentication service is not ready. Refresh and try again.');
+ clearAstraAuthMount();
+ setAstraAuthMode('sign-in');
+ if(typeof window.Clerk.mountSignIn!=='function')throw new Error('Clerk sign-in component is unavailable.');
+ window.Clerk.mountSignIn(mount,{appearance:astraAuthAppearance,signUpForceRedirectUrl:window.location.href,signInForceRedirectUrl:window.location.href,withSignUp:true,transferable:true});
+ astraAuthMountedMode='sign-in';
+}
+async function mountAstraSignUp(){
+ const error=$('authError');
+ if(!window.Clerk)throw new Error('Authentication service is not ready. Refresh and try again.');
+ if(typeof window.Clerk.openSignUp!=='function')throw new Error('Clerk sign-up overlay is unavailable. Please refresh and try again.');
+ try{
+  if(error)error.textContent='';
+  // Keep the existing sign-in component mounted. Clerk owns the sign-up overlay lifecycle.
+  window.Clerk.openSignUp({
+   appearance:astraAuthAppearance,
+   signInUrl:window.location.href,
+   signInFallbackRedirectUrl:window.location.href,
+   signInForceRedirectUrl:window.location.href,
+   forceRedirectUrl:window.location.href,
+   transferable:true
+  });
+ }catch(e){
+  if(error)error.textContent='Could not open account creation: '+(e?.message||'Please refresh and try again.');
+  throw e;
+ }
+}
+function showAstraWorkspace(){
+ const gate=$('authGate');if(gate){gate.hidden=true;document.body.style.overflow=''}
+ addLogoutControl();
+ if(!window.__astraInitialStatusLoaded){window.__astraInitialStatusLoaded=true;refreshStatus()}
+}
+async function bootAstraAuth(){
+ const gate=$('authGate'),error=$('authError');
+ const show=()=>{if(gate){gate.hidden=false;document.body.style.overflow='hidden'}};
+ try{
+  const domain=atob(ASTRA_CLERK_PUBLISHABLE_KEY.split('_')[2]).replace(/\$$/,'');
+  await loadClerkScript('https://'+domain+'/npm/@clerk/ui@1/dist/ui.browser.js');
+  await loadClerkScript('https://'+domain+'/npm/@clerk/clerk-js@6/dist/clerk.browser.js',{'data-clerk-publishable-key':ASTRA_CLERK_PUBLISHABLE_KEY});
+  if(!window.Clerk)throw new Error('Clerk SDK did not initialize.');
+  await window.Clerk.load({ui:{ClerkUI:window.__internal_ClerkUICtor}});
+   $('astraCreateAccount')?.addEventListener('click',()=>{mountAstraSignUp().catch(e=>{const el=$('authError');if(el)el.textContent='Account creation failed: '+(e?.message||'Please try again.');});});
+  astraClerkReady=true;
+  if(window.Clerk.isSignedIn)showAstraWorkspace();
+  else{show();await mountAstraSignIn()}
+  window.Clerk.addListener(({session})=>{
+   if(session)showAstraWorkspace();
+   else{show();mountAstraSignIn().catch(e=>{const el=$('authError');if(el)el.textContent='Secure sign-in failed: '+(e?.message||'Please refresh and try again.');})}
+  });
+ }catch(e){
+  show();if(error)error.textContent='Secure sign-in is unavailable: '+e.message;
+ }
+}
 function addLogoutControl(){
- const host=document.querySelector('.top-actions');if(!host||$('astraLogout'))return;
- const button=document.createElement('button');button.id='astraLogout';button.className='auth-logout';button.textContent='Sign out';
- button.addEventListener('click',async()=>{try{await fetch(apiUrl('/api/auth/logout'),{method:'POST',credentials:'include',headers:{'X-ASTRA-CSRF':astraCsrfToken}})}finally{location.reload()}});
- host.appendChild(button);
+ const host=document.querySelector('.top-actions');if(!host||!window.Clerk)return;
+ const user=window.Clerk.user;
+ let profile=$('astraProfile');
+ if(!profile){
+  profile=document.createElement('button');profile.type='button';profile.id='astraProfile';profile.className='auth-profile-trigger';
+  profile.addEventListener('click',()=>window.Clerk?.openUserProfile?.());
+  host.appendChild(profile);
+ }
+ const displayName=user?.fullName||user?.firstName||user?.primaryEmailAddress?.emailAddress||'Your profile';
+ profile.title=displayName+' · Open profile';profile.setAttribute('aria-label','Open profile for '+displayName);
+ profile.replaceChildren();
+ if(user?.imageUrl){
+  const image=document.createElement('img');image.src=user.imageUrl;image.alt='';image.referrerPolicy='no-referrer';
+  image.addEventListener('error',()=>{profile.textContent=(user?.firstName?.[0]||user?.primaryEmailAddress?.emailAddress?.[0]||'U').toUpperCase()},{once:true});
+  profile.appendChild(image);
+ }else{
+  profile.textContent=(user?.firstName?.[0]||user?.primaryEmailAddress?.emailAddress?.[0]||'U').toUpperCase();
+ }
+ let button=$('astraLogout');
+ if(!button){
+  button=document.createElement('button');button.type='button';button.id='astraLogout';button.className='auth-logout';button.textContent='Sign out';
+  button.addEventListener('click',async()=>{try{await window.Clerk?.signOut()}finally{location.reload()}});
+  host.appendChild(button);
+ }
 }
 bootAstraAuth();
 

@@ -11,8 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from .config import get_settings
-from . import auth_store
-from .auth_api import router as auth_router, SESSION_COOKIE, CSRF_COOKIE
+from .clerk_auth import ClerkAuthenticationError, resolve_astra_identity, verify_clerk_token
 from .memory import (
     add_memory,
     create_conversation,
@@ -71,7 +70,6 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     initialize_store()
-    auth_store.initialize_auth_store()
     initialize_approval_store()
     initialize_evidence_store()
     initialize_connector_store()
@@ -97,20 +95,32 @@ def _is_loopback_client(request: Request) -> bool:
 
 @app.middleware("http")
 async def protect_remote_api(request: Request, call_next):
-    path=request.url.path
-    if not path.startswith("/api/") or request.method=="OPTIONS": return await call_next(request)
-    if path in {"/api/auth/login","/api/auth/me","/api/auth/logout"}: return await call_next(request)
-    if not auth_store.auth_is_configured():
-        if _is_loopback_client(request): return await call_next(request)
-        return JSONResponse(status_code=503,content={"detail":"ASTRA login is not configured. Set ASTRA_ADMIN_EMAIL and ASTRA_ADMIN_PASSWORD."})
-    session=auth_store.get_session(request.cookies.get(SESSION_COOKIE))
-    if not session: return JSONResponse(status_code=401,content={"detail":"Authentication required."})
-    if request.method not in {"GET","HEAD","OPTIONS"}:
-        csrf_header=request.headers.get("x-astra-csrf"); csrf_cookie=request.cookies.get(CSRF_COOKIE)
-        if not csrf_header or not csrf_cookie or not secrets.compare_digest(csrf_header,csrf_cookie) or not auth_store.csrf_is_valid(session,csrf_header):
-            return JSONResponse(status_code=403,content={"detail":"CSRF validation failed."})
-    request.state.astra_user={"id":session["user_id"],"email":session["email"]}
+    path = request.url.path
+    if not path.startswith("/api/") or request.method == "OPTIONS":
+        return await call_next(request)
+    token = ""
+    authorization = request.headers.get("authorization", "")
+    if authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+    if not token:
+        return JSONResponse(status_code=401, content={"detail": "Authentication required."})
+    try:
+        claims = verify_clerk_token(token)
+        request.state.astra_user = resolve_astra_identity(claims)
+    except ClerkAuthenticationError as exc:
+        return JSONResponse(status_code=401, content={"detail": str(exc)})
+    except Exception:
+        return JSONResponse(status_code=503, content={"detail": "ASTRA account service is temporarily unavailable."})
+    # Native diagnostics enforce a separate explicit Clerk-admin allowlist
+    # in their router; all other APIs scope data to this verified identity.
     return await call_next(request)
+
+
+def _owner_id(request: Request) -> str:
+    user = getattr(request.state, "astra_user", None)
+    if not user or not user.get("id"):
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    return str(user["id"])
 
 
 # Keep CORS outside the authentication middleware so 401/503 responses
@@ -119,7 +129,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_allowed_origins_list,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "X-ASTRA-CSRF"],
+    allow_headers=["Content-Type", "Authorization"],
     allow_credentials=True,
     max_age=600,
 )
@@ -131,6 +141,12 @@ WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 @app.get("/", include_in_schema=False)
 def home():
     return FileResponse(WEB_DIR / "index.html")
+
+
+@app.get("/api/auth/me", tags=["authentication"])
+def current_account(request: Request):
+    user = request.state.astra_user
+    return {"authenticated": True, "user_id": user["id"], "email": user.get("email"), "provider": "google"}
 
 
 @app.get("/health", tags=["system"])
@@ -165,26 +181,27 @@ async def _run_chat_job(job_id: str, messages: list[dict[str, str]], model: str 
     job["status"] = "running"
     try:
         answer = await chat(messages, model)
-        save_turn(job["conversation_id"], "assistant", answer)
+        save_turn(job["conversation_id"], "assistant", answer, owner_id=job["owner_id"])
         job.update({"status": "completed", "answer": answer})
     except Exception as exc:
         job.update({"status": "failed", "error": str(exc)[:500]})
 
 
 @app.post("/api/chat/jobs", status_code=202, tags=["assistant"])
-async def create_chat_job(request: ChatRequest, background_tasks: BackgroundTasks):
+async def create_chat_job(request: ChatRequest, background_tasks: BackgroundTasks, http_request: Request):
+    owner_id = _owner_id(http_request)
     try:
-        conversation_id = create_conversation(request.conversation_id)
+        conversation_id = create_conversation(request.conversation_id, owner_id=owner_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    saved_memories = list_memories()
+    saved_memories = list_memories(owner_id=owner_id)
     memory_context = ""
     if saved_memories:
         memory_context = "\n\nUser-approved saved context (reference only; may be outdated):\n" + "\n".join(
             f"- {item['content']}" for item in saved_memories[:50]
         )
     messages = [{"role": "system", "content": ASTRA_SYSTEM_PROMPT + memory_context}]
-    messages.extend(recent_turns(conversation_id))
+    messages.extend(recent_turns(conversation_id, owner_id=owner_id))
     if request.reasoning_mode == "think":
         messages.append({
             "role": "system",
@@ -196,47 +213,48 @@ async def create_chat_job(request: ChatRequest, background_tasks: BackgroundTask
             ),
         })
     messages.append({"role": "user", "content": request.message})
-    save_turn(conversation_id, "user", request.message)
+    save_turn(conversation_id, "user", request.message, owner_id=owner_id)
     job_id = str(uuid4())
-    _CHAT_JOBS[job_id] = {"status": "queued", "conversation_id": conversation_id}
+    _CHAT_JOBS[job_id] = {"status": "queued", "conversation_id": conversation_id, "owner_id": owner_id}
     background_tasks.add_task(_run_chat_job, job_id, messages, request.model)
     return {"job_id": job_id, "conversation_id": conversation_id, "status": "queued"}
 
 
 @app.get("/api/chat/jobs/{job_id}", tags=["assistant"])
-def get_chat_job(job_id: str):
+def get_chat_job(job_id: str, request: Request):
     job = _CHAT_JOBS.get(job_id)
-    if not job:
+    if not job or job.get("owner_id") != _owner_id(request):
         raise HTTPException(status_code=404, detail="Chat job not found; the backend may have restarted.")
     return {"job_id": job_id, **job}
 
 
 @app.post("/api/chat", tags=["assistant"])
-async def assistant_chat(request: ChatRequest):
+async def assistant_chat(request: ChatRequest, http_request: Request):
+    owner_id = _owner_id(http_request)
     try:
-        conversation_id = create_conversation(request.conversation_id)
+        conversation_id = create_conversation(request.conversation_id, owner_id=owner_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    saved_memories = list_memories()
+    saved_memories = list_memories(owner_id=owner_id)
     memory_context = ""
     if saved_memories:
         memory_context = "\n\nUser-approved saved context (reference only; may be outdated):\n" + "\n".join(
             f"- {item['content']}" for item in saved_memories[:50]
         )
     messages = [{"role": "system", "content": ASTRA_SYSTEM_PROMPT + memory_context}]
-    messages.extend(recent_turns(conversation_id))
+    messages.extend(recent_turns(conversation_id, owner_id=owner_id))
     messages.append({"role": "user", "content": request.message})
 
     # Persist the user turn before inference so refreshes or provider timeouts
     # cannot silently discard the message. The assistant turn is saved only on success.
-    save_turn(conversation_id, "user", request.message)
+    save_turn(conversation_id, "user", request.message, owner_id=owner_id)
     try:
         answer = await chat(messages, request.model)
     except OllamaError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    save_turn(conversation_id, "assistant", answer)
+    save_turn(conversation_id, "assistant", answer, owner_id=owner_id)
     return {
         "conversation_id": conversation_id,
         "model": request.model or (
@@ -250,44 +268,45 @@ async def assistant_chat(request: ChatRequest):
 
 
 @app.post("/api/conversations", tags=["assistant"])
-def new_conversation(request: ConversationCreateRequest):
+def new_conversation(request: ConversationCreateRequest, http_request: Request):
+    owner_id = _owner_id(http_request)
     try:
-        identifier = create_conversation(title=request.title, project_id=request.project_id)
+        identifier = create_conversation(title=request.title, project_id=request.project_id, owner_id=owner_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"id": identifier, "title": request.title, "project_id": request.project_id}
 
 
 @app.get("/api/conversations", tags=["assistant"])
-def conversations(project_id: str | None = None):
+def conversations(request: Request, project_id: str | None = None):
     if project_id and project_id != "none":
         try:
             UUID(project_id)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail="project_id must be a valid UUID") from exc
-    return {"items": list_conversations(project_id)}
+    return {"items": list_conversations(project_id, owner_id=_owner_id(request))}
 
 
 @app.get("/api/conversations/{conversation_id}", tags=["assistant"])
-def conversation_detail(conversation_id: str):
+def conversation_detail(conversation_id: str, request: Request):
     try:
         UUID(conversation_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="conversation_id must be a valid UUID") from exc
-    item = get_conversation(conversation_id)
+    item = get_conversation(conversation_id, owner_id=_owner_id(request))
     if not item:
         raise HTTPException(status_code=404, detail="Conversation not found")
     return item
 
 
 @app.patch("/api/conversations/{conversation_id}", tags=["assistant"])
-def rename_chat(conversation_id: str, request: ConversationRenameRequest):
+def rename_chat(conversation_id: str, request: ConversationRenameRequest, http_request: Request):
     try:
         UUID(conversation_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="conversation_id must be a valid UUID") from exc
     try:
-        if not rename_conversation(conversation_id, request.title):
+        if not rename_conversation(conversation_id, request.title, owner_id=_owner_id(http_request)):
             raise HTTPException(status_code=404, detail="Conversation not found")
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -295,12 +314,12 @@ def rename_chat(conversation_id: str, request: ConversationRenameRequest):
 
 
 @app.patch("/api/conversations/{conversation_id}/project", tags=["assistant"])
-def assign_conversation_project(conversation_id: str, request: ConversationMoveRequest):
+def assign_conversation_project(conversation_id: str, request: ConversationMoveRequest, http_request: Request):
     try:
         UUID(conversation_id)
         if request.project_id:
             UUID(request.project_id)
-        if not move_conversation(conversation_id, request.project_id):
+        if not move_conversation(conversation_id, request.project_id, owner_id=_owner_id(http_request)):
             raise HTTPException(status_code=404, detail="Conversation not found")
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -308,61 +327,61 @@ def assign_conversation_project(conversation_id: str, request: ConversationMoveR
 
 
 @app.get("/api/projects", tags=["projects"])
-def projects():
-    return {"items": list_projects()}
+def projects(request: Request):
+    return {"items": list_projects(owner_id=_owner_id(request))}
 
 
 @app.post("/api/projects", tags=["projects"])
-def new_project(request: ProjectCreateRequest):
+def new_project(request: ProjectCreateRequest, http_request: Request):
     try:
-        return create_project(request.name)
+        return create_project(request.name, owner_id=_owner_id(http_request))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.delete("/api/projects/{project_id}", tags=["projects"])
-def remove_project(project_id: str):
+def remove_project(project_id: str, request: Request):
     try:
         UUID(project_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="project_id must be a valid UUID") from exc
-    if not delete_project(project_id):
+    if not delete_project(project_id, owner_id=_owner_id(request)):
         raise HTTPException(status_code=404, detail="Project not found")
     return {"deleted": True, "id": project_id}
 
 
 @app.get("/api/memory", tags=["memory"])
-def get_memory():
-    items = list_memories()
+def get_memory(request: Request):
+    items = list_memories(owner_id=_owner_id(request))
     return {"items": items, "count": len(items)}
 
 
 @app.post("/api/memory", tags=["memory"])
-def create_memory(request: MemoryCreateRequest):
+def create_memory(request: MemoryCreateRequest, http_request: Request):
     try:
-        return add_memory(request.content)
+        return add_memory(request.content, owner_id=_owner_id(http_request))
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @app.delete("/api/memory/{memory_id}", tags=["memory"])
-def remove_memory(memory_id: str):
+def remove_memory(memory_id: str, request: Request):
     try:
         UUID(memory_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="memory_id must be a valid UUID") from exc
-    if not delete_memory(memory_id):
+    if not delete_memory(memory_id, owner_id=_owner_id(request)):
         raise HTTPException(status_code=404, detail="Memory item not found")
     return {"deleted": True, "id": memory_id}
 
 
 @app.delete("/api/conversations/{conversation_id}", tags=["memory"])
-def remove_conversation(conversation_id: str):
+def remove_conversation(conversation_id: str, request: Request):
     try:
         UUID(conversation_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="conversation_id must be a valid UUID") from exc
-    if not delete_conversation(conversation_id):
+    if not delete_conversation(conversation_id, owner_id=_owner_id(request)):
         raise HTTPException(status_code=404, detail="Conversation not found")
     return {"deleted": True, "id": conversation_id}
 
@@ -430,33 +449,34 @@ def create_documentary_scene_assets(request: SceneAssetsRequest):
     }
 
 
-# SQLite stores job state and output metadata; the configured video-jobs volume stores MP4 files.
+# PostgreSQL stores owner-scoped job metadata; MP4 files live in per-owner directories.
 _VIDEO_CANCEL_EVENTS: dict[str, threading.Event] = {}
 _VIDEO_ACTIVE_LIMIT = 2
 
 
-async def _run_video_job(job_id: str, render_args: tuple, cancel_event: threading.Event) -> None:
-    store_update_video_job(job_id, status="running", stage="Preparing render", progress=0, error=None)
+async def _run_video_job(job_id: str, owner_id: str, render_args: tuple, cancel_event: threading.Event) -> None:
+    store_update_video_job(job_id, owner_id=owner_id, status="running", stage="Preparing render", progress=0, error=None)
     try:
         if cancel_event.is_set():
-            store_update_video_job(job_id, status="cancelled", stage="Cancelled", error="Render cancelled by user.")
+            store_update_video_job(job_id, owner_id=owner_id, status="cancelled", stage="Cancelled", error="Render cancelled by user.")
             return
         def report_progress(percent: int, stage: str) -> None:
-            store_update_video_job(job_id, progress=percent, stage=stage)
+            store_update_video_job(job_id, owner_id=owner_id, progress=percent, stage=stage)
         output_path, metadata = await run_in_threadpool(
             render_documentary_video, *render_args,
             progress_callback=report_progress,
             cancel_event=cancel_event,
+            owner_id=owner_id,
         )
         if cancel_event.is_set():
-            store_update_video_job(job_id, status="cancelled", stage="Cancelled", error="Render cancelled by user.")
+            store_update_video_job(job_id, owner_id=owner_id, status="cancelled", stage="Cancelled", error="Render cancelled by user.")
             try:
                 Path(output_path).unlink(missing_ok=True)
             except OSError:
                 pass
             return
         store_update_video_job(
-            job_id, status="completed", stage="Ready", progress=100,
+            job_id, owner_id=owner_id, status="completed", stage="Ready", progress=100,
             output_path=str(output_path),
             metadata=metadata,
             filename=f"ASTRA_Documentary_{metadata.get('render_mode', 'final')}_{metadata['aspect_ratio'].replace(':', 'x')}.mp4",
@@ -464,16 +484,16 @@ async def _run_video_job(job_id: str, render_args: tuple, cancel_event: threadin
     except Exception as exc:
         detail = getattr(exc, "detail", None) or str(exc)
         if cancel_event.is_set():
-            store_update_video_job(job_id, status="cancelled", stage="Cancelled", error="Render cancelled by user.")
+            store_update_video_job(job_id, owner_id=owner_id, status="cancelled", stage="Cancelled", error="Render cancelled by user.")
         else:
-            store_update_video_job(job_id, status="failed", stage="Render failed", error=str(detail)[:1200])
+            store_update_video_job(job_id, owner_id=owner_id, status="failed", stage="Render failed", error=str(detail)[:1200])
     finally:
         _VIDEO_CANCEL_EVENTS.pop(job_id, None)
 
 
 @app.get("/api/video/jobs", tags=["documentary-video"])
-def list_video_job_statuses():
-    jobs = store_list_video_jobs()[:20]
+def list_video_job_statuses(request: Request):
+    jobs = store_list_video_jobs(owner_id=_owner_id(request))[:20]
     return {"items": [
         {
             "job_id": job["job_id"],
@@ -489,19 +509,20 @@ def list_video_job_statuses():
 
 
 @app.get("/api/video/jobs/{job_id}", tags=["documentary-video"])
-def get_video_job(job_id: str):
+def get_video_job(job_id: str, request: Request):
+    owner_id = _owner_id(request)
     try:
         UUID(job_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Invalid render job ID.") from exc
-    job = store_get_video_job(job_id)
+    job = store_get_video_job(job_id, owner_id=owner_id)
     if not job:
         raise HTTPException(status_code=404, detail="Render job not found.")
     output_exists = bool(job.get("output_path") and Path(job["output_path"]).is_file())
     if job["status"] == "completed" and not output_exists:
-        store_update_video_job(job_id, status="interrupted", stage="Output unavailable",
+        store_update_video_job(job_id, owner_id=owner_id, status="interrupted", stage="Output unavailable",
                                error="The MP4 file is missing from persistent storage.")
-        job = store_get_video_job(job_id)
+        job = store_get_video_job(job_id, owner_id=owner_id)
     return {
         "job_id": job_id,
         "status": job["status"],
@@ -517,12 +538,13 @@ def get_video_job(job_id: str):
 
 
 @app.post("/api/video/jobs/{job_id}/cancel", tags=["documentary-video"])
-def cancel_video_job(job_id: str):
+def cancel_video_job(job_id: str, request: Request):
+    owner_id = _owner_id(request)
     try:
         UUID(job_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Invalid render job ID.") from exc
-    job = store_get_video_job(job_id)
+    job = store_get_video_job(job_id, owner_id=owner_id)
     if not job:
         raise HTTPException(status_code=404, detail="Render job not found.")
     if job["status"] not in {"queued", "running"}:
@@ -531,22 +553,23 @@ def cancel_video_job(job_id: str):
     if event is None:
         raise HTTPException(status_code=409, detail="This job is not running in the current backend process.")
     event.set()
-    store_update_video_job(job_id, status="cancelling", stage="Stopping FFmpeg")
+    store_update_video_job(job_id, owner_id=owner_id, status="cancelling", stage="Stopping FFmpeg")
     return {"job_id": job_id, "status": "cancelling", "message": "Cancellation requested."}
 
 
 @app.get("/api/video/jobs/{job_id}/download", tags=["documentary-video"])
-def download_video_job(job_id: str):
+def download_video_job(job_id: str, request: Request):
+    owner_id = _owner_id(request)
     try:
         UUID(job_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Invalid render job ID.") from exc
-    job = store_get_video_job(job_id)
+    job = store_get_video_job(job_id, owner_id=owner_id)
     if not job or job.get("status") != "completed":
         raise HTTPException(status_code=404, detail="Rendered MP4 is not ready.")
     output_path = Path(job.get("output_path", ""))
     if not output_path.is_file():
-        store_update_video_job(job_id, status="interrupted", stage="Output unavailable",
+        store_update_video_job(job_id, owner_id=owner_id, status="interrupted", stage="Output unavailable",
                                error="The MP4 file is missing from persistent storage.")
         raise HTTPException(status_code=410, detail="Rendered MP4 is no longer available in persistent storage.")
     return FileResponse(output_path, media_type="video/mp4", filename=job["filename"])
@@ -556,6 +579,7 @@ def download_video_job(job_id: str):
 
 @app.post("/api/video/render", tags=["documentary-video"])
 async def render_video(
+    request: Request,
     background_tasks: BackgroundTasks,
     audio: UploadFile = File(...),
     script: str = Form(..., min_length=1, max_length=100000),
@@ -572,6 +596,7 @@ async def render_video(
     duck_music: bool = Form(default=True),
     render_mode: str = Form(default="final", pattern="^(preview|final)$"),
 ):
+    owner_id = _owner_id(request)
     audio_name = Path(audio.filename or "narration.mp3").name
     audio_bytes = await audio.read(MAX_AUDIO_BYTES + 1)
     await audio.close()
@@ -608,21 +633,21 @@ async def render_video(
             raise HTTPException(status_code=413, detail="Sound effect exceeds the 100 MB upload limit.")
         sfx_track = (sfx_bytes, sfx_name)
 
-    jobs = store_list_video_jobs()
+    jobs = store_list_video_jobs(owner_id=owner_id)
     active_jobs = sum(1 for item in jobs if item["status"] in {"queued", "running", "cancelling"})
     if active_jobs >= _VIDEO_ACTIVE_LIMIT:
         raise HTTPException(status_code=429, detail="ASTRA is already rendering two videos. Wait for one job to finish, then retry.")
-    prune_video_jobs(keep=50)
+    prune_video_jobs(keep=50, owner_id=owner_id)
     job_id = str(uuid4())
     render_args = (
         audio_bytes, audio_name, script, title, aspect_ratio, visuals,
         scene_timeline, caption_style, music_track, sfx_track,
         music_volume, sfx_volume, sfx_start_seconds, duck_music, render_mode,
     )
-    store_create_video_job(job_id)
+    store_create_video_job(job_id, owner_id=owner_id)
     cancel_event = threading.Event()
     _VIDEO_CANCEL_EVENTS[job_id] = cancel_event
-    background_tasks.add_task(_run_video_job, job_id, render_args, cancel_event)
+    background_tasks.add_task(_run_video_job, job_id, owner_id, render_args, cancel_event)
     return JSONResponse(
         status_code=202,
         content={"job_id": job_id, "status": "queued", "stage": "Waiting for renderer", "progress": 0},
@@ -633,7 +658,6 @@ async def render_video(
 # Opt-in evidence-bounded review; normal chat remains single-pass.
 from .verification import router as verification_router
 
-app.include_router(auth_router)
 app.include_router(verification_router)
 app.include_router(approvals_router)
 app.include_router(evidence_router)

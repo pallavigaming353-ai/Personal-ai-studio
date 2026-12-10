@@ -1,10 +1,10 @@
-"""ASTRA Native runtime diagnostics and checkpoint health endpoint."""
+"""Administrator-only ASTRA Native diagnostics and checkpoint health endpoints."""
 from __future__ import annotations
 
 import asyncio
 from time import perf_counter
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
 from .config import get_settings
 from .native_model import generate_local, inspect_native_checkpoint
@@ -15,8 +15,23 @@ from .runtime_monitor_store import record_event, snapshot
 router = APIRouter(prefix="/api/native", tags=["native-monitoring"])
 
 
+def _require_native_admin(request: Request) -> None:
+    """Deny by default; only explicitly allowlisted Clerk identities may inspect diagnostics."""
+    settings = get_settings()
+    configured_ids = {
+        value.strip()
+        for value in settings.astra_admin_clerk_user_ids.split(",")
+        if value.strip()
+    }
+    user = getattr(request.state, "astra_user", None) or {}
+    clerk_user_id = user.get("clerk_user_id")
+    if not configured_ids or not clerk_user_id or clerk_user_id not in configured_ids:
+        raise HTTPException(status_code=403, detail="ASTRA administrator access required.")
+
+
 @router.get("/monitor")
-def native_monitor():
+def native_monitor(request: Request):
+    _require_native_admin(request)
     settings = get_settings()
     inspection = inspect_native_checkpoint(settings.native_model_dir)
     return {
@@ -28,8 +43,9 @@ def native_monitor():
 
 
 @router.post("/smoke-test")
-async def native_smoke_test():
-    """Run a bounded real ASTRA Native inference, independent of other providers."""
+async def native_smoke_test(request: Request):
+    """Run a bounded real ASTRA Native inference; administrators only."""
+    _require_native_admin(request)
     settings = get_settings()
     started = perf_counter()
     try:

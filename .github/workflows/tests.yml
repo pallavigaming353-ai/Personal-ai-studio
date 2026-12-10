@@ -11,31 +11,102 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Check out source
+        id: checkout
         uses: actions/checkout@v4
+
       - name: Set up Python
+        id: python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: backend/pyproject.toml
+
       - name: Install FFmpeg for renderer integration tests
+        id: ffmpeg
+        continue-on-error: true
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-dejavu-core
-          ffmpeg -filters | grep -E 'showwaves|subtitles'
-          ffmpeg -encoders | grep libx264
-      - name: Install backend
+          set -o pipefail
+          sudo apt-get update 2>&1 | tee "$RUNNER_TEMP/apt-update.log"
+          sudo apt-get install -y ffmpeg fonts-dejavu-core 2>&1 | tee "$RUNNER_TEMP/apt-install.log"
+          ffmpeg -filters 2>&1 | tee "$RUNNER_TEMP/ffmpeg-filters.log" | grep -E 'showwaves|subtitles'
+          ffmpeg -encoders 2>&1 | tee "$RUNNER_TEMP/ffmpeg-encoders.log" | grep libx264
+
+      - name: Install backend dependencies
+        id: dependencies
+        if: steps.ffmpeg.outcome == 'success'
+        continue-on-error: true
         working-directory: backend
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
-          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - name: Run tests
+          set -o pipefail
+          python -m pip install --upgrade pip 2>&1 | tee "$RUNNER_TEMP/pip-upgrade.log"
+          python -m pip install -e ".[dev]" 2>&1 | tee "$RUNNER_TEMP/pip-backend.log"
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu 2>&1 | tee "$RUNNER_TEMP/pip-torch.log"
+
+      - name: Run backend tests with captured diagnostics
+        id: pytest
+        if: steps.dependencies.outcome == 'success'
+        continue-on-error: true
         working-directory: backend
-        run: pytest -q
+        run: |
+          set -o pipefail
+          python -m pytest -q --tb=short -ra 2>&1 | tee "$RUNNER_TEMP/pytest.log"
+
+      - name: Write diagnostic summary
+        if: always()
+        env:
+          CHECKOUT_OUTCOME: ${{ steps.checkout.outcome }}
+          PYTHON_OUTCOME: ${{ steps.python.outcome }}
+          FFMPEG_OUTCOME: ${{ steps.ffmpeg.outcome }}
+          DEPENDENCIES_OUTCOME: ${{ steps.dependencies.outcome }}
+          PYTEST_OUTCOME: ${{ steps.pytest.outcome }}
+        run: |
+          {
+            echo "## ASTRA backend CI diagnostics"
+            echo "| Stage | Outcome |"
+            echo "|---|---|"
+            echo "| Checkout | $CHECKOUT_OUTCOME |"
+            echo "| Python setup | $PYTHON_OUTCOME |"
+            echo "| FFmpeg | $FFMPEG_OUTCOME |"
+            echo "| Dependencies | $DEPENDENCIES_OUTCOME |"
+            echo "| Pytest | $PYTEST_OUTCOME |"
+            echo
+            echo "Full command output is attached as the astra-backend-diagnostics artifact."
+          } >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p "$RUNNER_TEMP/astra-backend-diagnostics"
+          cp "$RUNNER_TEMP"/*.log "$RUNNER_TEMP/astra-backend-diagnostics/" 2>/dev/null || true
+          printf 'checkout=%s\npython=%s\nffmpeg=%s\ndependencies=%s\npytest=%s\n'             "$CHECKOUT_OUTCOME" "$PYTHON_OUTCOME" "$FFMPEG_OUTCOME" "$DEPENDENCIES_OUTCOME" "$PYTEST_OUTCOME"             > "$RUNNER_TEMP/astra-backend-diagnostics/stage-outcomes.txt"
+
+      - name: Upload backend diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: astra-backend-diagnostics
+          path: ${{ runner.temp }}/astra-backend-diagnostics/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Fail the check if any required stage failed
+        if: always()
+        env:
+          CHECKOUT_OUTCOME: ${{ steps.checkout.outcome }}
+          PYTHON_OUTCOME: ${{ steps.python.outcome }}
+          FFMPEG_OUTCOME: ${{ steps.ffmpeg.outcome }}
+          DEPENDENCIES_OUTCOME: ${{ steps.dependencies.outcome }}
+          PYTEST_OUTCOME: ${{ steps.pytest.outcome }}
+        run: |
+          for stage in CHECKOUT_OUTCOME PYTHON_OUTCOME FFMPEG_OUTCOME DEPENDENCIES_OUTCOME PYTEST_OUTCOME; do
+            value="${!stage}"
+            if [ "$value" != "success" ]; then
+              echo "::error title=ASTRA CI stage failed::$stage ended with $value"
+              exit 1
+            fi
+          done

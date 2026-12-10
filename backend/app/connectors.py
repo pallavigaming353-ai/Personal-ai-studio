@@ -11,23 +11,25 @@ import json
 import math
 import re
 import socket
-import sqlite3
 import uuid
 from contextlib import contextmanager
-from pathlib import Path
 from typing import Any
+from datetime import datetime, timezone
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from urllib.parse import urlsplit
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from .approval_store import ApprovalStoreError, consume_token
 from .config import get_settings
 
 router = APIRouter(prefix="/api/connectors", tags=["connectors"])
-DB_PATH = Path(get_settings().workspace_dir).resolve() / "astra_connectors.sqlite3"
 _NAME = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]{1,63}$")
 _HEADER = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 _ALLOWED_TYPES = {"string", "integer", "number", "boolean"}
@@ -37,14 +39,17 @@ _ALLOWED_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
 class ConnectorStoreError(ValueError):
     pass
 
+def _owner(owner_id: str) -> str:
+    if not owner_id or len(owner_id) > 64:
+        raise ConnectorStoreError("Authenticated ASTRA owner is required.")
+    return owner_id
 
-def _connect() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(DB_PATH, timeout=15, isolation_level=None)
-    db.row_factory = sqlite3.Row
-    db.execute("PRAGMA foreign_keys=ON")
-    db.execute("PRAGMA busy_timeout=15000")
-    return db
+
+def _connect():
+    settings = get_settings()
+    if not settings.database_url:
+        raise RuntimeError("ASTRA PostgreSQL storage is not configured.")
+    return psycopg.connect(settings.database_url, row_factory=dict_row, connect_timeout=10)
 
 
 @contextmanager
@@ -52,59 +57,68 @@ def _db():
     connection = _connect()
     try:
         yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
     finally:
         connection.close()
 
 
 def initialize_connector_store() -> None:
     with _db() as db:
-        db.execute("PRAGMA journal_mode=WAL")
-        db.executescript("""
-        CREATE TABLE IF NOT EXISTS connectors (
-            id TEXT PRIMARY KEY,
-            name TEXT NOT NULL UNIQUE,
-            base_url TEXT NOT NULL,
-            auth_type TEXT NOT NULL CHECK(auth_type IN ('none','bearer','api_key')),
-            auth_header TEXT,
-            encrypted_secret BLOB,
-            enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS connector_tools (
-            id TEXT PRIMARY KEY,
-            connector_id TEXT NOT NULL REFERENCES connectors(id) ON DELETE CASCADE,
-            name TEXT NOT NULL,
-            description TEXT NOT NULL,
-            method TEXT NOT NULL,
-            path TEXT NOT NULL,
-            input_schema_json TEXT NOT NULL,
-            read_only INTEGER NOT NULL DEFAULT 0 CHECK(read_only IN (0,1)),
-            created_at TEXT NOT NULL,
-            UNIQUE(connector_id, name)
-        );
-        CREATE TABLE IF NOT EXISTS connector_audit (
-            id TEXT PRIMARY KEY,
-            connector_id TEXT NOT NULL,
-            tool_name TEXT NOT NULL,
-            method TEXT NOT NULL,
-            outcome TEXT NOT NULL,
-            occurred_at TEXT NOT NULL,
-            details_json TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS idx_connector_tools_connector
-          ON connector_tools(connector_id, name);
-        CREATE INDEX IF NOT EXISTS idx_connector_audit_time
-          ON connector_audit(occurred_at);
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS astra_connectors (
+                id UUID PRIMARY KEY,
+                owner_id TEXT NOT NULL REFERENCES astra_identities(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                base_url TEXT NOT NULL,
+                auth_type TEXT NOT NULL CHECK(auth_type IN ('none','bearer','api_key')),
+                auth_header TEXT,
+                encrypted_secret BYTEA,
+                enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                created_at TIMESTAMPTZ NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL,
+                UNIQUE(owner_id,name),
+                UNIQUE(id,owner_id)
+            )
         """)
-        tool_columns = {row[1] for row in db.execute("PRAGMA table_info(connector_tools)").fetchall()}
-        if "read_only" not in tool_columns:
-            db.execute("ALTER TABLE connector_tools ADD COLUMN read_only INTEGER NOT NULL DEFAULT 0")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS astra_connector_tools (
+                id UUID PRIMARY KEY,
+                connector_id UUID NOT NULL,
+                owner_id TEXT NOT NULL REFERENCES astra_identities(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                description TEXT NOT NULL,
+                method TEXT NOT NULL,
+                path TEXT NOT NULL,
+                input_schema_json JSONB NOT NULL,
+                read_only BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMPTZ NOT NULL,
+                UNIQUE(connector_id,name),
+                FOREIGN KEY(connector_id,owner_id)
+                    REFERENCES astra_connectors(id,owner_id) ON DELETE CASCADE
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS astra_connector_audit (
+                id UUID PRIMARY KEY,
+                owner_id TEXT NOT NULL REFERENCES astra_identities(id) ON DELETE CASCADE,
+                connector_id UUID NOT NULL,
+                tool_name TEXT NOT NULL,
+                method TEXT NOT NULL,
+                outcome TEXT NOT NULL,
+                occurred_at TIMESTAMPTZ NOT NULL,
+                details_json JSONB NOT NULL
+            )
+        """)
+        db.execute("CREATE INDEX IF NOT EXISTS idx_astra_connectors_owner ON astra_connectors(owner_id,name)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_astra_connector_tools_owner ON astra_connector_tools(owner_id,connector_id,name)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_astra_connector_audit_owner_time ON astra_connector_audit(owner_id,occurred_at DESC)")
 
 
-def _now() -> str:
-    from datetime import datetime, timezone
-    return datetime.now(timezone.utc).isoformat()
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 def _cipher() -> Fernet:
@@ -163,23 +177,25 @@ def _assert_public_destination(host: str) -> None:
             raise ConnectorStoreError("Connector host resolves to a private, reserved or non-public address.")
 
 
-def _public_connector(row: sqlite3.Row) -> dict[str, Any]:
+def _public_connector(row: dict[str, Any]) -> dict[str, Any]:
     return {
-        "id": row["id"], "name": row["name"], "base_url": row["base_url"],
+        "id": str(row["id"]), "name": row["name"], "base_url": row["base_url"],
         "auth_type": row["auth_type"], "auth_configured": bool(row["encrypted_secret"]) or row["auth_type"] == "none",
         "enabled": bool(row["enabled"]), "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
 
 
-def list_connectors() -> list[dict[str, Any]]:
+def list_connectors(*, owner_id: str) -> list[dict[str, Any]]:
+    owner_id = _owner(owner_id)
     with _db() as db:
-        rows = db.execute("SELECT * FROM connectors ORDER BY name COLLATE NOCASE").fetchall()
+        rows = db.execute("SELECT * FROM astra_connectors WHERE owner_id=%s ORDER BY LOWER(name)", (owner_id,)).fetchall()
     return [_public_connector(row) for row in rows]
 
 
 def create_connector(*, name: str, base_url: str, auth_type: str,
-                     secret: str | None, auth_header: str = "X-API-Key") -> dict:
+                     secret: str | None, owner_id: str, auth_header: str = "X-API-Key") -> dict:
+    owner_id = _owner(owner_id)
     clean_name = name.strip()
     if not _NAME.fullmatch(clean_name):
         raise ConnectorStoreError("Connector name must start with a letter and contain 2–64 letters, numbers, '_' or '-'.")
@@ -196,25 +212,32 @@ def create_connector(*, name: str, base_url: str, auth_type: str,
                                        "content-type"}):
         raise ConnectorStoreError("API key header name is invalid or reserved.")
     encrypted = _cipher().encrypt(secret.encode("utf-8")) if secret else None
-    now, identifier = _now(), str(uuid.uuid4())
+    now, identifier = datetime.now(timezone.utc), uuid.uuid4()
     with _db() as db:
         try:
             db.execute(
-                """INSERT INTO connectors
-                (id,name,base_url,auth_type,auth_header,encrypted_secret,enabled,created_at,updated_at)
-                VALUES (?,?,?,?,?,?,1,?,?)""",
-                (identifier, clean_name, url, auth_type,
+                """INSERT INTO astra_connectors
+                (id,owner_id,name,base_url,auth_type,auth_header,encrypted_secret,enabled,created_at,updated_at)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,TRUE,%s,%s)""",
+                (identifier, owner_id, clean_name, url, auth_type,
                  auth_header if auth_type == "api_key" else None, encrypted, now, now),
             )
-        except sqlite3.IntegrityError as exc:
+        except psycopg.errors.UniqueViolation as exc:
             raise ConnectorStoreError("A connector with this name already exists.") from exc
-        row = db.execute("SELECT * FROM connectors WHERE id=?", (identifier,)).fetchone()
+        row = db.execute("SELECT * FROM astra_connectors WHERE id=%s AND owner_id=%s",
+                         (identifier, owner_id)).fetchone()
     return _public_connector(row)
 
 
-def _connector(connector_id: str, *, include_secret: bool = False) -> dict[str, Any] | None:
+def _connector(connector_id: str, *, owner_id: str, include_secret: bool = False) -> dict[str, Any] | None:
+    owner_id = _owner(owner_id)
+    try:
+        connector_uuid = uuid.UUID(connector_id)
+    except (ValueError, TypeError):
+        return None
     with _db() as db:
-        row = db.execute("SELECT * FROM connectors WHERE id=?", (connector_id,)).fetchone()
+        row = db.execute("SELECT * FROM astra_connectors WHERE id=%s AND owner_id=%s",
+                         (connector_uuid, owner_id)).fetchone()
     if not row:
         return None
     result = dict(row)
@@ -226,16 +249,29 @@ def _connector(connector_id: str, *, include_secret: bool = False) -> dict[str, 
     return result
 
 
-def set_connector_enabled(connector_id: str, enabled: bool) -> bool:
+def set_connector_enabled(connector_id: str, enabled: bool, *, owner_id: str) -> bool:
+    owner_id = _owner(owner_id)
+    try:
+        connector_uuid = uuid.UUID(connector_id)
+    except (ValueError, TypeError):
+        return False
     with _db() as db:
-        cursor = db.execute("UPDATE connectors SET enabled=?,updated_at=? WHERE id=?",
-                            (int(enabled), _now(), connector_id))
+        cursor = db.execute(
+            "UPDATE astra_connectors SET enabled=%s,updated_at=%s WHERE id=%s AND owner_id=%s",
+            (enabled, datetime.now(timezone.utc), connector_uuid, owner_id),
+        )
     return cursor.rowcount == 1
 
 
-def delete_connector(connector_id: str) -> bool:
+def delete_connector(connector_id: str, *, owner_id: str) -> bool:
+    owner_id = _owner(owner_id)
+    try:
+        connector_uuid = uuid.UUID(connector_id)
+    except (ValueError, TypeError):
+        return False
     with _db() as db:
-        cursor = db.execute("DELETE FROM connectors WHERE id=?", (connector_id,))
+        cursor = db.execute("DELETE FROM astra_connectors WHERE id=%s AND owner_id=%s",
+                            (connector_uuid, owner_id))
     return cursor.rowcount == 1
 
 
@@ -285,8 +321,9 @@ def _validate_path(path: str) -> str:
 
 
 def create_tool(connector_id: str, *, name: str, description: str,
-                method: str, path: str, input_schema: dict, read_only: bool = False) -> dict:
-    connector = _connector(connector_id)
+                method: str, path: str, input_schema: dict, owner_id: str, read_only: bool = False) -> dict:
+    owner_id = _owner(owner_id)
+    connector = _connector(connector_id, owner_id=owner_id)
     if not connector:
         raise ConnectorStoreError("Connector not found.")
     clean_name = name.strip()
@@ -306,31 +343,36 @@ def create_tool(connector_id: str, *, name: str, description: str,
         raise ConnectorStoreError("Every path parameter must be declared as a required input_schema property.")
     if not isinstance(description, str) or not description.strip() or len(description) > 1000:
         raise ConnectorStoreError("Tool description must contain 1–1000 characters.")
-    identifier, now = str(uuid.uuid4()), _now()
+    identifier, now = uuid.uuid4(), datetime.now(timezone.utc)
     with _db() as db:
         try:
             db.execute(
-                """INSERT INTO connector_tools
-                (id,connector_id,name,description,method,path,input_schema_json,read_only,created_at)
-                VALUES (?,?,?,?,?,?,?,?,?)""",
-                (identifier, connector_id, clean_name, description.strip(), verb, clean_path,
-                 json.dumps(schema, separators=(",", ":"), ensure_ascii=False, allow_nan=False), int(read_only), now),
+                """INSERT INTO astra_connector_tools
+                (id,connector_id,owner_id,name,description,method,path,input_schema_json,read_only,created_at)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (identifier, uuid.UUID(connector_id), owner_id, clean_name, description.strip(),
+                 verb, clean_path, Jsonb(schema), read_only, now),
             )
-        except sqlite3.IntegrityError as exc:
+        except psycopg.errors.UniqueViolation as exc:
             raise ConnectorStoreError("A tool with this name already exists on the connector.") from exc
-    return {"id": identifier, "connector_id": connector_id, "name": clean_name,
+    return {"id": str(identifier), "connector_id": connector_id, "name": clean_name,
             "description": description.strip(), "method": verb, "path": clean_path,
             "input_schema": schema, "read_only": read_only, "approval_required": not read_only}
 
 
-def list_tools(connector_id: str) -> list[dict]:
+def list_tools(connector_id: str, *, owner_id: str) -> list[dict]:
+    owner_id = _owner(owner_id)
+    try:
+        connector_uuid = uuid.UUID(connector_id)
+    except (ValueError, TypeError):
+        return []
     with _db() as db:
-        rows = db.execute("SELECT * FROM connector_tools WHERE connector_id=? ORDER BY name",
-                          (connector_id,)).fetchall()
+        rows = db.execute("SELECT * FROM astra_connector_tools WHERE connector_id=%s AND owner_id=%s ORDER BY name",
+                          (connector_uuid, owner_id)).fetchall()
     return [{
-        "id": row["id"], "connector_id": row["connector_id"], "name": row["name"],
+        "id": str(row["id"]), "connector_id": str(row["connector_id"]), "name": row["name"],
         "description": row["description"], "method": row["method"], "path": row["path"],
-        "input_schema": json.loads(row["input_schema_json"]),
+        "input_schema": row["input_schema_json"],
         "read_only": bool(row["read_only"]),
         "approval_required": not bool(row["read_only"]),
     } for row in rows]
@@ -368,30 +410,34 @@ def _validate_arguments(schema: dict, arguments: dict) -> None:
         raise ConnectorStoreError("Tool arguments exceed the 64 KB limit.")
 
 
-def _audit(connector_id: str, tool_name: str, method: str, outcome: str, details: dict) -> None:
+def _audit(owner_id: str, connector_id: str, tool_name: str, method: str,
+           outcome: str, details: dict) -> None:
     with _db() as db:
         db.execute(
-            "INSERT INTO connector_audit VALUES (?,?,?,?,?,?,?)",
-            (str(uuid.uuid4()), connector_id, tool_name, method, outcome, _now(),
-             json.dumps(details, separators=(",", ":"), ensure_ascii=False)[:4000]),
+            """INSERT INTO astra_connector_audit
+            (id,owner_id,connector_id,tool_name,method,outcome,occurred_at,details_json)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (uuid.uuid4(), owner_id, uuid.UUID(connector_id), tool_name, method,
+             outcome, _now(), Jsonb(details)),
         )
 
 
 async def invoke_tool(connector_id: str, tool_name: str, arguments: dict,
-                      approval_token: str | None = None) -> dict:
-    connector = _connector(connector_id, include_secret=True)
+                      approval_token: str | None = None, *, owner_id: str) -> dict:
+    owner_id = _owner(owner_id)
+    connector = _connector(connector_id, owner_id=owner_id, include_secret=True)
     if not connector:
         raise ConnectorStoreError("Connector not found.")
     if not connector["enabled"]:
         raise ConnectorStoreError("Connector is disabled.")
     with _db() as db:
         tool = db.execute(
-            "SELECT * FROM connector_tools WHERE connector_id=? AND name=?",
-            (connector_id, tool_name),
+            "SELECT * FROM astra_connector_tools WHERE connector_id=%s AND owner_id=%s AND name=%s",
+            (uuid.UUID(connector_id), owner_id, tool_name),
         ).fetchone()
     if not tool:
         raise ConnectorStoreError("Connector tool not found.")
-    schema = json.loads(tool["input_schema_json"])
+    schema = tool["input_schema_json"]
     _validate_arguments(schema, arguments)
     method = tool["method"]
     target = f"connector:{connector_id}:{tool_name}"
@@ -406,7 +452,7 @@ async def invoke_tool(connector_id: str, tool_name: str, arguments: dict,
             consume_token(
                 raw_token=approval_token, action_type="external.account.modify",
                 target=target, parameters=action_parameters, scope=scope,
-                estimated_cost=0.0,
+                estimated_cost=0.0, owner_id=owner_id,
             )
         except ApprovalStoreError as exc:
             raise ConnectorStoreError(str(exc)) from exc
@@ -436,7 +482,7 @@ async def invoke_tool(connector_id: str, tool_name: str, arguments: dict,
                 if 300 <= status_code < 400:
                     raise ConnectorStoreError("Connector redirects are blocked for security.")
                 if status_code >= 400:
-                    _audit(connector_id, tool_name, method, "HTTP_ERROR", {"status": status_code})
+                    _audit(owner_id, connector_id, tool_name, method, "HTTP_ERROR", {"status": status_code})
                     raise ConnectorStoreError(f"Connector request failed with HTTP {status_code}.")
                 content = bytearray()
                 async for chunk in response.aiter_bytes():
@@ -448,11 +494,11 @@ async def invoke_tool(connector_id: str, tool_name: str, arguments: dict,
             payload = json.loads(bytes(content)) if "json" in response_type.lower() else bytes(content).decode("utf-8", errors="replace")[:64000]
         except (ValueError, UnicodeDecodeError):
             payload = bytes(content).decode("utf-8", errors="replace")[:64000]
-        _audit(connector_id, tool_name, method, "SUCCESS", {"status": status_code})
+        _audit(owner_id, connector_id, tool_name, method, "SUCCESS", {"status": status_code})
         return {"connector_id": connector_id, "tool": tool_name,
                 "status_code": status_code, "result": payload}
     except (httpx.HTTPError, OSError) as exc:
-        _audit(connector_id, tool_name, method, "NETWORK_ERROR", {})
+        _audit(owner_id, connector_id, tool_name, method, "NETWORK_ERROR", {})
         raise ConnectorStoreError("Connector request failed. Check its public HTTPS endpoint and availability.") from exc
 
 
@@ -487,40 +533,41 @@ class ToolInvoke(StrictModel):
 
 
 @router.get("")
-def get_connectors():
-    return {"items": list_connectors()}
+def get_connectors(request: Request):
+    return {"items": list_connectors(owner_id=request.state.astra_user["id"])}
 
 
 @router.post("", status_code=201)
-def add_connector(request: ConnectorCreate):
+def add_connector(request: ConnectorCreate, http_request: Request):
     try:
-        return create_connector(**request.model_dump())
+        return create_connector(**request.model_dump(), owner_id=http_request.state.astra_user["id"])
     except ConnectorStoreError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.patch("/{connector_id}")
-def update_connector(connector_id: str, request: ConnectorEnabled):
-    if not set_connector_enabled(connector_id, request.enabled):
+def update_connector(connector_id: str, request: ConnectorEnabled, http_request: Request):
+    if not set_connector_enabled(connector_id, request.enabled, owner_id=http_request.state.astra_user["id"]):
         raise HTTPException(status_code=404, detail="Connector not found.")
     return {"id": connector_id, "enabled": request.enabled}
 
 
 @router.delete("/{connector_id}")
-def remove_connector(connector_id: str):
-    if not delete_connector(connector_id):
+def remove_connector(connector_id: str, request: Request):
+    if not delete_connector(connector_id, owner_id=request.state.astra_user["id"]):
         raise HTTPException(status_code=404, detail="Connector not found.")
     return {"deleted": True, "id": connector_id}
 
 
 @router.get("/catalog")
-def get_tool_catalog():
+def get_tool_catalog(request: Request):
     """Return safe model-facing function definitions; never includes connector secrets."""
+    owner_id = request.state.astra_user["id"]
     catalog = []
-    for connector in list_connectors():
+    for connector in list_connectors(owner_id=owner_id):
         if not connector["enabled"]:
             continue
-        for tool in list_tools(connector["id"]):
+        for tool in list_tools(connector["id"], owner_id=owner_id):
             catalog.append({
                 "type": "function",
                 "function": {
@@ -538,26 +585,28 @@ def get_tool_catalog():
 
 
 @router.get("/{connector_id}/tools")
-def get_tools(connector_id: str):
-    if not _connector(connector_id):
+def get_tools(connector_id: str, request: Request):
+    owner_id = request.state.astra_user["id"]
+    if not _connector(connector_id, owner_id=owner_id):
         raise HTTPException(status_code=404, detail="Connector not found.")
-    return {"items": list_tools(connector_id)}
+    return {"items": list_tools(connector_id, owner_id=owner_id)}
 
 
 @router.post("/{connector_id}/tools", status_code=201)
-def add_tool(connector_id: str, request: ToolCreate):
+def add_tool(connector_id: str, request: ToolCreate, http_request: Request):
     try:
-        return create_tool(connector_id, **request.model_dump())
+        return create_tool(connector_id, **request.model_dump(), owner_id=http_request.state.astra_user["id"])
     except ConnectorStoreError as exc:
         code = 404 if "not found" in str(exc).lower() else 422
         raise HTTPException(status_code=code, detail=str(exc)) from exc
 
 
 @router.post("/{connector_id}/tools/{tool_name}/invoke")
-async def run_tool(connector_id: str, tool_name: str, request: ToolInvoke):
+async def run_tool(connector_id: str, tool_name: str, request: ToolInvoke, http_request: Request):
     try:
         return await invoke_tool(
-            connector_id, tool_name, request.arguments, request.approval_token
+            connector_id, tool_name, request.arguments, request.approval_token,
+            owner_id=http_request.state.astra_user["id"],
         )
     except ConnectorStoreError as exc:
         message = str(exc)

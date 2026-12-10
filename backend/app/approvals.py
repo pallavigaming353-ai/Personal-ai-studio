@@ -1,5 +1,5 @@
 """Approval workflow API. It authorizes a bound action but executes nothing."""
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from .approval_store import (
@@ -37,40 +37,47 @@ class ApprovalConsume(StrictRequest):
 
 
 @router.post("")
-def request_approval(request: ApprovalCreate):
+def request_approval(request: ApprovalCreate, http_request: Request):
     try:
         return create_request(
             action_type=request.action_type, target=request.target,
             parameters=request.parameters, scope=tuple(request.scope),
             estimated_cost=request.estimated_cost, currency=request.currency,
+            owner_id=http_request.state.astra_user["id"],
         )
     except ApprovalStoreError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/{request_id}/decision")
-def approval_decision(request_id: str, request: ApprovalDecision):
+def approval_decision(request_id: str, request: ApprovalDecision, http_request: Request):
     try:
-        return decide_request(request_id, approve=request.approve)
+        return decide_request(request_id, approve=request.approve, owner_id=http_request.state.astra_user['id'])
     except ApprovalStoreError as exc:
-        code = 404 if "not found" in str(exc).lower() else 409
-        raise HTTPException(status_code=code, detail=str(exc)) from exc
+        message = str(exc)
+        code = 422 if "valid UUID" in message else 404 if "not found" in message.lower() else 409
+        raise HTTPException(status_code=code, detail=message) from exc
 
 
 @router.post("/tokens/{token_id}/revoke")
-def approval_revoke(token_id: str):
-    if not revoke_token(token_id):
+def approval_revoke(token_id: str, request: Request):
+    try:
+        revoked = revoke_token(token_id, owner_id=request.state.astra_user['id'])
+    except ApprovalStoreError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not revoked:
         raise HTTPException(status_code=404, detail="Active approval token not found")
     return {"revoked": True, "token_id": token_id}
 
 
 @router.post("/consume")
-def approval_consume(request: ApprovalConsume):
+def approval_consume(request: ApprovalConsume, http_request: Request):
     try:
         return consume_token(
             raw_token=request.token, action_type=request.action_type,
             target=request.target, parameters=request.parameters,
             scope=tuple(request.scope), estimated_cost=request.estimated_cost,
+            owner_id=http_request.state.astra_user['id'],
         )
     except ApprovalStoreError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc

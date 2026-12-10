@@ -1,22 +1,21 @@
-"""Local evidence ledger for source provenance and claim tracking.
+"""PostgreSQL evidence ledger with strict per-owner access control.
 
-Records are user-supplied/imported evidence only. Creating a record never verifies
-its authenticity or independently establishes a claim.
+Evidence records are user-supplied/imported and are not independently authenticated.
 """
 from __future__ import annotations
 
-import json
-import sqlite3
+import hashlib
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 from urllib.parse import urlparse
 
-from .config import get_settings
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
-DB_PATH = Path(get_settings().workspace_dir).resolve() / "astra_evidence.sqlite3"
+from .config import get_settings
 
 
 class EvidenceLedgerError(ValueError):
@@ -24,74 +23,84 @@ class EvidenceLedgerError(ValueError):
 
 
 @contextmanager
-def _db():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(DB_PATH, timeout=15)
-    db.row_factory = sqlite3.Row
-    db.execute("PRAGMA foreign_keys=ON")
-    db.execute("PRAGMA busy_timeout=15000")
-    try:
+def _db() -> Iterator:
+    settings = get_settings()
+    if not settings.database_url:
+        raise RuntimeError("ASTRA PostgreSQL storage is not configured.")
+    with psycopg.connect(settings.database_url, row_factory=dict_row, connect_timeout=10) as db:
         yield db
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise
-    finally:
-        db.close()
 
 
-def initialize_evidence_store() -> None:
-    with _db() as db:
-        db.executescript("""
-        CREATE TABLE IF NOT EXISTS evidence_sources (
-            id TEXT PRIMARY KEY,
-            project_id TEXT,
-            source_type TEXT NOT NULL CHECK(source_type IN ('url','text','file_reference')),
-            canonical_url TEXT,
-            publisher TEXT,
-            title TEXT,
-            content TEXT NOT NULL,
-            content_sha256 TEXT NOT NULL,
-            published_at TEXT,
-            accessed_at TEXT NOT NULL,
-            provenance_note TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS evidence_claims (
-            id TEXT PRIMARY KEY,
-            project_id TEXT,
-            text TEXT NOT NULL,
-            status TEXT NOT NULL CHECK(status IN
-              ('UNVERIFIED','SUPPORTED','CONTRADICTED','CONTEXT_REQUIRED','DISPUTED','STALE')),
-            rationale TEXT NOT NULL DEFAULT '',
-            source_ids_json TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS idx_evidence_sources_project
-          ON evidence_sources(project_id, created_at);
-        CREATE INDEX IF NOT EXISTS idx_evidence_claims_project
-          ON evidence_claims(project_id, created_at);
-        """)
+def _owner(owner_id: str) -> str:
+    if not owner_id or len(owner_id) > 64:
+        raise EvidenceLedgerError("Authenticated ASTRA owner is required.")
+    return owner_id
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-def _clean_project(project_id: str | None) -> str | None:
+def _clean_project(project_id: str | None) -> uuid.UUID | None:
     if project_id is None:
         return None
     try:
-        return str(uuid.UUID(project_id))
+        return uuid.UUID(project_id)
     except (ValueError, TypeError) as exc:
         raise EvidenceLedgerError("project_id must be a valid UUID") from exc
 
 
-def add_source(*, source_type: str, content: str, canonical_url: str | None = None,
-               publisher: str | None = None, title: str | None = None,
-               published_at: str | None = None, provenance_note: str = "",
-               project_id: str | None = None) -> dict[str, Any]:
+def _clean_id(identifier: str, field: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(identifier)
+    except (ValueError, TypeError) as exc:
+        raise EvidenceLedgerError(f"{field} must be a valid UUID") from exc
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def initialize_evidence_store() -> None:
+    with _db() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS astra_evidence_sources (
+                id UUID PRIMARY KEY,
+                owner_id TEXT NOT NULL REFERENCES astra_identities(id) ON DELETE CASCADE,
+                project_id UUID,
+                source_type TEXT NOT NULL CHECK(source_type IN ('url','text','file_reference')),
+                canonical_url TEXT,
+                publisher TEXT,
+                title TEXT,
+                content TEXT NOT NULL,
+                content_sha256 TEXT NOT NULL,
+                published_at TEXT,
+                accessed_at TIMESTAMPTZ NOT NULL,
+                provenance_note TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMPTZ NOT NULL,
+                FOREIGN KEY(project_id,owner_id) REFERENCES astra_projects(id,owner_id)
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS astra_evidence_claims (
+                id UUID PRIMARY KEY,
+                owner_id TEXT NOT NULL REFERENCES astra_identities(id) ON DELETE CASCADE,
+                project_id UUID,
+                text TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN
+                  ('UNVERIFIED','SUPPORTED','CONTRADICTED','CONTEXT_REQUIRED','DISPUTED','STALE')),
+                rationale TEXT NOT NULL DEFAULT '',
+                source_ids_json JSONB NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL,
+                FOREIGN KEY(project_id,owner_id) REFERENCES astra_projects(id,owner_id)
+            )
+        """)
+        db.execute("CREATE INDEX IF NOT EXISTS idx_astra_evidence_sources_owner_project ON astra_evidence_sources(owner_id,project_id,created_at DESC)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_astra_evidence_claims_owner_project ON astra_evidence_claims(owner_id,project_id,created_at DESC)")
+
+
+def add_source(*, source_type: str, content: str, owner_id: str,
+               canonical_url: str | None = None, publisher: str | None = None,
+               title: str | None = None, published_at: str | None = None,
+               provenance_note: str = "", project_id: str | None = None) -> dict[str, Any]:
+    owner = _owner(owner_id)
     if source_type not in {"url", "text", "file_reference"}:
         raise EvidenceLedgerError("Unsupported source_type")
     clean = content.strip()
@@ -109,49 +118,74 @@ def add_source(*, source_type: str, content: str, canonical_url: str | None = No
         except ValueError as exc:
             raise EvidenceLedgerError("published_at must be an ISO-8601 timestamp") from exc
     project = _clean_project(project_id)
-    import hashlib
     digest = hashlib.sha256(clean.encode("utf-8")).hexdigest()
-    identifier, now = str(uuid.uuid4()), _now()
-    record = {"id": identifier, "project_id": project, "source_type": source_type,
-              "canonical_url": canonical_url, "publisher": publisher, "title": title,
-              "content": clean, "content_sha256": digest, "published_at": published_at,
-              "accessed_at": now,
-              "provenance_note": provenance_note, "created_at": now,
-              "inspection_status": "USER_SUPPLIED_CONTENT_NOT_AUTHENTICATED"}
+    identifier, now = uuid.uuid4(), _now()
     with _db() as db:
-        db.execute("""INSERT INTO evidence_sources
-          (id,project_id,source_type,canonical_url,publisher,title,content,content_sha256,
-           published_at,accessed_at,provenance_note,created_at)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
-          (identifier, project, source_type, canonical_url, publisher, title, clean,
-           digest, published_at, now, provenance_note, now))
-    return record
+        if project and not db.execute(
+            "SELECT 1 FROM astra_projects WHERE id=%s AND owner_id=%s", (project, owner)
+        ).fetchone():
+            raise EvidenceLedgerError("Project not found")
+        db.execute(
+            """INSERT INTO astra_evidence_sources
+            (id,owner_id,project_id,source_type,canonical_url,publisher,title,content,
+             content_sha256,published_at,accessed_at,provenance_note,created_at)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (identifier, owner, project, source_type, canonical_url, publisher, title,
+             clean, digest, published_at, now, provenance_note, now),
+        )
+    return {"id": str(identifier), "project_id": str(project) if project else None,
+            "source_type": source_type, "canonical_url": canonical_url, "publisher": publisher,
+            "title": title, "content": clean, "content_sha256": digest,
+            "published_at": published_at, "accessed_at": now.isoformat(),
+            "provenance_note": provenance_note, "created_at": now.isoformat(),
+            "inspection_status": "USER_SUPPLIED_CONTENT_NOT_AUTHENTICATED"}
 
 
-def list_sources(project_id: str | None = None) -> list[dict[str, Any]]:
+def list_sources(*, owner_id: str, project_id: str | None = None) -> list[dict[str, Any]]:
+    owner = _owner(owner_id)
     project = _clean_project(project_id)
+    where = "owner_id=%s"
+    params: list[Any] = [owner]
+    if project is not None:
+        where += " AND project_id=%s"
+        params.append(project)
     with _db() as db:
-        if project is None:
-            rows = db.execute("""SELECT id,project_id,source_type,canonical_url,publisher,title,
-              content_sha256,published_at,accessed_at,provenance_note,created_at
-              FROM evidence_sources ORDER BY created_at DESC""").fetchall()
-        else:
-            rows = db.execute("""SELECT id,project_id,source_type,canonical_url,publisher,title,
-              content_sha256,published_at,accessed_at,provenance_note,created_at
-              FROM evidence_sources WHERE project_id=? ORDER BY created_at DESC""", (project,)).fetchall()
-    return [{**dict(row), "inspection_status": "USER_SUPPLIED_CONTENT_NOT_AUTHENTICATED"} for row in rows]
+        rows = db.execute(
+            f"""SELECT id,project_id,source_type,canonical_url,publisher,title,
+                content_sha256,published_at,accessed_at,provenance_note,created_at
+                FROM astra_evidence_sources WHERE {where} ORDER BY created_at DESC""",
+            params,
+        ).fetchall()
+    return [
+        {**dict(row), "id": str(row["id"]),
+         "project_id": str(row["project_id"]) if row["project_id"] else None,
+         "inspection_status": "USER_SUPPLIED_CONTENT_NOT_AUTHENTICATED"}
+        for row in rows
+    ]
 
 
-def get_source(source_id: str) -> dict[str, Any] | None:
+def get_source(source_id: str, *, owner_id: str) -> dict[str, Any] | None:
+    owner = _owner(owner_id)
+    identifier = _clean_id(source_id, "source_id")
     with _db() as db:
-        row = db.execute("SELECT * FROM evidence_sources WHERE id=?", (source_id,)).fetchone()
+        row = db.execute(
+            "SELECT * FROM astra_evidence_sources WHERE id=%s AND owner_id=%s",
+            (identifier, owner),
+        ).fetchone()
     if not row:
         return None
-    return {**dict(row), "inspection_status": "USER_SUPPLIED_CONTENT_NOT_AUTHENTICATED"}
+    item = dict(row)
+    item.pop("owner_id", None)
+    item["id"] = str(item["id"])
+    item["project_id"] = str(item["project_id"]) if item["project_id"] else None
+    item["inspection_status"] = "USER_SUPPLIED_CONTENT_NOT_AUTHENTICATED"
+    return item
 
 
-def add_claim(*, text: str, source_ids: list[str], status: str = "UNVERIFIED",
-              rationale: str = "", project_id: str | None = None) -> dict[str, Any]:
+def add_claim(*, text: str, source_ids: list[str], owner_id: str,
+              status: str = "UNVERIFIED", rationale: str = "",
+              project_id: str | None = None) -> dict[str, Any]:
+    owner = _owner(owner_id)
     clean = text.strip()
     allowed = {"UNVERIFIED","SUPPORTED","CONTRADICTED","CONTEXT_REQUIRED","DISPUTED","STALE"}
     if not clean or len(clean) > 4000:
@@ -161,46 +195,85 @@ def add_claim(*, text: str, source_ids: list[str], status: str = "UNVERIFIED",
     if len(source_ids) > 100 or len(set(source_ids)) != len(source_ids):
         raise EvidenceLedgerError("source_ids must be unique and contain at most 100 items")
     project = _clean_project(project_id)
-    identifier, now = str(uuid.uuid4()), _now()
+    source_uuids = [_clean_id(item, "source_id") for item in source_ids]
+    identifier, now = uuid.uuid4(), _now()
     with _db() as db:
-        for source_id in source_ids:
-            source = db.execute("SELECT project_id FROM evidence_sources WHERE id=?", (source_id,)).fetchone()
+        if project and not db.execute(
+            "SELECT 1 FROM astra_projects WHERE id=%s AND owner_id=%s", (project, owner)
+        ).fetchone():
+            raise EvidenceLedgerError("Project not found")
+        for source_id in source_uuids:
+            source = db.execute(
+                "SELECT project_id FROM astra_evidence_sources WHERE id=%s AND owner_id=%s",
+                (source_id, owner),
+            ).fetchone()
             if not source:
-                raise EvidenceLedgerError(f"Evidence source not found: {source_id}")
+                raise EvidenceLedgerError("Evidence source not found")
             if source["project_id"] != project:
                 raise EvidenceLedgerError("Claim and evidence source must belong to the same project")
-        db.execute("""INSERT INTO evidence_claims
-          (id,project_id,text,status,rationale,source_ids_json,created_at,updated_at)
-          VALUES (?,?,?,?,?,?,?,?)""",
-          (identifier, project, clean, status, rationale, json.dumps(source_ids), now, now))
-    return {"id": identifier, "project_id": project, "text": clean, "status": status,
-            "rationale": rationale, "source_ids": source_ids, "created_at": now,
-            "updated_at": now}
+        db.execute(
+            """INSERT INTO astra_evidence_claims
+            (id,owner_id,project_id,text,status,rationale,source_ids_json,created_at,updated_at)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (identifier, owner, project, clean, status, rationale, Jsonb([str(x) for x in source_uuids]), now, now),
+        )
+    return {"id": str(identifier), "project_id": str(project) if project else None,
+            "text": clean, "status": status, "rationale": rationale,
+            "source_ids": [str(x) for x in source_uuids],
+            "created_at": now.isoformat(), "updated_at": now.isoformat()}
 
 
-def list_claims(project_id: str | None = None) -> list[dict[str, Any]]:
+def list_claims(*, owner_id: str, project_id: str | None = None) -> list[dict[str, Any]]:
+    owner = _owner(owner_id)
     project = _clean_project(project_id)
+    where = "owner_id=%s"
+    params: list[Any] = [owner]
+    if project is not None:
+        where += " AND project_id=%s"
+        params.append(project)
     with _db() as db:
-        if project is None:
-            rows = db.execute("SELECT * FROM evidence_claims ORDER BY created_at DESC").fetchall()
-        else:
-            rows = db.execute("SELECT * FROM evidence_claims WHERE project_id=? ORDER BY created_at DESC",
-                              (project,)).fetchall()
-    return [{**dict(row), "source_ids": json.loads(row["source_ids_json"])} for row in rows]
+        rows = db.execute(
+            f"SELECT * FROM astra_evidence_claims WHERE {where} ORDER BY created_at DESC",
+            params,
+        ).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        item.pop("owner_id", None)
+        item["id"] = str(item["id"])
+        item["project_id"] = str(item["project_id"]) if item["project_id"] else None
+        item["source_ids"] = item.pop("source_ids_json")
+        result.append(item)
+    return result
 
 
-
-def update_claim(claim_id: str, *, status: str, rationale: str | None = None) -> dict[str, Any] | None:
+def update_claim(claim_id: str, *, status: str, owner_id: str,
+                 rationale: str | None = None) -> dict[str, Any] | None:
+    owner = _owner(owner_id)
+    identifier = _clean_id(claim_id, "claim_id")
     allowed = {"UNVERIFIED","SUPPORTED","CONTRADICTED","CONTEXT_REQUIRED","DISPUTED","STALE"}
     if status not in allowed:
         raise EvidenceLedgerError("Invalid evidence status")
     now = _now()
     with _db() as db:
-        row = db.execute("SELECT * FROM evidence_claims WHERE id=?", (claim_id,)).fetchone()
+        row = db.execute(
+            "SELECT * FROM astra_evidence_claims WHERE id=%s AND owner_id=%s FOR UPDATE",
+            (identifier, owner),
+        ).fetchone()
         if not row:
             return None
         next_rationale = row["rationale"] if rationale is None else rationale
-        db.execute("UPDATE evidence_claims SET status=?, rationale=?, updated_at=? WHERE id=?",
-                   (status, next_rationale, now, claim_id))
-        result = db.execute("SELECT * FROM evidence_claims WHERE id=?", (claim_id,)).fetchone()
-    return {**dict(result), "source_ids": json.loads(result["source_ids_json"])}
+        db.execute(
+            "UPDATE astra_evidence_claims SET status=%s,rationale=%s,updated_at=%s WHERE id=%s AND owner_id=%s",
+            (status, next_rationale, now, identifier, owner),
+        )
+        result = db.execute(
+            "SELECT * FROM astra_evidence_claims WHERE id=%s AND owner_id=%s",
+            (identifier, owner),
+        ).fetchone()
+    item = dict(result)
+    item.pop("owner_id", None)
+    item["id"] = str(item["id"])
+    item["project_id"] = str(item["project_id"]) if item["project_id"] else None
+    item["source_ids"] = item.pop("source_ids_json")
+    return item

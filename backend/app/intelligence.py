@@ -1,7 +1,7 @@
 """Deterministic defensive intelligence brief built only from the local evidence ledger."""
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from .evidence_store import list_claims
@@ -18,13 +18,14 @@ class InvestigationRequest(BaseModel):
 
 
 @router.post("/investigate")
-def investigate(request: InvestigationRequest):
+def investigate(request: InvestigationRequest, http_request: Request):
     try:
         research = run_research(
             request.question, project_id=request.project_id,
             max_queries=6, limit=request.source_limit,
+            owner_id=http_request.state.astra_user['id'],
         )
-        claims = list_claims(request.project_id)
+        claims = list_claims(owner_id=http_request.state.astra_user['id'], project_id=request.project_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

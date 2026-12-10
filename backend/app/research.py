@@ -64,15 +64,15 @@ def _snippets(content: str, terms: list[str], max_snippets: int = 3) -> list[dic
 
 
 def search_local_evidence(question: str, project_id: str | None = None,
-                          limit: int = 20) -> list[dict[str, Any]]:
+                          limit: int = 20, *, owner_id: str) -> list[dict[str, Any]]:
     if not 1 <= limit <= 100:
         raise ValueError("limit must be between 1 and 100")
     terms = list(dict.fromkeys(_terms(question)))
     if not terms:
         return []
     records = []
-    for source in list_sources(project_id):
-        full = get_source(source["id"])
+    for source in list_sources(owner_id=owner_id, project_id=project_id):
+        full = get_source(source["id"], owner_id=owner_id)
         content = (full or {}).get("content", "")
         haystack = " ".join(str(source.get(key) or "") for key in
                             ("title", "publisher", "canonical_url", "provenance_note")) + " " + content
@@ -112,9 +112,9 @@ def search_local_evidence(question: str, project_id: str | None = None,
 
 
 def run_research(question: str, project_id: str | None = None,
-                 max_queries: int = 6, limit: int = 20) -> dict[str, Any]:
+                 max_queries: int = 6, limit: int = 20, *, owner_id: str) -> dict[str, Any]:
     plan = plan_research(question, max_queries)
-    sources = search_local_evidence(question, project_id, limit)
+    sources = search_local_evidence(question, project_id, limit, owner_id=owner_id)
     return {
         **plan, "sources": sources, "source_count": len(sources),
         "research_status": "LOCAL_EVIDENCE_FOUND_REQUIRES_HUMAN_ANALYSIS" if sources
