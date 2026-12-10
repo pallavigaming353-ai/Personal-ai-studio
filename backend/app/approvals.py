@@ -54,13 +54,18 @@ def approval_decision(request_id: str, request: ApprovalDecision, http_request: 
     try:
         return decide_request(request_id, approve=request.approve, owner_id=http_request.state.astra_user['id'])
     except ApprovalStoreError as exc:
-        code = 404 if "not found" in str(exc).lower() else 409
-        raise HTTPException(status_code=code, detail=str(exc)) from exc
+        message = str(exc)
+        code = 422 if "valid UUID" in message else 404 if "not found" in message.lower() else 409
+        raise HTTPException(status_code=code, detail=message) from exc
 
 
 @router.post("/tokens/{token_id}/revoke")
 def approval_revoke(token_id: str, request: Request):
-    if not revoke_token(token_id, owner_id=request.state.astra_user['id']):
+    try:
+        revoked = revoke_token(token_id, owner_id=request.state.astra_user['id'])
+    except ApprovalStoreError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not revoked:
         raise HTTPException(status_code=404, detail="Active approval token not found")
     return {"revoked": True, "token_id": token_id}
 
