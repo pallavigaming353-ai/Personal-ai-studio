@@ -75,6 +75,7 @@ def initialize_approval_store() -> None:
                 decided_at TIMESTAMPTZ
             )
         """)
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_astra_approval_requests_id_owner ON astra_approval_requests(id,owner_id)")
         db.execute("""
             CREATE TABLE IF NOT EXISTS astra_approval_tokens (
                 id UUID PRIMARY KEY,
