@@ -104,18 +104,29 @@ def initialize_store() -> None:
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_astra_conversations_id_owner_unique ON astra_conversations(id,owner_id)",
         ):
             db.execute(statement)
-        db.execute("""
-            DO $ BEGIN
-                IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_astra_conversations_project_owner') THEN
-                    ALTER TABLE astra_conversations ADD CONSTRAINT fk_astra_conversations_project_owner
-                    FOREIGN KEY(project_id,owner_id) REFERENCES astra_projects(id,owner_id);
-                END IF;
-                IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_astra_turns_conversation_owner') THEN
-                    ALTER TABLE astra_turns ADD CONSTRAINT fk_astra_turns_conversation_owner
-                    FOREIGN KEY(conversation_id,owner_id) REFERENCES astra_conversations(id,owner_id) ON DELETE CASCADE;
-                END IF;
-            END $
-        """)
+        constraint_names = (
+            "fk_astra_conversations_project_owner",
+            "fk_astra_turns_conversation_owner",
+        )
+        existing_constraints = {
+            row["conname"] for row in db.execute(
+                "SELECT conname FROM pg_constraint WHERE conname = ANY(%s)",
+                (list(constraint_names),),
+            ).fetchall()
+        }
+        if "fk_astra_conversations_project_owner" not in existing_constraints:
+            db.execute("""
+                ALTER TABLE astra_conversations
+                ADD CONSTRAINT fk_astra_conversations_project_owner
+                FOREIGN KEY(project_id,owner_id) REFERENCES astra_projects(id,owner_id)
+            """)
+        if "fk_astra_turns_conversation_owner" not in existing_constraints:
+            db.execute("""
+                ALTER TABLE astra_turns
+                ADD CONSTRAINT fk_astra_turns_conversation_owner
+                FOREIGN KEY(conversation_id,owner_id)
+                REFERENCES astra_conversations(id,owner_id) ON DELETE CASCADE
+            """)
 
 
 def _owner(owner_id: str) -> str:
