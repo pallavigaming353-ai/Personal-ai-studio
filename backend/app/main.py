@@ -472,7 +472,7 @@ async def _run_video_job(job_id: str, owner_id: str, render_args: tuple, cancel_
             owner_id=owner_id,
         )
         if cancel_event.is_set():
-            store_update_video_job(job_id, status="cancelled", stage="Cancelled", error="Render cancelled by user.")
+            store_update_video_job(job_id, owner_id=owner_id, status="cancelled", stage="Cancelled", error="Render cancelled by user.")
             try:
                 Path(output_path).unlink(missing_ok=True)
             except OSError:
@@ -487,7 +487,7 @@ async def _run_video_job(job_id: str, owner_id: str, render_args: tuple, cancel_
     except Exception as exc:
         detail = getattr(exc, "detail", None) or str(exc)
         if cancel_event.is_set():
-            store_update_video_job(job_id, status="cancelled", stage="Cancelled", error="Render cancelled by user.")
+            store_update_video_job(job_id, owner_id=owner_id, status="cancelled", stage="Cancelled", error="Render cancelled by user.")
         else:
             store_update_video_job(job_id, owner_id=owner_id, status="failed", stage="Render failed", error=str(detail)[:1200])
     finally:
@@ -525,7 +525,7 @@ def get_video_job(job_id: str, request: Request):
     if job["status"] == "completed" and not output_exists:
         store_update_video_job(job_id, owner_id=owner_id, status="interrupted", stage="Output unavailable",
                                error="The MP4 file is missing from persistent storage.")
-        job = store_get_video_job(job_id)
+        job = store_get_video_job(job_id, owner_id=owner_id)
     return {
         "job_id": job_id,
         "status": job["status"],
@@ -547,7 +547,7 @@ def cancel_video_job(job_id: str, request: Request):
         UUID(job_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Invalid render job ID.") from exc
-    job = store_get_video_job(job_id)
+    job = store_get_video_job(job_id, owner_id=owner_id)
     if not job:
         raise HTTPException(status_code=404, detail="Render job not found.")
     if job["status"] not in {"queued", "running"}:
@@ -567,12 +567,12 @@ def download_video_job(job_id: str, request: Request):
         UUID(job_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Invalid render job ID.") from exc
-    job = store_get_video_job(job_id)
+    job = store_get_video_job(job_id, owner_id=owner_id)
     if not job or job.get("status") != "completed":
         raise HTTPException(status_code=404, detail="Rendered MP4 is not ready.")
     output_path = Path(job.get("output_path", ""))
     if not output_path.is_file():
-        store_update_video_job(job_id, status="interrupted", stage="Output unavailable",
+        store_update_video_job(job_id, owner_id=owner_id, status="interrupted", stage="Output unavailable",
                                error="The MP4 file is missing from persistent storage.")
         raise HTTPException(status_code=410, detail="Rendered MP4 is no longer available in persistent storage.")
     return FileResponse(output_path, media_type="video/mp4", filename=job["filename"])
