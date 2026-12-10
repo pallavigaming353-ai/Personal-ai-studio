@@ -8,10 +8,12 @@ import os
 import uuid
 from types import SimpleNamespace
 
+from cryptography.fernet import Fernet
+
 import psycopg
 import pytest
 
-from app import approval_store, clerk_auth, evidence_store, memory, research, video_job_store
+from app import approval_store, clerk_auth, connectors, evidence_store, memory, research, video_job_store
 
 
 @pytest.fixture
@@ -23,10 +25,13 @@ def owners(monkeypatch):
     monkeypatch.setattr(video_job_store, "get_settings", lambda: SimpleNamespace(database_url=database_url))
     monkeypatch.setattr(approval_store, "get_settings", lambda: SimpleNamespace(database_url=database_url))
     monkeypatch.setattr(evidence_store, "get_settings", lambda: SimpleNamespace(database_url=database_url))
+    connector_settings = SimpleNamespace(database_url=database_url, astra_connector_encryption_key=Fernet.generate_key().decode(), astra_connector_allowed_hosts="api.example.invalid")
+    monkeypatch.setattr(connectors, "get_settings", lambda: connector_settings)
     memory.initialize_store()
     video_job_store.initialize_video_job_store()
     approval_store.initialize_approval_store()
     evidence_store.initialize_evidence_store()
+    connectors.initialize_connector_store()
     owner_a, owner_b = str(uuid.uuid4()), str(uuid.uuid4())
     with psycopg.connect(database_url) as db:
         db.execute(
@@ -165,3 +170,25 @@ def test_evidence_sources_and_claims_are_owner_scoped(owners):
     own_claims = evidence_store.list_claims(owner_id=owner_a)
     assert len(own_claims) == 1
     assert own_claims[0]["text"] == "Owner A claim"
+
+
+def test_connectors_and_encrypted_secrets_are_owner_scoped(owners):
+    owner_a, owner_b = owners
+    connector = connectors.create_connector(
+        name="PrivateAPI", base_url="https://api.example.invalid",
+        auth_type="bearer", secret="owner-a-secret", owner_id=owner_a,
+    )
+    assert connectors.list_connectors(owner_id=owner_b) == []
+    assert connectors._connector(connector["id"], owner_id=owner_b, include_secret=True) is None
+    assert connectors.delete_connector(connector["id"], owner_id=owner_b) is False
+
+    tool = connectors.create_tool(
+        connector["id"], name="ReadHealth", description="Read service health",
+        method="GET", path="/health",
+        input_schema={"type": "object", "properties": {}, "required": [], "additionalProperties": False},
+        owner_id=owner_a, read_only=True,
+    )
+    assert connectors.list_tools(connector["id"], owner_id=owner_b) == []
+    own_connector = connectors._connector(connector["id"], owner_id=owner_a, include_secret=True)
+    assert own_connector["secret"] == "owner-a-secret"
+    assert connectors.list_tools(connector["id"], owner_id=owner_a)[0]["id"] == tool["id"]
