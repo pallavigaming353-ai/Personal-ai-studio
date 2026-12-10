@@ -148,14 +148,13 @@ def create_conversation(conversation_id: str | None = None, title: str = "New ch
     owner = _owner(owner_id)
     identifier = conversation_id or str(uuid.uuid4())
     try:
-        uuid.UUID(identifier)
-        if project_id:
-            uuid.UUID(project_id)
+        conversation_uuid = uuid.UUID(identifier)
+        project_uuid = uuid.UUID(project_id) if project_id else None
     except (ValueError, TypeError) as exc:
         raise WorkspaceStoreError("Conversation and project IDs must be valid UUIDs") from exc
     with _db() as db:
         if project_id and not db.execute(
-            "SELECT 1 FROM astra_projects WHERE id=%s AND owner_id=%s", (project_id, owner)
+            "SELECT 1 FROM astra_projects WHERE id=%s AND owner_id=%s", (project_uuid, owner)
         ).fetchone():
             raise WorkspaceStoreError("Project not found")
         existing = db.execute(
@@ -163,7 +162,7 @@ def create_conversation(conversation_id: str | None = None, title: str = "New ch
         ).fetchone()
         if existing:
             return identifier
-        collision = db.execute("SELECT 1 FROM astra_conversations WHERE id=%s", (identifier,)).fetchone()
+        collision = db.execute("SELECT 1 FROM astra_conversations WHERE id=%s", (conversation_uuid,)).fetchone()
         if collision:
             raise WorkspaceStoreError("Conversation not found")
         workspace = db.execute(
@@ -172,7 +171,7 @@ def create_conversation(conversation_id: str | None = None, title: str = "New ch
         ).fetchone()
         db.execute(
             "INSERT INTO astra_conversations(id,owner_id,workspace_id,title,project_id) VALUES(%s,%s,%s,%s,%s)",
-            (identifier, owner, workspace["id"] if workspace else None, title[:80] or "New chat", project_id),
+            (conversation_uuid, owner, workspace["id"] if workspace else None, title[:80] or "New chat", project_uuid),
         )
     return identifier
 
@@ -181,10 +180,11 @@ def save_turn(conversation_id: str, role: str, content: str, *, owner_id: str) -
     owner = _owner(owner_id)
     if role not in {"user", "assistant"}:
         raise WorkspaceStoreError("Unsupported conversation role")
+    conversation_uuid = uuid.UUID(conversation_id)
     with _db() as db:
         row = db.execute(
             "SELECT title FROM astra_conversations WHERE id=%s AND owner_id=%s FOR UPDATE",
-            (conversation_id, owner),
+            (conversation_uuid, owner),
         ).fetchone()
         if not row:
             raise WorkspaceStoreError("Conversation not found")
@@ -192,33 +192,35 @@ def save_turn(conversation_id: str, role: str, content: str, *, owner_id: str) -
             title = " ".join(content.strip().split())[:72] or "New chat"
             db.execute(
                 "UPDATE astra_conversations SET title=%s,updated_at=NOW() WHERE id=%s AND owner_id=%s",
-                (title, conversation_id, owner),
+                (title, conversation_uuid, owner),
             )
         db.execute(
             "INSERT INTO astra_turns(conversation_id,owner_id,role,content) VALUES(%s,%s,%s,%s)",
-            (conversation_id, owner, role, content),
+            (conversation_uuid, owner, role, content),
         )
         db.execute(
             "UPDATE astra_conversations SET updated_at=NOW() WHERE id=%s AND owner_id=%s",
-            (conversation_id, owner),
+            (conversation_uuid, owner),
         )
 
 
 def recent_turns(conversation_id: str, limit: int = 12, *, owner_id: str) -> list[dict[str, str]]:
     owner = _owner(owner_id)
+    conversation_uuid = uuid.UUID(conversation_id)
     with _db() as db:
         rows = db.execute(
             """SELECT role,content FROM (
                  SELECT id,role,content FROM astra_turns
                  WHERE conversation_id=%s AND owner_id=%s ORDER BY id DESC LIMIT %s
                ) recent ORDER BY id ASC""",
-            (conversation_id, owner, max(1, min(limit, 100))),
+            (conversation_uuid, owner, max(1, min(limit, 100))),
         ).fetchall()
     return [{"role": row["role"], "content": row["content"]} for row in rows]
 
 
 def get_conversation(conversation_id: str, *, owner_id: str) -> dict | None:
     owner = _owner(owner_id)
+    conversation_uuid = uuid.UUID(conversation_id)
     with _db() as db:
         row = db.execute(
             """SELECT id,title,project_id,created_at,updated_at FROM astra_conversations
@@ -229,7 +231,7 @@ def get_conversation(conversation_id: str, *, owner_id: str) -> dict | None:
         turns = db.execute(
             """SELECT role,content,created_at FROM astra_turns
                WHERE conversation_id=%s AND owner_id=%s ORDER BY id""",
-            (conversation_id, owner),
+            (conversation_uuid, owner),
         ).fetchall()
     return {**dict(row), "turns": [dict(turn) for turn in turns]}
 
@@ -242,7 +244,7 @@ def list_conversations(project_id: str | None = None, *, owner_id: str) -> list[
         where += " AND c.project_id IS NULL"
     elif project_id:
         where += " AND c.project_id=%s"
-        params.append(project_id)
+        params.append(uuid.UUID(project_id))
     with _db() as db:
         rows = db.execute(
             f"""SELECT c.id,c.title,c.project_id,c.created_at,c.updated_at,
@@ -261,11 +263,11 @@ def create_project(name: str, *, owner_id: str) -> dict:
     clean = " ".join(name.strip().split())
     if not clean or len(clean) > 80:
         raise WorkspaceStoreError("Project name must be between 1 and 80 characters")
-    identifier = str(uuid.uuid4())
+    identifier = uuid.uuid4()
     with _db() as db:
         db.execute("INSERT INTO astra_projects(id,owner_id,name) VALUES(%s,%s,%s)",
                    (identifier, owner, clean))
-    return {"id": identifier, "name": clean}
+    return {"id": str(identifier), "name": clean}
 
 
 def list_projects(*, owner_id: str) -> list[dict]:
@@ -286,42 +288,46 @@ def rename_conversation(conversation_id: str, title: str, *, owner_id: str) -> b
     clean = " ".join(title.strip().split())
     if not clean or len(clean) > 80:
         raise WorkspaceStoreError("Conversation title must be between 1 and 80 characters")
+    conversation_uuid = uuid.UUID(conversation_id)
     with _db() as db:
         result = db.execute(
             "UPDATE astra_conversations SET title=%s,updated_at=NOW() WHERE id=%s AND owner_id=%s",
-            (clean, conversation_id, owner),
+            (clean, conversation_uuid, owner),
         )
     return result.rowcount > 0
 
 
 def move_conversation(conversation_id: str, project_id: str | None, *, owner_id: str) -> bool:
     owner = _owner(owner_id)
+    conversation_uuid = uuid.UUID(conversation_id)
+    project_uuid = uuid.UUID(project_id) if project_id else None
     with _db() as db:
         exists = db.execute(
             "SELECT 1 FROM astra_conversations WHERE id=%s AND owner_id=%s",
-            (conversation_id, owner),
+            (conversation_uuid, owner),
         ).fetchone()
         if not exists:
             return False
         if project_id and not db.execute(
-            "SELECT 1 FROM astra_projects WHERE id=%s AND owner_id=%s", (project_id, owner)
+            "SELECT 1 FROM astra_projects WHERE id=%s AND owner_id=%s", (project_uuid, owner)
         ).fetchone():
             raise WorkspaceStoreError("Project not found")
         db.execute(
             "UPDATE astra_conversations SET project_id=%s,updated_at=NOW() WHERE id=%s AND owner_id=%s",
-            (project_id, conversation_id, owner),
+            (project_uuid, conversation_uuid, owner),
         )
     return True
 
 
 def delete_project(project_id: str, *, owner_id: str) -> bool:
     owner = _owner(owner_id)
+    project_uuid = uuid.UUID(project_id)
     with _db() as db:
         db.execute(
             "UPDATE astra_conversations SET project_id=NULL,updated_at=NOW() WHERE project_id=%s AND owner_id=%s",
-            (project_id, owner),
+            (project_uuid, owner),
         )
-        result = db.execute("DELETE FROM astra_projects WHERE id=%s AND owner_id=%s", (project_id, owner))
+        result = db.execute("DELETE FROM astra_projects WHERE id=%s AND owner_id=%s", (project_uuid, owner))
     return result.rowcount > 0
 
 
@@ -330,14 +336,14 @@ def add_memory(content: str, *, owner_id: str) -> dict[str, str]:
     clean = content.strip()
     if not clean or len(clean) > 2000:
         raise WorkspaceStoreError("Memory content must contain 1 to 2000 characters")
-    identifier = str(uuid.uuid4())
+    identifier = uuid.uuid4()
     with _db() as db:
         count = db.execute("SELECT COUNT(*) AS count FROM astra_memories WHERE owner_id=%s", (owner,)).fetchone()["count"]
         if count >= 500:
             raise WorkspaceStoreError("Memory store is full (500 items). Delete old items first.")
         db.execute("INSERT INTO astra_memories(id,owner_id,content) VALUES(%s,%s,%s)",
                    (identifier, owner, clean))
-    return {"id": identifier, "content": clean}
+    return {"id": str(identifier), "content": clean}
 
 
 def list_memories(*, owner_id: str) -> list[dict[str, str]]:
@@ -352,15 +358,17 @@ def list_memories(*, owner_id: str) -> list[dict[str, str]]:
 
 def delete_memory(memory_id: str, *, owner_id: str) -> bool:
     owner = _owner(owner_id)
+    memory_uuid = uuid.UUID(memory_id)
     with _db() as db:
-        result = db.execute("DELETE FROM astra_memories WHERE id=%s AND owner_id=%s", (memory_id, owner))
+        result = db.execute("DELETE FROM astra_memories WHERE id=%s AND owner_id=%s", (memory_uuid, owner))
     return result.rowcount > 0
 
 
 def delete_conversation(conversation_id: str, *, owner_id: str) -> bool:
     owner = _owner(owner_id)
+    conversation_uuid = uuid.UUID(conversation_id)
     with _db() as db:
         result = db.execute(
-            "DELETE FROM astra_conversations WHERE id=%s AND owner_id=%s", (conversation_id, owner)
+            "DELETE FROM astra_conversations WHERE id=%s AND owner_id=%s", (conversation_uuid, owner)
         )
     return result.rowcount > 0
