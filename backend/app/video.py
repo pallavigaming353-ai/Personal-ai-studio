@@ -22,7 +22,8 @@ MAX_AUDIO_BYTES = 100 * 1024 * 1024
 MAX_VISUAL_FILES = 20
 MAX_VISUAL_BYTES = 15 * 1024 * 1024
 MAX_TOTAL_VISUAL_BYTES = 100 * 1024 * 1024
-ALLOWED_VISUAL_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
+ALLOWED_VISUAL_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".mp4", ".mov", ".m4v", ".webm"}
+VIDEO_VISUAL_SUFFIXES = {".mp4", ".mov", ".m4v", ".webm"}
 ALLOWED_AUDIO_SUFFIXES = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
 
 
@@ -267,12 +268,24 @@ def render_documentary_video(
             image_path = job_dir / f"visual_{scene_number:02d}{Path(name).suffix.lower()}"
             image_path.write_bytes(data)
             scene_duration = scene["end_seconds"] - scene["start_seconds"]
-            command.extend([
-                "-loop", "1", "-framerate", "30", "-t",
-                f"{scene_duration:.3f}", "-i", str(image_path),
-            ])
+            is_video_clip = image_path.suffix.lower() in VIDEO_VISUAL_SUFFIXES
+            if is_video_clip:
+                # Loop short source clips so the requested scene interval is always covered.
+                command.extend(["-stream_loop", "-1", "-i", str(image_path)])
+            else:
+                command.extend([
+                    "-loop", "1", "-framerate", "30", "-t",
+                    f"{scene_duration:.3f}", "-i", str(image_path),
+                ])
             label = f"scene{scene_number}"
-            if scene["motion"] == "static":
+            if is_video_clip:
+                visual_filter = (
+                    f"[{scene_number}:v:0]trim=duration={scene_duration:.3f},"
+                    f"setpts=PTS-STARTPTS,scale={width}:{height}:"
+                    f"force_original_aspect_ratio=increase,crop={width}:{height},"
+                    "fps=30,setsar=1"
+                )
+            elif scene["motion"] == "static":
                 visual_filter = (
                     f"scale={width}:{height}:force_original_aspect_ratio=increase,"
                     f"crop={width}:{height},fps=30,setsar=1,setpts=PTS-STARTPTS"
@@ -343,7 +356,10 @@ def render_documentary_video(
                     "boxborderw=18:shadowcolor=black@0.5:shadowx=2:shadowy=2"
                 )
             visual_filter += ",format=yuv420p,settb=AVTB"
-            filter_parts.append(f"[{scene_number}:v]{visual_filter}[{label}]")
+            if is_video_clip:
+                filter_parts.append(f"{visual_filter}[{label}]")
+            else:
+                filter_parts.append(f"[{scene_number}:v]{visual_filter}[{label}]")
             scene_labels.append(f"[{label}]")
         transitions = [scene.get("transition", "cut") for scene in timeline[1:]]
         if any(transition != "cut" for transition in transitions):
@@ -529,6 +545,7 @@ def render_documentary_video(
         "title": title,
         "frame_rate": 30,
         "visual_assets": len(visual_assets),
+        "video_clip_assets": sum(1 for _, name in visual_assets if Path(name).suffix.lower() in VIDEO_VISUAL_SUFFIXES),
         "scene_count": len(timeline),
         "scene_timeline": timeline,
         "audio_alignment": "silence_aware" if aligned_cut_count else "estimated_timing_fallback",
