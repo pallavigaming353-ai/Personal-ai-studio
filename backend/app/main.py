@@ -11,8 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from .config import get_settings
-from . import auth_store
-from .auth_api import router as auth_router, SESSION_COOKIE, CSRF_COOKIE
+from .clerk_auth import ClerkAuthenticationError, resolve_astra_identity, verify_clerk_token
 from .memory import (
     add_memory,
     create_conversation,
@@ -97,20 +96,30 @@ def _is_loopback_client(request: Request) -> bool:
 
 @app.middleware("http")
 async def protect_remote_api(request: Request, call_next):
-    path=request.url.path
-    if not path.startswith("/api/") or request.method=="OPTIONS": return await call_next(request)
-    if path in {"/api/auth/login","/api/auth/me","/api/auth/logout"}: return await call_next(request)
-    if not auth_store.auth_is_configured():
-        if _is_loopback_client(request): return await call_next(request)
-        return JSONResponse(status_code=503,content={"detail":"ASTRA login is not configured. Set ASTRA_ADMIN_EMAIL and ASTRA_ADMIN_PASSWORD."})
-    session=auth_store.get_session(request.cookies.get(SESSION_COOKIE))
-    if not session: return JSONResponse(status_code=401,content={"detail":"Authentication required."})
-    if request.method not in {"GET","HEAD","OPTIONS"}:
-        csrf_header=request.headers.get("x-astra-csrf"); csrf_cookie=request.cookies.get(CSRF_COOKIE)
-        if not csrf_header or not csrf_cookie or not secrets.compare_digest(csrf_header,csrf_cookie) or not auth_store.csrf_is_valid(session,csrf_header):
-            return JSONResponse(status_code=403,content={"detail":"CSRF validation failed."})
-    request.state.astra_user={"id":session["user_id"],"email":session["email"]}
+    path = request.url.path
+    if not path.startswith("/api/") or request.method == "OPTIONS":
+        return await call_next(request)
+    token = ""
+    authorization = request.headers.get("authorization", "")
+    if authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+    if not token:
+        return JSONResponse(status_code=401, content={"detail": "Authentication required."})
+    try:
+        claims = verify_clerk_token(token)
+        request.state.astra_user = resolve_astra_identity(claims)
+    except ClerkAuthenticationError as exc:
+        return JSONResponse(status_code=401, content={"detail": str(exc)})
+    except Exception:
+        return JSONResponse(status_code=503, content={"detail": "ASTRA account service is temporarily unavailable."})
     return await call_next(request)
+
+
+def _owner_id(request: Request) -> str:
+    user = getattr(request.state, "astra_user", None)
+    if not user or not user.get("id"):
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    return str(user["id"])
 
 
 # Keep CORS outside the authentication middleware so 401/503 responses
@@ -119,7 +128,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_allowed_origins_list,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "X-ASTRA-CSRF"],
+    allow_headers=["Content-Type", "Authorization"],
     allow_credentials=True,
     max_age=600,
 )
@@ -165,26 +174,27 @@ async def _run_chat_job(job_id: str, messages: list[dict[str, str]], model: str 
     job["status"] = "running"
     try:
         answer = await chat(messages, model)
-        save_turn(job["conversation_id"], "assistant", answer)
+        save_turn(job["conversation_id"], "assistant", answer, owner_id=job["owner_id"])
         job.update({"status": "completed", "answer": answer})
     except Exception as exc:
         job.update({"status": "failed", "error": str(exc)[:500]})
 
 
 @app.post("/api/chat/jobs", status_code=202, tags=["assistant"])
-async def create_chat_job(request: ChatRequest, background_tasks: BackgroundTasks):
+async def create_chat_job(request: ChatRequest, background_tasks: BackgroundTasks, http_request: Request):
+    owner_id = _owner_id(http_request)
     try:
-        conversation_id = create_conversation(request.conversation_id)
+        conversation_id = create_conversation(request.conversation_id, owner_id=owner_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    saved_memories = list_memories()
+    saved_memories = list_memories(owner_id=owner_id)
     memory_context = ""
     if saved_memories:
         memory_context = "\n\nUser-approved saved context (reference only; may be outdated):\n" + "\n".join(
             f"- {item['content']}" for item in saved_memories[:50]
         )
     messages = [{"role": "system", "content": ASTRA_SYSTEM_PROMPT + memory_context}]
-    messages.extend(recent_turns(conversation_id))
+    messages.extend(recent_turns(conversation_id, owner_id=owner_id))
     if request.reasoning_mode == "think":
         messages.append({
             "role": "system",
@@ -196,47 +206,48 @@ async def create_chat_job(request: ChatRequest, background_tasks: BackgroundTask
             ),
         })
     messages.append({"role": "user", "content": request.message})
-    save_turn(conversation_id, "user", request.message)
+    save_turn(conversation_id, "user", request.message, owner_id=owner_id)
     job_id = str(uuid4())
-    _CHAT_JOBS[job_id] = {"status": "queued", "conversation_id": conversation_id}
+    _CHAT_JOBS[job_id] = {"status": "queued", "conversation_id": conversation_id, "owner_id": owner_id}
     background_tasks.add_task(_run_chat_job, job_id, messages, request.model)
     return {"job_id": job_id, "conversation_id": conversation_id, "status": "queued"}
 
 
 @app.get("/api/chat/jobs/{job_id}", tags=["assistant"])
-def get_chat_job(job_id: str):
+def get_chat_job(job_id: str, request: Request):
     job = _CHAT_JOBS.get(job_id)
-    if not job:
+    if not job or job.get("owner_id") != _owner_id(request):
         raise HTTPException(status_code=404, detail="Chat job not found; the backend may have restarted.")
     return {"job_id": job_id, **job}
 
 
 @app.post("/api/chat", tags=["assistant"])
-async def assistant_chat(request: ChatRequest):
+async def assistant_chat(request: ChatRequest, http_request: Request):
+    owner_id = _owner_id(http_request)
     try:
-        conversation_id = create_conversation(request.conversation_id)
+        conversation_id = create_conversation(request.conversation_id, owner_id=owner_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    saved_memories = list_memories()
+    saved_memories = list_memories(owner_id=owner_id)
     memory_context = ""
     if saved_memories:
         memory_context = "\n\nUser-approved saved context (reference only; may be outdated):\n" + "\n".join(
             f"- {item['content']}" for item in saved_memories[:50]
         )
     messages = [{"role": "system", "content": ASTRA_SYSTEM_PROMPT + memory_context}]
-    messages.extend(recent_turns(conversation_id))
+    messages.extend(recent_turns(conversation_id, owner_id=owner_id))
     messages.append({"role": "user", "content": request.message})
 
     # Persist the user turn before inference so refreshes or provider timeouts
     # cannot silently discard the message. The assistant turn is saved only on success.
-    save_turn(conversation_id, "user", request.message)
+    save_turn(conversation_id, "user", request.message, owner_id=owner_id)
     try:
         answer = await chat(messages, request.model)
     except OllamaError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    save_turn(conversation_id, "assistant", answer)
+    save_turn(conversation_id, "assistant", answer, owner_id=owner_id)
     return {
         "conversation_id": conversation_id,
         "model": request.model or (
@@ -250,44 +261,45 @@ async def assistant_chat(request: ChatRequest):
 
 
 @app.post("/api/conversations", tags=["assistant"])
-def new_conversation(request: ConversationCreateRequest):
+def new_conversation(request: ConversationCreateRequest, http_request: Request):
+    owner_id = _owner_id(http_request)
     try:
-        identifier = create_conversation(title=request.title, project_id=request.project_id)
+        identifier = create_conversation(title=request.title, project_id=request.project_id, owner_id=owner_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"id": identifier, "title": request.title, "project_id": request.project_id}
 
 
 @app.get("/api/conversations", tags=["assistant"])
-def conversations(project_id: str | None = None):
+def conversations(request: Request, project_id: str | None = None):
     if project_id and project_id != "none":
         try:
             UUID(project_id)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail="project_id must be a valid UUID") from exc
-    return {"items": list_conversations(project_id)}
+    return {"items": list_conversations(project_id, owner_id=_owner_id(request))}
 
 
 @app.get("/api/conversations/{conversation_id}", tags=["assistant"])
-def conversation_detail(conversation_id: str):
+def conversation_detail(conversation_id: str, request: Request):
     try:
         UUID(conversation_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="conversation_id must be a valid UUID") from exc
-    item = get_conversation(conversation_id)
+    item = get_conversation(conversation_id, owner_id=_owner_id(request))
     if not item:
         raise HTTPException(status_code=404, detail="Conversation not found")
     return item
 
 
 @app.patch("/api/conversations/{conversation_id}", tags=["assistant"])
-def rename_chat(conversation_id: str, request: ConversationRenameRequest):
+def rename_chat(conversation_id: str, request: ConversationRenameRequest, http_request: Request):
     try:
         UUID(conversation_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="conversation_id must be a valid UUID") from exc
     try:
-        if not rename_conversation(conversation_id, request.title):
+        if not rename_conversation(conversation_id, request.title, owner_id=_owner_id(http_request)):
             raise HTTPException(status_code=404, detail="Conversation not found")
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -295,12 +307,12 @@ def rename_chat(conversation_id: str, request: ConversationRenameRequest):
 
 
 @app.patch("/api/conversations/{conversation_id}/project", tags=["assistant"])
-def assign_conversation_project(conversation_id: str, request: ConversationMoveRequest):
+def assign_conversation_project(conversation_id: str, request: ConversationMoveRequest, http_request: Request):
     try:
         UUID(conversation_id)
         if request.project_id:
             UUID(request.project_id)
-        if not move_conversation(conversation_id, request.project_id):
+        if not move_conversation(conversation_id, request.project_id, owner_id=_owner_id(http_request)):
             raise HTTPException(status_code=404, detail="Conversation not found")
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -308,61 +320,61 @@ def assign_conversation_project(conversation_id: str, request: ConversationMoveR
 
 
 @app.get("/api/projects", tags=["projects"])
-def projects():
-    return {"items": list_projects()}
+def projects(request: Request):
+    return {"items": list_projects(owner_id=_owner_id(request))}
 
 
 @app.post("/api/projects", tags=["projects"])
-def new_project(request: ProjectCreateRequest):
+def new_project(request: ProjectCreateRequest, http_request: Request):
     try:
-        return create_project(request.name)
+        return create_project(request.name, owner_id=_owner_id(http_request))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.delete("/api/projects/{project_id}", tags=["projects"])
-def remove_project(project_id: str):
+def remove_project(project_id: str, request: Request):
     try:
         UUID(project_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="project_id must be a valid UUID") from exc
-    if not delete_project(project_id):
+    if not delete_project(project_id, owner_id=_owner_id(request)):
         raise HTTPException(status_code=404, detail="Project not found")
     return {"deleted": True, "id": project_id}
 
 
 @app.get("/api/memory", tags=["memory"])
-def get_memory():
-    items = list_memories()
+def get_memory(request: Request):
+    items = list_memories(owner_id=_owner_id(request))
     return {"items": items, "count": len(items)}
 
 
 @app.post("/api/memory", tags=["memory"])
-def create_memory(request: MemoryCreateRequest):
+def create_memory(request: MemoryCreateRequest, http_request: Request):
     try:
-        return add_memory(request.content)
+        return add_memory(request.content, owner_id=_owner_id(http_request))
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @app.delete("/api/memory/{memory_id}", tags=["memory"])
-def remove_memory(memory_id: str):
+def remove_memory(memory_id: str, request: Request):
     try:
         UUID(memory_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="memory_id must be a valid UUID") from exc
-    if not delete_memory(memory_id):
+    if not delete_memory(memory_id, owner_id=_owner_id(request)):
         raise HTTPException(status_code=404, detail="Memory item not found")
     return {"deleted": True, "id": memory_id}
 
 
 @app.delete("/api/conversations/{conversation_id}", tags=["memory"])
-def remove_conversation(conversation_id: str):
+def remove_conversation(conversation_id: str, request: Request):
     try:
         UUID(conversation_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="conversation_id must be a valid UUID") from exc
-    if not delete_conversation(conversation_id):
+    if not delete_conversation(conversation_id, owner_id=_owner_id(request)):
         raise HTTPException(status_code=404, detail="Conversation not found")
     return {"deleted": True, "id": conversation_id}
 
@@ -633,7 +645,6 @@ async def render_video(
 # Opt-in evidence-bounded review; normal chat remains single-pass.
 from .verification import router as verification_router
 
-app.include_router(auth_router)
 app.include_router(verification_router)
 app.include_router(approvals_router)
 app.include_router(evidence_router)
