@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     model_repeat_penalty: float = Field(default=1.08, ge=0.5, le=2.0)
     workspace_dir: str = "../workspaces"
     native_model_dir: str = "../workspaces/astra-native"
+    database_url: str = ""
     astra_access_key: str = ""  # Deprecated; browser access uses server sessions.
     astra_admin_email: str = ""
     astra_admin_password: str = ""
@@ -45,6 +46,14 @@ class Settings(BaseSettings):
         if parsed.username or parsed.password or parsed.query or parsed.fragment:
             raise ValueError("Provider base URL cannot contain credentials, query, or fragment")
         return value.strip().rstrip("/")
+
+    @field_validator("database_url")
+    @classmethod
+    def validate_database_url(cls, value: str) -> str:
+        clean = value.strip()
+        if clean and not clean.startswith(("postgresql://", "postgres://")):
+            raise ValueError("DATABASE_URL must be a PostgreSQL connection URL")
+        return clean
 
     @field_validator("compatible_model", "ollama_model")
     @classmethod
