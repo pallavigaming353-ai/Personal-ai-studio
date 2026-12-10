@@ -151,7 +151,7 @@ def list_sources(*, owner_id: str, project_id: str | None = None) -> list[dict[s
         params.append(project)
     with _db() as db:
         rows = db.execute(
-            f"""SELECT id,owner_id,project_id,source_type,canonical_url,publisher,title,
+            f"""SELECT id,project_id,source_type,canonical_url,publisher,title,
                 content_sha256,published_at,accessed_at,provenance_note,created_at
                 FROM astra_evidence_sources WHERE {where} ORDER BY created_at DESC""",
             params,
@@ -175,6 +175,7 @@ def get_source(source_id: str, *, owner_id: str) -> dict[str, Any] | None:
     if not row:
         return None
     item = dict(row)
+    item.pop("owner_id", None)
     item["id"] = str(item["id"])
     item["project_id"] = str(item["project_id"]) if item["project_id"] else None
     item["inspection_status"] = "USER_SUPPLIED_CONTENT_NOT_AUTHENTICATED"
@@ -238,6 +239,7 @@ def list_claims(*, owner_id: str, project_id: str | None = None) -> list[dict[st
     result = []
     for row in rows:
         item = dict(row)
+        item.pop("owner_id", None)
         item["id"] = str(item["id"])
         item["project_id"] = str(item["project_id"]) if item["project_id"] else None
         item["source_ids"] = item.pop("source_ids_json")
@@ -270,6 +272,7 @@ def update_claim(claim_id: str, *, status: str, owner_id: str,
             (identifier, owner),
         ).fetchone()
     item = dict(result)
+    item.pop("owner_id", None)
     item["id"] = str(item["id"])
     item["project_id"] = str(item["project_id"]) if item["project_id"] else None
     item["source_ids"] = item.pop("source_ids_json")
