@@ -341,8 +341,8 @@ def _validate_path(path: str) -> str:
 
 
 def create_tool(connector_id: str, *, name: str, description: str,
-                method: str, path: str, input_schema: dict, read_only: bool = False) -> dict:
-    connector = _connector(connector_id)
+                method: str, path: str, input_schema: dict, owner_id: str, read_only: bool = False) -> dict:
+    connector = _connector(connector_id, owner_id=owner_id)
     if not connector:
         raise ConnectorStoreError("Connector not found.")
     clean_name = name.strip()
@@ -362,31 +362,35 @@ def create_tool(connector_id: str, *, name: str, description: str,
         raise ConnectorStoreError("Every path parameter must be declared as a required input_schema property.")
     if not isinstance(description, str) or not description.strip() or len(description) > 1000:
         raise ConnectorStoreError("Tool description must contain 1–1000 characters.")
-    identifier, now = str(uuid.uuid4()), _now()
+    identifier, now = uuid.uuid4(), datetime.now(timezone.utc)
     with _db() as db:
         try:
             db.execute(
-                """INSERT INTO connector_tools
-                (id,connector_id,name,description,method,path,input_schema_json,read_only,created_at)
-                VALUES (?,?,?,?,?,?,?,?,?)""",
-                (identifier, connector_id, clean_name, description.strip(), verb, clean_path,
-                 json.dumps(schema, separators=(",", ":"), ensure_ascii=False, allow_nan=False), int(read_only), now),
+                """INSERT INTO astra_connector_tools
+                (id,connector_id,owner_id,name,description,method,path,input_schema_json,read_only,created_at)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (identifier, uuid.UUID(connector_id), owner_id, clean_name, description.strip(),
+                 verb, clean_path, Jsonb(schema), read_only, now),
             )
-        except sqlite3.IntegrityError as exc:
+        except psycopg.errors.UniqueViolation as exc:
             raise ConnectorStoreError("A tool with this name already exists on the connector.") from exc
-    return {"id": identifier, "connector_id": connector_id, "name": clean_name,
+    return {"id": str(identifier), "connector_id": connector_id, "name": clean_name,
             "description": description.strip(), "method": verb, "path": clean_path,
             "input_schema": schema, "read_only": read_only, "approval_required": not read_only}
 
 
-def list_tools(connector_id: str) -> list[dict]:
+def list_tools(connector_id: str, *, owner_id: str) -> list[dict]:
+    try:
+        connector_uuid = uuid.UUID(connector_id)
+    except (ValueError, TypeError):
+        return []
     with _db() as db:
-        rows = db.execute("SELECT * FROM connector_tools WHERE connector_id=? ORDER BY name",
-                          (connector_id,)).fetchall()
+        rows = db.execute("SELECT * FROM astra_connector_tools WHERE connector_id=%s AND owner_id=%s ORDER BY name",
+                          (connector_uuid, owner_id)).fetchall()
     return [{
-        "id": row["id"], "connector_id": row["connector_id"], "name": row["name"],
+        "id": str(row["id"]), "connector_id": str(row["connector_id"]), "name": row["name"],
         "description": row["description"], "method": row["method"], "path": row["path"],
-        "input_schema": json.loads(row["input_schema_json"]),
+        "input_schema": row["input_schema_json"],
         "read_only": bool(row["read_only"]),
         "approval_required": not bool(row["read_only"]),
     } for row in rows]
