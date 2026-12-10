@@ -246,3 +246,57 @@ def test_preview_mode_renders_half_resolution_mp4(tmp_path, monkeypatch):
     assert output_path.exists()
     assert metadata["render_mode"] == "preview"
     assert metadata["resolution"] == "960x540"
+
+
+@pytest.mark.skipif(
+    not shutil.which("ffmpeg") or not shutil.which("ffprobe"),
+    reason="FFmpeg and FFprobe are required for the local renderer integration test.",
+)
+def test_video_clip_scene_renders_into_documentary(tmp_path, monkeypatch):
+    narration = tmp_path / "clip-narration.mp3"
+    audio_result = subprocess.run(
+        [
+            shutil.which("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "sine=frequency=620:duration=2",
+            "-codec:a", "libmp3lame", str(narration),
+        ],
+        capture_output=True, text=True, check=False, timeout=30,
+    )
+    assert audio_result.returncode == 0, audio_result.stderr
+
+    clip = tmp_path / "source-clip.mp4"
+    clip_result = subprocess.run(
+        [
+            shutil.which("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24:duration=1",
+            "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(clip),
+        ],
+        capture_output=True, text=True, check=False, timeout=30,
+    )
+    assert clip_result.returncode == 0, clip_result.stderr
+
+    monkeypatch.setattr(video, "VIDEO_JOBS_DIR", tmp_path / "video-clip-jobs")
+    output_path, metadata = video.render_documentary_video(
+        narration.read_bytes(),
+        narration.name,
+        "A moving source clip is used in this documentary scene.",
+        visuals=[(clip.read_bytes(), clip.name)],
+    )
+
+    assert output_path.exists()
+    assert output_path.stat().st_size > 0
+    assert metadata["visual_assets"] == 1
+    assert metadata["video_clip_assets"] == 1
+
+    probe = subprocess.run(
+        [
+            shutil.which("ffprobe"), "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "stream=width,height,codec_name",
+            "-of", "default=noprint_wrappers=1", str(output_path),
+        ],
+        capture_output=True, text=True, check=False, timeout=30,
+    )
+    assert probe.returncode == 0, probe.stderr
+    assert "width=1920" in probe.stdout
+    assert "height=1080" in probe.stdout
+    assert "codec_name=h264" in probe.stdout
