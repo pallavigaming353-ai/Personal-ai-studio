@@ -48,6 +48,12 @@ def test_workspace_records_are_isolated_between_owners(owners):
     assert memory.list_conversations(owner_id=owner_b) == []
     assert memory.list_memories(owner_id=owner_b) == []
     assert memory.get_conversation(conversation, owner_id=owner_b) is None
+    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+        with psycopg.connect(os.environ["ASTRA_TEST_DATABASE_URL"]) as db:
+            db.execute(
+                "INSERT INTO astra_turns(conversation_id,owner_id,role,content) VALUES(%s,%s,'user','cross-tenant write')",
+                (conversation, owner_b),
+            )
     assert memory.rename_conversation(conversation, "cross-tenant edit", owner_id=owner_b) is False
     assert memory.move_conversation(conversation, None, owner_id=owner_b) is False
     assert memory.delete_conversation(conversation, owner_id=owner_b) is False
