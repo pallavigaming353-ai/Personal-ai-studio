@@ -6,6 +6,7 @@ the browser; it derives the identity from a verified Clerk session JWT.
 from __future__ import annotations
 
 from functools import lru_cache
+import base64
 from typing import Any
 from uuid import uuid4
 
@@ -30,8 +31,17 @@ def verify_clerk_token(token: str) -> dict[str, Any]:
     settings = get_settings()
     issuer = settings.clerk_issuer.rstrip("/")
     jwks_url = settings.clerk_jwks_url.strip()
-    if not issuer or not jwks_url:
+    publishable_key = settings.clerk_publishable_key.strip()
+    if not issuer or not jwks_url or not publishable_key:
         raise ClerkAuthenticationError("Google sign-in is not configured on ASTRA.")
+    try:
+        encoded_domain = publishable_key.split("_", 2)[2]
+        padded_domain = encoded_domain + ("=" * (-len(encoded_domain) % 4))
+        publishable_domain = base64.b64decode(padded_domain).decode("utf-8").rstrip("$")
+    except Exception as exc:
+        raise ClerkAuthenticationError("ASTRA Clerk application configuration is invalid.") from exc
+    if issuer != "https://" + publishable_domain or jwks_url != issuer + "/.well-known/jwks.json":
+        raise ClerkAuthenticationError("ASTRA Clerk application configuration does not match.")
     if not token or len(token) > 16_384:
         raise ClerkAuthenticationError("Missing or invalid session token.")
     try:
