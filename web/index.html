@@ -699,7 +699,7 @@ async function refreshStatus(){
     const details=models.filter(m=>m.ready!==true).map(m=>(m.name||m.model)+': '+(m.detail||m.status||'not ready'));
     $('modelState').textContent=ready?readyNames.length+' available':'No active model ready';
     $('modelNote').textContent=providerLabel+(ready?' · configured':' · requires setup');
-    $('ollamaDetail').textContent=providerLabel+' · '+(allNames.length?allNames.join(', '):'No model listed');
+    const ollamaDetail=$('ollamaDetail');if(ollamaDetail)ollamaDetail.textContent=providerLabel+' · '+(allNames.length?allNames.join(', '):'No model listed');
     $('sideModel').textContent=ready?modelSummary:'Model setup required';
     $('sideRuntime').textContent=ready?'Configured':'Not ready';
     if($('assistantModelStatus'))$('assistantModelStatus').textContent=ready?providerLabel+' · '+modelSummary:(details.join(' | ')||d.status||'Model is not ready.');
@@ -720,7 +720,7 @@ async function refreshStatus(){
   }catch(e){
     models=[];ollamaOnline=false;
     $('modelState').textContent='Discovery unavailable';$('modelNote').textContent='Could not retrieve model configuration';
-    $('ollamaDetail').textContent=e.message;$('sideModel').textContent='Model discovery unavailable';$('sideRuntime').textContent='Offline';
+    const ollamaDetail=$('ollamaDetail');if(ollamaDetail)ollamaDetail.textContent=e.message;$('sideModel').textContent='Model discovery unavailable';$('sideRuntime').textContent='Offline';
     if($('assistantModelStatus'))$('assistantModelStatus').textContent=e.message;
     $('chatStatus').textContent='Model discovery failed: '+e.message;setDot('ollamaDot',false);setDot('sideDot',false);
     select.innerHTML='<option value="">Default configured model</option>';
@@ -1345,7 +1345,7 @@ async function bootAstraAuth(){
   if(typeof window.__internal_ClerkUICtor!=='function')throw new Error('Clerk sign-in interface did not load. The authentication UI bundle is missing or blocked.');
   await window.Clerk.load({ui:{ClerkUI:window.__internal_ClerkUICtor}});
   if(typeof window.Clerk.mountSignIn!=='function')throw new Error('Clerk loaded without its sign-in component. Check the Clerk UI bundle version.');
-  $('astraCreateAccount')?.addEventListener('click',()=>{mountAstraSignUp().catch(e=>{const el=$('authError');if(el)el.textContent='Account creation failed: '+(e?.message||'Please try again.');});});
+  $('astraCreateAccount')?.addEventListener('click',()=>{if(window.Clerk?.isSignedIn){const el=$('authError');if(el)el.textContent='An account is already signed in. Sign out from your ASTRA profile before creating a different account.';showAstraWorkspace();return;}mountAstraSignUp().catch(e=>{const el=$('authError');if(el)el.textContent='Account creation failed: '+(e?.message||'Please try again.');});});
   astraClerkReady=true;
   if(window.Clerk.isSignedIn)showAstraWorkspace();
   else{
