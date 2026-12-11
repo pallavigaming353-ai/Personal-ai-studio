@@ -38,7 +38,7 @@ The endpoint returns:
   - `EVIDENCE_BOUNDED_DRAFT_REQUIRES_HUMAN_REVIEW` — draft created using retrieved local excerpts.
   - `INVALID_CITATION_REFERENCES_REVIEW_REQUIRED` — the model used a citation label that was not in the retrieved source set; the invalid marker is removed.
 - `citation_validation`: checks whether citation labels exist in the retrieved source set. It does not validate factual entailment.
-- `sources`: source IDs, labels, metadata, content hashes and inspection status for the retrieved sources.
+- `sources`: source IDs, labels, metadata, content hashes, inspection status and the exact retrieved excerpts with offsets.
 - `human_reviewed_claims`: linked claims and their explicit human-review workflow statuses.
 - `contradictions_and_disputes`: linked claims explicitly marked `CONTRADICTED` or `DISPUTED`.
 - `unknowns_and_context_gaps`: linked claims marked `UNVERIFIED`, `CONTEXT_REQUIRED` or `STALE`.
@@ -70,3 +70,20 @@ The ASTRA benchmark includes explicit scenarios for:
 - rejecting citation labels that do not exist in the retrieved source set.
 
 The benchmark uses human review. Presence of benchmark cases is not a claim that a model checkpoint has passed them.
+
+## Local test command
+
+From the repository root on Windows PowerShell:
+
+```powershell
+Set-Location .\\backend
+python -m pytest -q tests/test_evidence_answer.py tests/test_evaluation.py tests/test_research.py
+```
+
+Run the full backend suite before merging:
+
+```powershell
+python -m pytest -q --tb=short -ra
+```
+
+These commands have not been executed by this change; run them in the project environment and review the actual output.
