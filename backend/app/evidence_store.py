@@ -336,8 +336,11 @@ def ingest_live_source(*, content: str, owner_id: str, canonical_url: str,
         ).fetchone()
         if existing and existing["content_sha256"] == digest:
             db.execute(
-                "UPDATE astra_evidence_sources SET accessed_at=%s,provenance_note=%s WHERE id=%s AND owner_id=%s",
-                (now, provenance, existing["id"], owner),
+                """UPDATE astra_evidence_sources
+                   SET publisher=%s,title=%s,published_at=COALESCE(%s,published_at),
+                       accessed_at=%s,provenance_note=%s
+                   WHERE id=%s AND owner_id=%s""",
+                (publisher, title, published_at, now, provenance, existing["id"], owner),
             )
             identifier = existing["id"]
             status = "reused"
