@@ -30,6 +30,7 @@ def transcribe_narration(audio_bytes: bytes, audio_name: str, language: str | No
         raise HTTPException(status_code=415, detail="Supported audio formats: MP3, WAV, M4A, AAC, OGG and FLAC.")
 
     try:
+        from faster_whisper import WhisperModel  # noqa: F401 - validate optional local runtime
     except ImportError as exc:
         raise HTTPException(
             status_code=503,
