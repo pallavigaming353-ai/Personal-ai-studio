@@ -143,7 +143,8 @@ def _request_once(url: str, accept: str = "text/html,application/xhtml+xml") -> 
     try:
         connection.putrequest("GET", path, skip_host=True, skip_accept_encoding=True)
         host_header = f"[{host}]" if ":" in host else host
-        if port not in {80, 443}:
+        default_port = 443 if scheme == "https" else 80
+        if port != default_port:
             host_header = f"{host_header}:{port}"
         connection.putheader("Host", host_header)
         connection.putheader("User-Agent", "ASTRAResearchBot/1.0 (+public-web-research)")
