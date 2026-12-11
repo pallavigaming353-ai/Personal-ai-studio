@@ -154,7 +154,7 @@ def _answer_prompt(question: str, evidence_context: str,
         f"linked sources: {', '.join(item['source_ids']) or 'none'}"
         for item in reviewed_claims
     ) or "No linked, human-reviewed claims were found."
-    discrepancy_context = "\\n".join(
+    discrepancy_context = "\n".join(
         f"- Sources {', '.join(item['source_labels'])}: {item['signals']} "
         f"(candidate only; {item['warning']})"
         for item in candidate_discrepancies
