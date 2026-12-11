@@ -35,6 +35,7 @@ The endpoint returns:
 - `answer`: evidence-bounded model draft. Factual sentences are instructed to cite retrieved labels such as `[S1]`.
 - `status`: one of:
   - `INSUFFICIENT_LOCAL_EVIDENCE` — no matching local source was found; the model is not called.
+  - `EVIDENCE_AVAILABLE_MODEL_UNAVAILABLE` — sources were retrieved, but the configured model could not generate a synthesis; excerpts are returned without a generated answer.
   - `EVIDENCE_BOUNDED_DRAFT_REQUIRES_HUMAN_REVIEW` — draft created using retrieved local excerpts.
   - `INVALID_CITATION_REFERENCES_REVIEW_REQUIRED` — the model used a citation label that was not in the retrieved source set; the invalid marker is removed.
 - `citation_validation`: checks whether citation labels exist in the retrieved source set. It does not validate factual entailment.
