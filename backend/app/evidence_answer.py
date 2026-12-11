@@ -352,6 +352,8 @@ async def create_evidence_grounded_answer(
         "research_diagnostics": {
             "discovered_source_count": research.get("discovered_source_count", 0),
             "ingested_source_count": research.get("ingested_source_count", 0),
+            "updated_source_count": research.get("updated_source_count", 0),
+            "reused_source_count": research.get("reused_source_count", 0),
             "provider_diagnostics": research.get("provider_diagnostics", []),
             "fetch_failures": research.get("fetch_failures", []),
         },
