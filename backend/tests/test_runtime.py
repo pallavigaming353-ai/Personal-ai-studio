@@ -421,3 +421,38 @@ def test_native_model_directory_can_be_configured_by_environment(monkeypatch, tm
     monkeypatch.setenv("ASTRA_NATIVE_MODEL_DIR", str(tmp_path / "native-checkpoint"))
     settings = Settings(_env_file=None)
     assert settings.native_model_dir == str(tmp_path / "native-checkpoint")
+
+
+def test_live_provider_probe_reports_missing_compatible_credentials(monkeypatch):
+    monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
+        compatible_api_key="", compatible_model="free-test-model",
+    ))
+    result = asyncio.run(runtime.test_provider("openai_compatible"))
+    assert result["ok"] is False
+    assert result["status"] == "credentials_missing"
+    assert "COMPATIBLE_API_KEY" in result["detail"]
+
+
+def test_live_provider_probe_reports_missing_native_checkpoint(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
+        native_model_dir=str(tmp_path),
+    ))
+    result = asyncio.run(runtime.test_provider("astra_native"))
+    assert result["ok"] is False
+    assert result["trained"] is False
+    assert result["status"] == "checkpoint_missing"
+
+
+def test_live_provider_probe_executes_ollama_inference(monkeypatch):
+    async def fake_chat(messages, model=None):
+        assert messages[0]["content"] == "Reply with exactly: ASTRA_PROVIDER_OK"
+        assert model == "qwen2.5:3b"
+        return "ASTRA_PROVIDER_OK"
+    monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
+        ollama_model="qwen2.5:3b",
+    ))
+    monkeypatch.setattr(runtime, "ollama_chat", fake_chat)
+    result = asyncio.run(runtime.test_provider("ollama"))
+    assert result["ok"] is True
+    assert result["status"] == "passed"
+    assert result["response_preview"] == "ASTRA_PROVIDER_OK"
