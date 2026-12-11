@@ -998,17 +998,17 @@ async function runAutoDocumentary(button){
   const audio=$('narrationFile').files[0],prompt=$('autoDocumentaryPrompt').value.trim();
   if(!audio){$('videoStatus').textContent='Choose your narration audio first.';return}
   if(!prompt){$('videoStatus').textContent='Enter a documentary prompt first.';return}
-  const form=new FormData();form.append('audio',audio);form.append('prompt',prompt);form.append('title',$('videoTitle').value.trim()||'ASTRA Documentary');form.append('aspect_ratio',$('videoAspect').value);form.append('caption_style',$('captionStyle').value);
+  const form=new FormData();form.append('audio',audio);form.append('prompt',prompt);form.append('script',$('videoScript').value.trim());form.append('title',$('videoTitle').value.trim()||'ASTRA Documentary');form.append('aspect_ratio',$('videoAspect').value);form.append('caption_style',$('captionStyle').value);
   if($('autoAudioLanguage').value)form.append('language',$('autoAudioLanguage').value);
   button.disabled=true;$('renderVideo').disabled=true;$('previewVideo').disabled=true;$('videoDownload').hidden=true;
-  $('videoStatus').textContent='ASTRA is transcribing your narration locally and planning documentary scenes…';
+  $('videoStatus').textContent=$('videoScript').value.trim()?'ASTRA is using your supplied narration script and planning documentary scenes…':'ASTRA is transcribing your narration and planning documentary scenes…';
   try{
     const response=await apiFetch('/api/documentary/auto-generate',{method:'POST',body:form});
     if(!response.ok){let data={};try{data=await response.json()}catch{}throw new Error(data.detail||'Could not start automatic generation ('+response.status+')')}
     const queued=await response.json(),jobId=queued.job_id;
     if(!jobId)throw new Error('Backend did not return a render job ID.');
     $('cancelVideoRender').hidden=false;$('cancelVideoRender').disabled=false;$('cancelVideoRender').dataset.jobId=jobId;
-    $('videoStatus').textContent='Audio transcribed · '+(queued.transcription?.word_count||0)+' words · '+(queued.scene_count||0)+' scenes planned · rendering…';
+    $('videoStatus').textContent='Narration ready · '+(queued.transcription?.word_count||0)+' words · '+(queued.scene_count||0)+' scenes planned · rendering…';
     let result=null;
     for(let attempt=0;attempt<3600;attempt++){
       await new Promise(resolve=>setTimeout(resolve,2000));
