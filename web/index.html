@@ -614,7 +614,10 @@ async function request(path,body,method){const headers=body?{'Content-Type':'app
 
 function renderEvidenceTestResult(data){
   const target=$('evidenceTestResult');target.replaceChildren();
-  const status=document.createElement('div');status.className='notice';status.textContent='Status: '+(data.status||'UNKNOWN')+' · Sources retrieved: '+(data.retrieval?.source_count??data.sources?.length??0);target.append(status);
+  const status=document.createElement('div');status.className='notice';status.textContent='Answer: '+(data.status||'UNKNOWN')+' · Research: '+(data.research_status||'not reported')+' · Evidence sources: '+(data.retrieval?.source_count??data.sources?.length??0)+' · Newly ingested: '+(data.research_diagnostics?.ingested_source_count??0);target.append(status);
+  const diagnostics=data.research_diagnostics||{};
+  if(diagnostics.provider_diagnostics?.length){const providerLine=document.createElement('p');providerLine.className='form-note';providerLine.textContent='Search providers: '+diagnostics.provider_diagnostics.map(item=>item.provider+': '+item.status+(item.result_count!==undefined?' ('+item.result_count+' results)':'')).join(' · ');target.append(providerLine)}
+  if(diagnostics.fetch_failures?.length){const fetchLine=document.createElement('p');fetchLine.className='form-note';fetchLine.textContent='Fetch failures: '+diagnostics.fetch_failures.length+' page(s) could not be safely retrieved.';target.append(fetchLine)}
   const answer=document.createElement('div');answer.className='output';answer.style.minHeight='0';answer.textContent=data.answer||'No answer text returned.';target.append(answer);
   if(data.sources?.length){
     const heading=document.createElement('strong');heading.textContent='Retrieved source excerpts';target.append(heading);
@@ -622,7 +625,8 @@ function renderEvidenceTestResult(data){
       const card=document.createElement('div');card.className='system-item';
       const title=document.createElement('strong');title.textContent=(source.label||'Source')+' · '+(source.title||source.source_id||'Untitled source');
       card.append(title);
-      const metadata=document.createElement('p');metadata.style.cssText='font-size:10px;color:var(--muted);overflow-wrap:anywhere;margin:5px 0 0';metadata.textContent=[source.publisher,source.inspection_status,source.canonical_url].filter(Boolean).join(' · ');card.append(metadata);
+      const metadata=document.createElement('p');metadata.style.cssText='font-size:10px;color:var(--muted);overflow-wrap:anywhere;margin:5px 0 0';metadata.textContent=[source.publisher,source.inspection_status,source.published_at?'Published '+source.published_at:'',source.retrieved_at?'Retrieved '+source.retrieved_at:'',source.freshness_status?'Freshness '+source.freshness_status:''].filter(Boolean).join(' · ');card.append(metadata);
+      if(source.canonical_url){try{const parsed=new URL(source.canonical_url);if(['http:','https:'].includes(parsed.protocol)){const link=document.createElement('a');link.href=parsed.href;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open original source';link.style.cssText='display:inline-block;margin-top:7px;font-size:12px;color:var(--gold)';card.append(link)}}catch{}}
       const excerpts=source.retrieved_excerpts||[];
       if(excerpts.length){for(const item of excerpts){const excerpt=document.createElement('p');excerpt.style.cssText='font-size:12px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0';excerpt.textContent='Excerpt '+(item.start_offset??'?')+'–'+(item.end_offset??'?')+': '+(item.text||'');card.append(excerpt)}}else{const excerpt=document.createElement('p');excerpt.style.cssText='font-size:12px;color:var(--muted);margin:8px 0 0';excerpt.textContent='No matching excerpt was returned.';card.append(excerpt)}
       target.append(card);
