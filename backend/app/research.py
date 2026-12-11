@@ -113,11 +113,18 @@ def search_local_evidence(question: str, project_id: str | None = None,
             denom = tf + 1.2 * (1 - 0.75 + 0.75 * item["doc_len"] / avg_len)
             score += idf * (tf * 2.2 / denom)
         source = item["source"]
+        is_live = source.get("source_type") == "url" and str(source.get("provenance_note") or "").startswith("ASTRA_LIVE_RESEARCH;")
         ranked.append({
             "source_id": source["id"], "title": source.get("title"),
             "publisher": source.get("publisher"), "canonical_url": source.get("canonical_url"),
             "content_sha256": source.get("content_sha256"),
-            "inspection_status": "USER_SUPPLIED_CONTENT_NOT_AUTHENTICATED",
+            "published_at": source.get("published_at"),
+            "retrieved_at": source.get("accessed_at"),
+            "source_type": source.get("source_type"),
+            "inspection_status": (
+                "LIVE_WEB_CONTENT_RETRIEVED_SOURCE_IDENTITY_NOT_AUTHENTICATED"
+                if is_live else "USER_SUPPLIED_CONTENT_NOT_AUTHENTICATED"
+            ),
             "matched_terms": item["matched"], "match_count": len(item["matched"]),
             "retrieval_score": round(score, 6),
             "snippets": _snippets(item["content"], item["matched"]),
