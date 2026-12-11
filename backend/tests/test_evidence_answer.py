@@ -122,3 +122,31 @@ def test_source_context_does_not_promote_user_supplied_metadata_to_authenticatio
     assert "[S1]" in context
     assert "untrusted data" in context.lower()
     assert references[0]["inspection_status"] == "USER_SUPPLIED_CONTENT_NOT_AUTHENTICATED"
+
+
+
+def test_cross_source_numeric_difference_is_only_a_candidate_discrepancy():
+    references = [
+        {
+            "label": "S1",
+            "retrieved_excerpts": [{
+                "text": "The incident report date was 12 March.",
+                "matched_terms": ["incident", "report", "date"],
+            }],
+        },
+        {
+            "label": "S2",
+            "retrieved_excerpts": [{
+                "text": "The incident report date was 14 March.",
+                "matched_terms": ["incident", "report", "date"],
+            }],
+        },
+    ]
+
+    result = evidence_answer._detect_candidate_discrepancies(references)
+
+    assert len(result) == 1
+    assert result[0]["status"] == "POTENTIAL_DISCREPANCY_REQUIRES_HUMAN_REVIEW"
+    assert result[0]["source_labels"] == ["S1", "S2"]
+    assert result[0]["signals"][0]["type"] == "DIFFERENT_NUMERIC_VALUES"
+    assert "not a contradiction finding" in result[0]["warning"]
