@@ -1341,11 +1341,26 @@ async function bootAstraAuth(){
   await loadClerkScript('https://'+domain+'/npm/@clerk/ui@1/dist/ui.browser.js');
   await loadClerkScript('https://'+domain+'/npm/@clerk/clerk-js@6/dist/clerk.browser.js',{'data-clerk-publishable-key':ASTRA_CLERK_PUBLISHABLE_KEY});
   if(!window.Clerk)throw new Error('Clerk SDK did not initialize.');
+  if(typeof window.__internal_ClerkUICtor!=='function')throw new Error('Clerk sign-in interface did not load. The authentication UI bundle is missing or blocked.');
   await window.Clerk.load({ui:{ClerkUI:window.__internal_ClerkUICtor}});
-   $('astraCreateAccount')?.addEventListener('click',()=>{mountAstraSignUp().catch(e=>{const el=$('authError');if(el)el.textContent='Account creation failed: '+(e?.message||'Please try again.');});});
+  if(typeof window.Clerk.mountSignIn!=='function')throw new Error('Clerk loaded without its sign-in component. Check the Clerk UI bundle version.');
+  $('astraCreateAccount')?.addEventListener('click',()=>{mountAstraSignUp().catch(e=>{const el=$('authError');if(el)el.textContent='Account creation failed: '+(e?.message||'Please try again.');});});
   astraClerkReady=true;
   if(window.Clerk.isSignedIn)showAstraWorkspace();
-  else{show();await mountAstraSignIn()}
+  else{
+   show();
+   await mountAstraSignIn();
+   // Detect a silent mount failure instead of leaving users on an empty sign-in shell.
+   await new Promise(resolve=>setTimeout(resolve,1200));
+   const mount=$('clerkSignIn');
+   if(!mount?.childElementCount){
+    if(typeof window.Clerk.openSignIn==='function'){
+     window.Clerk.openSignIn({appearance:astraAuthAppearance,signUpUrl:window.location.href,forceRedirectUrl:window.location.href,transferable:true});
+    }else{
+     throw new Error('Clerk loaded, but the sign-in form did not render. Try allowing cross-site tracking for this site or opening it in Safari.');
+    }
+   }
+  }
   window.Clerk.addListener(({session})=>{
    if(session)showAstraWorkspace();
    else{show();mountAstraSignIn().catch(e=>{const el=$('authError');if(el)el.textContent='Secure sign-in failed: '+(e?.message||'Please refresh and try again.');})}
