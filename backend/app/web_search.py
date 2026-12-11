@@ -7,13 +7,26 @@ from __future__ import annotations
 
 import os
 import re
+import time
+import threading
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import Protocol
-from urllib.parse import urlencode, urlsplit, urlunsplit
-from datetime import datetime, timezone
+from urllib.parse import urljoin, urlsplit
 
-from .web_fetch import FetchRejected, _request_once
+from .web_fetch import FetchRejected, _request_once, validate_public_url
+
+_PROVIDER_LOCK = threading.Lock()
+_PROVIDER_LAST_CALL: dict[str, float] = {}
+
+
+def _pace_provider(name: str, minimum_interval: float = 0.5) -> None:
+    with _PROVIDER_LOCK:
+        now = time.monotonic()
+        wait = minimum_interval - (now - _PROVIDER_LAST_CALL.get(name, 0.0))
+        if wait > 0:
+            time.sleep(wait)
+        _PROVIDER_LAST_CALL[name] = time.monotonic()
 
 
 @dataclass
@@ -49,19 +62,35 @@ class SearXNGProvider:
     def search(self, query: str, limit: int = 8) -> list[SearchHit]:
         # The endpoint is an administrator-configured service, not a user URL.
         import httpx
-        try:
-            response = httpx.get(
-                self.base_url + "/search",
-                params={"q": query, "format": "json", "language": "all"},
-                timeout=8.0,
-                follow_redirects=False,
-                trust_env=False,
-                headers={"User-Agent": "ASTRAResearch/1.0"},
-            )
-            response.raise_for_status()
-            payload = response.json()
-        except (httpx.HTTPError, ValueError) as exc:
-            raise SearchUnavailable("Configured SearXNG search service is unavailable.") from exc
+        payload = None
+        last_error = None
+        for attempt in range(2):
+            try:
+                _pace_provider(self.name)
+                response = httpx.get(
+                    self.base_url + "/search",
+                    params={"q": query, "format": "json", "language": "all"},
+                    timeout=8.0,
+                    follow_redirects=False,
+                    trust_env=False,
+                    headers={"User-Agent": "ASTRAResearch/1.0"},
+                )
+                if response.status_code == 429 or response.status_code >= 500:
+                    if attempt == 0:
+                        time.sleep(0.5)
+                        continue
+                response.raise_for_status()
+                if len(response.content) > 1_000_000:
+                    raise SearchUnavailable("Search provider response exceeded the 1 MB limit.")
+                payload = response.json()
+                break
+            except (httpx.HTTPError, ValueError) as exc:
+                last_error = exc
+                if attempt == 0:
+                    time.sleep(0.25)
+                    continue
+        if payload is None:
+            raise SearchUnavailable("Configured SearXNG search service is unavailable.") from last_error
         hits = []
         for item in payload.get("results", [])[:limit]:
             url = item.get("url")
@@ -94,7 +123,16 @@ class RSSFeedProvider:
         hits: list[SearchHit] = []
         for feed_url in self.feed_urls[:20]:
             try:
-                status, headers, body, final_url = _request_once(feed_url)
+                current_url = feed_url
+                for redirect_index in range(4):
+                    status, headers, body, final_url = _request_once(current_url)
+                    if status not in {301, 302, 303, 307, 308}:
+                        break
+                    location = headers.get("location")
+                    if not location:
+                        raise FetchRejected("RSS feed redirect had no destination.")
+                    current_url = urljoin(current_url, location)
+                    validate_public_url(current_url)
                 content_type = headers.get("content-type", "").split(";", 1)[0].strip().lower()
                 if status < 200 or status >= 300 or content_type not in {
                     "application/rss+xml", "application/atom+xml", "application/xml", "text/xml"
@@ -147,7 +185,10 @@ def configured_providers() -> list[SearchProvider]:
 
 
 def discover(query: str, limit: int = 8) -> tuple[list[SearchHit], list[dict]]:
-    providers = configured_providers()
+    try:
+        providers = configured_providers()
+    except ValueError as exc:
+        raise SearchUnavailable("Live search provider configuration is invalid.") from exc
     if not providers:
         raise SearchUnavailable(
             "No live search provider is configured. Set ASTRA_SEARXNG_URL to an administrator-managed "
