@@ -24,3 +24,8 @@ def research(request: ResearchRequest, http_request: Request):
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        # Database and provider internals are logged server-side; do not expose them.
+        import logging
+        logging.getLogger(__name__).exception("ASTRA research execution failed")
+        raise HTTPException(status_code=503, detail="Live research is temporarily unavailable. Check service configuration and storage health.") from exc
