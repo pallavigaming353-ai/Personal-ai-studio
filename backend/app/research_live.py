@@ -3,11 +3,42 @@ from __future__ import annotations
 
 from typing import Any
 from http.client import HTTPException as HTTPProtocolError
+import threading
+import time
+from collections import defaultdict, deque
 
 from .evidence_store import ingest_live_source
 from .research import plan_research, search_local_evidence
 from .web_fetch import FetchRejected, fetch_and_extract, validate_public_url
 from .web_search import SearchUnavailable, discover
+
+
+class ResearchRateLimited(RuntimeError):
+    def __init__(self, retry_after: int):
+        self.retry_after = retry_after
+        super().__init__("ASTRA research request limit reached.")
+
+
+_RATE_LOCK = threading.Lock()
+_RATE_REQUESTS: dict[str, deque[float]] = defaultdict(deque)
+_RATE_WINDOW_SECONDS = 60
+_RATE_MAX_REQUESTS = 6
+
+
+def enforce_research_rate_limit(owner_id: str) -> None:
+    now = time.monotonic()
+    with _RATE_LOCK:
+        requests = _RATE_REQUESTS[owner_id]
+        while requests and now - requests[0] >= _RATE_WINDOW_SECONDS:
+            requests.popleft()
+        if len(requests) >= _RATE_MAX_REQUESTS:
+            retry_after = max(1, int(_RATE_WINDOW_SECONDS - (now - requests[0])))
+            raise ResearchRateLimited(retry_after)
+        requests.append(now)
+        if len(_RATE_REQUESTS) > 10000:
+            for key in list(_RATE_REQUESTS)[:1000]:
+                if not _RATE_REQUESTS[key]:
+                    _RATE_REQUESTS.pop(key, None)
 
 
 def run_live_research(question: str, project_id: str | None = None,
