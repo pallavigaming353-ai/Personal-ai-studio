@@ -1396,7 +1396,8 @@ function addLogoutControl(){
   host.appendChild(button);
  }
 }
-bootAstraAuth();
+window.bootAstraAuth=bootAstraAuth;
+window.bootAstraAuth();
 
 </script>
 <script>
@@ -1407,14 +1408,24 @@ bootAstraAuth();
   const gate=document.getElementById('authGate');
   if(gate){gate.hidden=false;document.body.style.overflow='hidden'}
  };
+ let scriptError='';
+ window.addEventListener('error',event=>{
+  if(event.message)scriptError=event.message+' (line '+(event.lineno||'?')+')';
+ },true);
+ window.addEventListener('unhandledrejection',event=>{
+  const reason=event.reason;
+  showStartupError('ASTRA startup rejected: '+(reason?.message||String(reason||'Unknown JavaScript error')));
+ });
  window.addEventListener('load',()=>{
   window.setTimeout(()=>{
    if(window.__astraAuthBootStarted)return;
-   if(typeof window.bootAstraAuth==='function'){
-    showStartupError('ASTRA detected an interrupted startup and is retrying secure sign-in…');
+   if(scriptError){
+    showStartupError('ASTRA JavaScript startup error: '+scriptError+'. Please report this message.');
+   }else if(typeof window.bootAstraAuth==='function'){
+    showStartupError('ASTRA is retrying secure sign-in initialization…');
     window.bootAstraAuth().catch(error=>showStartupError('Secure sign-in could not start: '+(error?.message||'Please reload the page.')));
    }else{
-    showStartupError('ASTRA startup script did not initialize. Reload this page; if the problem continues, report this message to support.');
+    showStartupError('ASTRA main script did not expose its startup function. A script parsing or execution error is likely; reload once and report this message if it persists.');
    }
   },0);
  },{once:true});
