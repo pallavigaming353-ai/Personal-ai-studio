@@ -130,14 +130,14 @@ def test_cross_source_numeric_difference_is_only_a_candidate_discrepancy():
         {
             "label": "S1",
             "retrieved_excerpts": [{
-                "text": "The incident report date was 12 March.",
+                "text": "The incident report date was 12 March 2026.",
                 "matched_terms": ["incident", "report", "date"],
             }],
         },
         {
             "label": "S2",
             "retrieved_excerpts": [{
-                "text": "The incident report date was 14 March.",
+                "text": "The incident report date was 14 March 2026.",
                 "matched_terms": ["incident", "report", "date"],
             }],
         },
@@ -149,6 +149,8 @@ def test_cross_source_numeric_difference_is_only_a_candidate_discrepancy():
     assert result[0]["status"] == "POTENTIAL_DISCREPANCY_REQUIRES_HUMAN_REVIEW"
     assert result[0]["source_labels"] == ["S1", "S2"]
     assert result[0]["signals"][0]["type"] == "DIFFERENT_NUMERIC_VALUES"
+    assert result[0]["signals"][0]["left_values"] == ["12"]
+    assert result[0]["signals"][0]["right_values"] == ["14"]
     assert "not a contradiction finding" in result[0]["warning"]
 
 
