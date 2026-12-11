@@ -109,7 +109,7 @@ class _ReadableHTML(HTMLParser):
         if tag == "meta":
             key = (values.get("property") or values.get("name") or "").lower()
             value = values.get("content", "").strip()
-            if key and value and len(value) <= 2000:
+            if key and value and len(value) <= 500 and len(self.meta) < 30:
                 self.meta[key] = value
         if tag == "link" and "canonical" in (values.get("rel") or "").lower():
             self.canonical = values.get("href")
@@ -192,7 +192,8 @@ def fetch_and_extract(url: str) -> dict[str, Any]:
             raise FetchRejected("The webpage contained too little readable text to use as evidence.")
         import hashlib
         from urllib.parse import urlsplit as _split
-        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        extracted_content = text[:100000]
+        digest = hashlib.sha256(extracted_content.encode("utf-8")).hexdigest()
         canonical = urljoin(fetched_url, parser.canonical) if parser.canonical else fetched_url
         try:
             _, _, canonical_host, _ = validate_public_url(canonical)
@@ -211,7 +212,7 @@ def fetch_and_extract(url: str) -> dict[str, Any]:
             "title": " ".join(parser.title_parts)[:500] or parser.meta.get("og:title") or None,
             "published_at": published,
             "retrieved_at": datetime.now(timezone.utc).isoformat(),
-            "content": text[:100000],
+            "content": extracted_content,
             "content_sha256": digest,
             "content_type": content_type,
             "extraction_status": "EXTRACTED",
