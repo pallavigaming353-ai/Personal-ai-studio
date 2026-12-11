@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .evidence_store import list_claims
 from .ollama import OllamaError
 from .research import run_research
+from .research_live import ResearchRateLimited, enforce_research_rate_limit
 from .runtime import chat
 
 router = APIRouter(prefix="/api/research", tags=["evidence-grounded-answers"])
@@ -387,14 +388,21 @@ async def create_evidence_grounded_answer(
 
 @router.post("/answer")
 async def evidence_grounded_answer(request: EvidenceAnswerRequest, http_request: Request):
+    owner_id = http_request.state.astra_user["id"]
     try:
+        enforce_research_rate_limit(owner_id)
         return await create_evidence_grounded_answer(
             request.question,
-            owner_id=http_request.state.astra_user["id"],
+            owner_id=owner_id,
             project_id=request.project_id,
             source_limit=request.source_limit,
             model=request.model,
         )
+    except ResearchRateLimited as exc:
+        raise HTTPException(
+            status_code=429, detail="Research request limit reached. Retry shortly.",
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
     except OllamaError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:
