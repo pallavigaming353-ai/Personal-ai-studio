@@ -328,3 +328,54 @@ def test_native_checkpoint_inspection_validates_astra_bpe_artifact(tmp_path):
     result = native_model.inspect_native_checkpoint(tmp_path)
     assert result["ready"] is True
     assert result["status"] == "checkpoint_present"
+
+
+def test_model_hub_lists_native_and_unconfigured_provider_choices(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
+        model_provider="astra_native",
+        native_model_dir=str(tmp_path),
+        compatible_api_key="",
+        compatible_model="configured-cloud-model",
+        ollama_model="qwen2.5:3b",
+    ))
+    result = asyncio.run(runtime.list_models())
+    by_provider = {item["provider"]: item for item in result["models"]}
+    assert result["provider"] == "astra_native"
+    assert result["ready"] is False
+    assert by_provider["astra_native"]["status"] == "checkpoint_missing"
+    assert by_provider["openai_compatible"]["ready"] is False
+    assert by_provider["openai_compatible"]["status"] == "provider_not_configured"
+    assert by_provider["ollama"]["ready"] is False
+    assert by_provider["ollama"]["status"] == "provider_not_selected"
+
+
+def test_model_hub_marks_cloud_ready_only_when_selected_and_key_exists(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
+        model_provider="openai_compatible",
+        native_model_dir=str(tmp_path),
+        compatible_api_key="test-secret",
+        compatible_model="free-model-id",
+    ))
+    result = asyncio.run(runtime.list_models())
+    cloud = next(item for item in result["models"] if item["provider"] == "openai_compatible")
+    assert cloud["model"] == "free-model-id"
+    assert cloud["ready"] is True
+    assert cloud["status"] == "configured"
+    assert "test-secret" not in str(result)
+
+
+def test_model_hub_reports_ollama_missing_configured_model(monkeypatch, tmp_path):
+    async def fake_list_models():
+        return {"models": [{"name": "other-model:latest"}]}
+    monkeypatch.setattr(runtime, "ollama_list_models", fake_list_models)
+    monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
+        model_provider="ollama",
+        native_model_dir=str(tmp_path),
+        ollama_model="qwen2.5:3b",
+        compatible_api_key="",
+        compatible_model="cloud-model",
+    ))
+    result = asyncio.run(runtime.list_models())
+    ollama = next(item for item in result["models"] if item["provider"] == "ollama")
+    assert ollama["ready"] is False
+    assert ollama["status"] == "model_not_installed"
