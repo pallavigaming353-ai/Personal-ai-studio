@@ -62,6 +62,9 @@ def _build_source_context(sources: list[dict[str, Any]]) -> tuple[str, list[dict
             "publisher": source.get("publisher"),
             "canonical_url": source.get("canonical_url"),
             "content_sha256": source.get("content_sha256"),
+            "published_at": source.get("published_at"),
+            "retrieved_at": source.get("retrieved_at"),
+            "source_type": source.get("source_type"),
             "inspection_status": source.get("inspection_status"),
             "retrieval_score": source.get("retrieval_score"),
             "retrieved_excerpts": [
@@ -172,13 +175,13 @@ REQUIRED RULES:
    Only labels listed below are valid. Never create a new label.
 4. A citation proves only that an excerpt was retrieved; it does NOT prove the publisher's
    identity, source authenticity, completeness, or that the excerpt independently corroborates
-   the claim.
+   the claim. Live fetching does not authenticate the publisher.
 5. Separate directly supported observations from inference. Mark inference explicitly.
 6. If the excerpts do not answer a point, say "Not established by the supplied evidence."
 7. If the supplied material conflicts, describe the conflict and cite both sides.
 8. Treat human review statuses as workflow metadata, not as proof that a source is authentic.
-9. Do not state that a claim is independently verified. This endpoint performs no live web
-   retrieval, source authentication, or independent corroboration.
+9. Do not state that a claim is independently verified. Live source retrieval is not source
+   authentication, factual verification, or independent corroboration.
 10. Candidate discrepancy signals are weak triage hints, not confirmed contradictions.
     Do not describe them as facts or conflicts unless the excerpt content itself establishes that.
 11. Keep the answer concise and use these headings:
@@ -220,14 +223,24 @@ async def create_evidence_grounded_answer(
         integrity_failed = bool(integrity_failures)
         return {
             "question": question,
+            "research_status": research.get("research_status"),
+            "research_diagnostics": {
+                "discovered_source_count": research.get("discovered_source_count", 0),
+                "ingested_source_count": research.get("ingested_source_count", 0),
+                "provider_diagnostics": research.get("provider_diagnostics", []),
+                "fetch_failures": research.get("fetch_failures", []),
+            },
             "answer": (
                 "ASTRA excluded one or more sources because their stored content hash "
                 "was missing or did not match. No eligible evidence remains; inspect "
                 "the integrity failures before reusing those sources."
                 if integrity_failed else
                 "I cannot answer this from ASTRA's current evidence store. "
-                "No matching local evidence was found. Add relevant source material "
-                "or perform external research before drawing a conclusion."
+                "No matching local evidence was found. "
+                + ("Live search was not configured or unavailable; configure an approved search provider before retrying. "
+                   if research.get("research_status") == "LIVE_SEARCH_NOT_CONFIGURED_OR_UNAVAILABLE" else
+                   "Live research did not produce sufficient usable evidence. ")
+                + "Do not draw a conclusion until relevant evidence is available."
             ),
             "status": (
                 "EVIDENCE_INTEGRITY_CHECK_FAILED" if integrity_failed
@@ -243,7 +256,7 @@ async def create_evidence_grounded_answer(
             "unknowns_and_context_gaps": [],
             "retrieval": {
                 "mode": research["retrieval_mode"],
-                "live_web_retrieval": False,
+                "live_web_retrieval": research.get("live_web_retrieval", False),
                 "source_count": 0,
                 "ranking": "BM25_STYLE_LEXICAL_DISCOVERY_NOT_SEMANTIC_VERIFICATION",
             },
@@ -305,7 +318,7 @@ async def create_evidence_grounded_answer(
             "unknowns_and_context_gaps": unknowns,
             "retrieval": {
                 "mode": research["retrieval_mode"],
-                "live_web_retrieval": False,
+                "live_web_retrieval": research.get("live_web_retrieval", False),
                 "source_count": research["source_count"],
                 "ranking": "BM25_STYLE_LEXICAL_DISCOVERY_NOT_SEMANTIC_VERIFICATION",
             },
@@ -327,6 +340,13 @@ async def create_evidence_grounded_answer(
         )
     return {
         "question": question,
+        "research_status": research.get("research_status"),
+        "research_diagnostics": {
+            "discovered_source_count": research.get("discovered_source_count", 0),
+            "ingested_source_count": research.get("ingested_source_count", 0),
+            "provider_diagnostics": research.get("provider_diagnostics", []),
+            "fetch_failures": research.get("fetch_failures", []),
+        },
         "answer": answer,
         "status": (
             "INVALID_CITATION_REFERENCES_REVIEW_REQUIRED" if unknown_labels
@@ -347,7 +367,7 @@ async def create_evidence_grounded_answer(
         "unknowns_and_context_gaps": unknowns,
         "retrieval": {
             "mode": research["retrieval_mode"],
-            "live_web_retrieval": False,
+            "live_web_retrieval": research.get("live_web_retrieval", False),
             "source_count": research["source_count"],
             "ranking": "BM25_STYLE_LEXICAL_DISCOVERY_NOT_SEMANTIC_VERIFICATION",
         },
