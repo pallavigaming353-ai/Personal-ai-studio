@@ -1,6 +1,7 @@
 """Evidence-bounded research orchestration over the local evidence ledger."""
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 from collections import Counter
@@ -64,7 +65,8 @@ def _snippets(content: str, terms: list[str], max_snippets: int = 3) -> list[dic
 
 
 def search_local_evidence(question: str, project_id: str | None = None,
-                          limit: int = 20, *, owner_id: str) -> list[dict[str, Any]]:
+                          limit: int = 20, *, owner_id: str,
+                          integrity_failures: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     if not 1 <= limit <= 100:
         raise ValueError("limit must be between 1 and 100")
     terms = list(dict.fromkeys(_terms(question)))
@@ -74,6 +76,19 @@ def search_local_evidence(question: str, project_id: str | None = None,
     for source in list_sources(owner_id=owner_id, project_id=project_id):
         full = get_source(source["id"], owner_id=owner_id)
         content = (full or {}).get("content", "")
+        expected_digest = source.get("content_sha256")
+        actual_digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        if not expected_digest or actual_digest != expected_digest:
+            if integrity_failures is not None:
+                integrity_failures.append({
+                    "source_id": source["id"],
+                    "title": source.get("title"),
+                    "status": "MISSING_CONTENT_HASH" if not expected_digest else "CONTENT_HASH_MISMATCH",
+                    "expected_sha256": expected_digest,
+                    "actual_sha256": actual_digest,
+                    "action": "Excluded from retrieval; inspect the stored source before reuse.",
+                })
+            continue
         haystack = " ".join(str(source.get(key) or "") for key in
                             ("title", "publisher", "canonical_url", "provenance_note")) + " " + content
         tokens = Counter(_terms(haystack))
@@ -114,9 +129,14 @@ def search_local_evidence(question: str, project_id: str | None = None,
 def run_research(question: str, project_id: str | None = None,
                  max_queries: int = 6, limit: int = 20, *, owner_id: str) -> dict[str, Any]:
     plan = plan_research(question, max_queries)
-    sources = search_local_evidence(question, project_id, limit, owner_id=owner_id)
+    integrity_failures: list[dict[str, Any]] = []
+    sources = search_local_evidence(
+        question, project_id, limit, owner_id=owner_id,
+        integrity_failures=integrity_failures,
+    )
     return {
         **plan, "sources": sources, "source_count": len(sources),
+        "integrity_failures": integrity_failures,
         "research_status": "LOCAL_EVIDENCE_FOUND_REQUIRES_HUMAN_ANALYSIS" if sources
                            else "NO_LOCAL_EVIDENCE_RESEARCH_NOT_COMPLETED",
         "limitations": [
