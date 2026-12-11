@@ -635,11 +635,11 @@ $('runEvidenceTest')?.addEventListener('click',async()=>{
   const button=$('runEvidenceTest'),status=$('evidenceTestStatus'),target=$('evidenceTestResult');
   const question=$('evidenceTestQuestion').value.trim();
   if(!question){status.textContent='Enter a question before running the test.';$('evidenceTestQuestion').focus();return}
-  button.disabled=true;target.replaceChildren();status.textContent='Getting your current Clerk session and calling the authenticated endpoint…';
+  button.disabled=true;target.replaceChildren();status.textContent='Research request running. ASTRA is processing discovery, safe fetching, extraction and evidence retrieval; detailed results will appear when the request completes.';
   try{
     const data=await request('/api/research/answer',{question,source_limit:Number($('evidenceTestSourceLimit').value)});
     renderEvidenceTestResult(data);
-    status.textContent='Request completed. Review the status, citations and source excerpts below; this is not independent fact verification.';
+    status.textContent='Research request completed. Inspect provider diagnostics, source links, excerpts and limitations. Retrieval does not authenticate publishers or independently verify facts.';
   }catch(error){
     status.textContent='Test failed: '+(error?.message||'Unknown error');
   }finally{button.disabled=false}
