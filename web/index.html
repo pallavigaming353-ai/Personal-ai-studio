@@ -651,7 +651,22 @@ $('runEvidenceTest')?.addEventListener('click',async()=>{
     status.textContent='Test failed: '+(error?.message||'Unknown error');
   }finally{button.disabled=false}
 });
-function setDot(id,state){$(id).className='dot '+(state?'ok':'bad')}
+
+document.querySelectorAll('[data-provider-test]').forEach(button=>{
+ button.addEventListener('click',async()=>{
+  const provider=button.dataset.providerTest, status=$('test-'+provider);
+  button.disabled=true;status.textContent='Running live inference…';
+  try{
+   const result=await request('/api/models/test',{provider});
+   const state=result.ok?'PASSED':'FAILED';
+   status.textContent=state+' · '+(result.status||'unknown')+(result.model?' · '+result.model:'')+(result.latency_ms!==undefined?' · '+result.latency_ms+' ms':'')+' — '+(result.detail||'');
+   status.style.color=result.ok?'var(--green)':'var(--red)';
+   if(result.response_preview){const preview=document.createElement('div');preview.className='form-note';preview.textContent='Model response: '+result.response_preview;status.append(document.createElement('br'),preview)}
+  }catch(error){status.textContent='FAILED · '+(error?.message||'Test request failed.');status.style.color='var(--red)'}
+  finally{button.disabled=false}
+ });
+});
+\nfunction setDot(id,state){$(id).className='dot '+(state?'ok':'bad')}
 async function refreshStatus(){
   $('appState').textContent='Checking…';$('modelState').textContent='Checking…';
   try{
