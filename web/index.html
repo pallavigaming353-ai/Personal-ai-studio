@@ -621,8 +621,11 @@ function renderEvidenceTestResult(data){
     for(const source of data.sources){
       const card=document.createElement('div');card.className='system-item';
       const title=document.createElement('strong');title.textContent=(source.label||'Source')+' · '+(source.title||source.source_id||'Untitled source');
-      const excerpt=document.createElement('p');excerpt.style.cssText='font-size:12px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0';excerpt.textContent=source.excerpt||source.content_excerpt||'No excerpt supplied.';
-      card.append(title,excerpt);target.append(card);
+      card.append(title);
+      const metadata=document.createElement('p');metadata.style.cssText='font-size:10px;color:var(--muted);overflow-wrap:anywhere;margin:5px 0 0';metadata.textContent=[source.publisher,source.inspection_status,source.canonical_url].filter(Boolean).join(' · ');card.append(metadata);
+      const excerpts=source.retrieved_excerpts||[];
+      if(excerpts.length){for(const item of excerpts){const excerpt=document.createElement('p');excerpt.style.cssText='font-size:12px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0';excerpt.textContent='Excerpt '+(item.start_offset??'?')+'–'+(item.end_offset??'?')+': '+(item.text||'');card.append(excerpt)}}else{const excerpt=document.createElement('p');excerpt.style.cssText='font-size:12px;color:var(--muted);margin:8px 0 0';excerpt.textContent='No matching excerpt was returned.';card.append(excerpt)}
+      target.append(card);
     }
   }
   const limitations=data.limitations||[];
