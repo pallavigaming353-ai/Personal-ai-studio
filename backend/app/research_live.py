@@ -60,6 +60,7 @@ def run_live_research(question: str, project_id: str | None = None,
                 retrieved_at=page["retrieved_at"],
                 extraction_quality=page["extraction_quality"],
                 provider=hit.provider,
+                metadata=page.get("metadata") or {},
             )
             ingested.append({
                 **source,
