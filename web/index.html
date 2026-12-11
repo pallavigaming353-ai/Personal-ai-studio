@@ -457,7 +457,7 @@
             <p class="muted" style="font-size:12px;margin:0 0 10px">Choose the one-click mode to provide a topic prompt and your narration audio. ASTRA transcribes the audio, plans scenes, creates free illustrative visuals and renders synchronised animated captions. The existing manual script/visual workflow remains available below.</p>
             <label for="autoDocumentaryPrompt">AUTO-DOCUMENTARY PROMPT</label><textarea id="autoDocumentaryPrompt" maxlength="2000" placeholder="e.g. Create a 4-minute investigative cybercrime documentary about AI voice-cloning scams in India. Use cinematic B-roll concepts, evidence-board graphics and a serious newsroom tone."></textarea>
             <div class="field-row caption-field-row"><div><label for="autoAudioLanguage">AUDIO LANGUAGE</label><select id="autoAudioLanguage"><option value="">Auto-detect</option><option value="hi">Hindi</option><option value="en">English</option><option value="pa">Punjabi</option><option value="bn">Bengali</option><option value="mr">Marathi</option><option value="ta">Tamil</option><option value="te">Telugu</option><option value="gu">Gujarati</option></select></div><div style="display:flex;align-items:end"><button class="btn primary" id="autoGenerateVideo" type="button">Auto-generate from prompt + audio ↗</button></div></div>
-            <div class="form-note">Free local workflow: Whisper transcription + ASTRA procedural illustrations + animated captions. Photoreal AI video-model inference is not yet enabled until a compatible GPU worker is connected.</div>
+            <div class="form-note">Free cloud workflow: your iPhone uses the webpage; ASTRA handles upload, planning and final rendering. When a free remote GPU worker is connected, it automatically selects compatible video/image models. Without one, ASTRA uses procedural visuals and captions.</div><div class="form-note" id="remoteGpuWorkerStatus" aria-live="polite">Checking remote GPU worker availability…</div><button class="btn small" id="checkRemoteGpuWorker" type="button">Check remote GPU worker</button>
             <label for="narrationFile">NARRATION AUDIO</label><input id="narrationFile" type="file" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,audio/*">
             <div class="field-row caption-field-row"><div><label for="videoTitle">DOCUMENTARY TITLE</label><input id="videoTitle" maxlength="120" value="Decode Cyber Crime Documentary" placeholder="Enter documentary title"></div><div><label for="videoAspect">VIDEO FORMAT</label><select id="videoAspect"><option value="16:9" selected>16:9 · YouTube landscape</option><option value="9:16">9:16 · Shorts / Reels</option><option value="1:1">1:1 · Square</option></select></div><div><label for="captionStyle">CAPTION DESIGN</label><select id="captionStyle"><option value="cinematic" selected>Cinematic · Gold active word</option><option value="investigative">Investigative · Cyan emphasis</option><option value="breaking_news">Breaking News · Red emphasis</option><option value="minimal">Minimal · White + cyan active</option></select></div></div>
             <div class="field-row caption-field-row"><div><label for="backgroundMusic">BACKGROUND MUSIC <span class="muted">(OPTIONAL)</span></label><input id="backgroundMusic" type="file" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,audio/*"><label for="musicVolume">MUSIC LEVEL</label><input id="musicVolume" type="range" min="0" max="0.6" step="0.01" value="0.18"><div class="form-note">Auto-ducking lowers the music while narration is active.</div></div><div><label for="soundEffect">SOUND EFFECT <span class="muted">(OPTIONAL)</span></label><input id="soundEffect" type="file" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,audio/*"><label for="sfxVolume">SFX LEVEL</label><input id="sfxVolume" type="range" min="0" max="1.5" step="0.05" value="0.65"><label for="sfxStart">SFX START (SECONDS)</label><input id="sfxStart" type="number" min="0" step="0.1" value="0"></div></div>
@@ -1031,6 +1031,28 @@ async function runAutoDocumentary(button){
 $('renderVideo').addEventListener('click',()=>runDocumentaryRender('final',$('renderVideo')));
 $('previewVideo').addEventListener('click',()=>runDocumentaryRender('preview',$('previewVideo')));
 $('autoGenerateVideo').addEventListener('click',()=>runAutoDocumentary($('autoGenerateVideo')));
+async function refreshRemoteGpuWorkerStatus(){
+  const label=$('remoteGpuWorkerStatus'),button=$('checkRemoteGpuWorker');
+  if(!label)return;
+  if(button)button.disabled=true;
+  label.textContent='Checking remote GPU worker…';
+  try{
+    const response=await apiFetch('/api/media/worker-status');
+    if(!response.ok){let data={};try{data=await response.json()}catch{}throw new Error(data.detail||'Worker status unavailable')}
+    const data=await response.json();
+    if(data.connected&&data.free_only===true){
+      label.textContent='Remote free GPU connected · '+(data.models?.join(', ')||'Model router ready')+'. '+(data.message||'');
+    }else if(data.configured){
+      label.textContent='Remote GPU configured but unavailable or not confirmed free-only. ASTRA will use its free fallback. '+(data.message||'');
+    }else{
+      label.textContent='No remote GPU worker connected. ASTRA can still create illustrated videos with captions; AI video models require a free GPU worker.';
+    }
+  }catch(error){label.textContent='GPU worker check failed: '+error.message}
+  finally{if(button)button.disabled=false}
+}
+$('checkRemoteGpuWorker').addEventListener('click',refreshRemoteGpuWorkerStatus);
+refreshRemoteGpuWorkerStatus();
+
 
 async function loadConnectors(){
  const list=$('connectorList'),select=$('connectorToolTarget'),invokeSelect=$('invokeConnector');if(!list||!select)return;
