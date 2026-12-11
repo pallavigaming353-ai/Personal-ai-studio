@@ -89,6 +89,8 @@ class SearXNGProvider:
                 if attempt == 0:
                     time.sleep(0.25)
                     continue
+        if not isinstance(payload, dict):
+            raise SearchUnavailable("Search provider returned an invalid response.")
         if payload is None:
             raise SearchUnavailable("Configured SearXNG search service is unavailable.") from last_error
         hits = []
@@ -123,9 +125,10 @@ class RSSFeedProvider:
         hits: list[SearchHit] = []
         for feed_url in self.feed_urls[:20]:
             try:
+                _pace_provider(self.name)
                 current_url = feed_url
                 for redirect_index in range(4):
-                    status, headers, body, final_url = _request_once(current_url)
+                    status, headers, body, final_url = _request_once(current_url, accept="application/rss+xml,application/atom+xml,application/xml,text/xml")
                     if status not in {301, 302, 303, 307, 308}:
                         break
                     location = headers.get("location")
