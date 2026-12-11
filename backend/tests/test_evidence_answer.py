@@ -150,3 +150,29 @@ def test_cross_source_numeric_difference_is_only_a_candidate_discrepancy():
     assert result[0]["source_labels"] == ["S1", "S2"]
     assert result[0]["signals"][0]["type"] == "DIFFERENT_NUMERIC_VALUES"
     assert "not a contradiction finding" in result[0]["warning"]
+
+
+
+def test_model_unavailable_returns_retrieved_evidence_without_fake_synthesis(monkeypatch):
+    from app.ollama import OllamaError
+
+    monkeypatch.setattr(
+        evidence_answer, "run_research",
+        lambda *args, **kwargs: _research_result([_source()]),
+    )
+    monkeypatch.setattr(evidence_answer, "list_claims", lambda **kwargs: [])
+
+    async def unavailable_chat(messages, model=None):
+        raise OllamaError("ASTRA Native checkpoint is unavailable.")
+
+    monkeypatch.setattr(evidence_answer, "chat", unavailable_chat)
+
+    result = asyncio.run(evidence_answer.create_evidence_grounded_answer(
+        "What does the source say?", owner_id="owner-1"
+    ))
+
+    assert result["status"] == "EVIDENCE_AVAILABLE_MODEL_UNAVAILABLE"
+    assert result["model_invoked"] is True
+    assert result["sources"][0]["label"] == "S1"
+    assert result["citation_validation"]["used_labels"] == []
+    assert "No generated synthesis" in result["answer"]
