@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Any
+from http.client import HTTPException as HTTPProtocolError
 
 from .evidence_store import ingest_live_source
 from .research import plan_research, search_local_evidence
@@ -25,8 +26,10 @@ def run_live_research(question: str, project_id: str | None = None,
             break
         try:
             hits, diagnostics = discover(query, limit=min(8, max_fetches))
-            search_available = True
             provider_diagnostics.extend(diagnostics)
+            search_available = search_available or any(
+                item.get("status") == "available" for item in diagnostics
+            )
             for hit in hits:
                 key = hit.url.split("#", 1)[0].rstrip("/")
                 if key not in discovered:
@@ -69,7 +72,7 @@ def run_live_research(question: str, project_id: str | None = None,
                 "extraction_quality": page["extraction_quality"],
                 "metadata": page["metadata"],
             })
-        except (FetchRejected, OSError, TimeoutError, ValueError) as exc:
+        except (FetchRejected, OSError, TimeoutError, ValueError, HTTPProtocolError) as exc:
             fetch_failures.append({
                 "url": hit.url,
                 "reason": str(exc)[:300],
