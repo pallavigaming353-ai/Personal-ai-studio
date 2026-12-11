@@ -14,7 +14,7 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from .scene_timeline import build_scene_timeline
-from .captions import build_animated_ass, CAPTION_STYLES
+from .captions import build_animated_ass, build_animated_ass_from_words, CAPTION_STYLES
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 VIDEO_JOBS_DIR = Path(os.environ.get("ASTRA_VIDEO_JOBS_DIR", str(ROOT_DIR / "workspaces" / "video_jobs"))).expanduser().resolve()
@@ -195,6 +195,7 @@ def render_documentary_video(
     progress_callback=None,
     cancel_event: threading.Event | None = None,
     owner_id: str | None = None,
+    word_timestamps: list[dict] | None = None,
 ) -> tuple[Path, dict]:
     if not audio_bytes:
         raise HTTPException(status_code=422, detail="Upload a narration audio file.")
@@ -263,7 +264,9 @@ def render_documentary_video(
     timeline, aligned_cut_count = align_scene_timeline_to_silence(timeline, silence_midpoints, duration)
     if caption_style not in CAPTION_STYLES:
         raise HTTPException(status_code=422, detail="Caption style must be cinematic, investigative, breaking_news or minimal.")
-    subtitle_path.write_text(build_animated_ass(script, duration, aspect_ratio, caption_style), encoding="utf-8")
+    subtitle_text = (build_animated_ass_from_words(word_timestamps, duration, aspect_ratio, caption_style)
+                     if word_timestamps else build_animated_ass(script, duration, aspect_ratio, caption_style))
+    subtitle_path.write_text(subtitle_text, encoding="utf-8")
 
     command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-stats_period", "1", "-nostats", "-y"]
     filter_parts: list[str] = []
@@ -557,7 +560,7 @@ def render_documentary_video(
         "scene_timeline": timeline,
         "audio_alignment": "silence_aware" if aligned_cut_count else "estimated_timing_fallback",
         "aligned_scene_cuts": aligned_cut_count,
-        "subtitle_timing": "estimated_word_weighted_karaoke",
+        "subtitle_timing": "whisper_word_timestamps" if word_timestamps else "estimated_word_weighted_karaoke",
         "caption_style": caption_style,
         "render_style": "timed_scene_timeline_with_animated_motion_graphics_and_animated_captions" if timeline else "navy_motion_background_with_animated_captions",
         "motion_graphics": sorted({scene.get("graphic", "none") for scene in timeline if scene.get("graphic", "none") != "none"}),

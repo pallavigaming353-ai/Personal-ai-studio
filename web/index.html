@@ -454,7 +454,10 @@
           <div class="form-actions" id="draftActions"><button class="btn small" id="copyDraft" disabled>Copy generated draft</button><button class="btn small" id="downloadDraft" disabled>Download .txt</button><span class="form-note" id="draftCopyStatus" aria-live="polite">Generate a draft to enable copy and export.</span></div>
           <div class="section-title"><h3>Documentary video renderer</h3><span>Backend MP4 export</span></div>
           <div class="card" style="padding:16px">
-            <p class="muted" style="font-size:12px;margin:0 0 10px">Upload your narration and use the approved narration script. ASTRA renders a branded motion-graphics video with multi-colour animated captions, stable typography and selectable documentary styles.</p>
+            <p class="muted" style="font-size:12px;margin:0 0 10px">Choose one-click mode to provide a topic prompt and narration audio. ASTRA plans scenes and renders the MP4. Paste your exact narration in DOCUMENTARY SCRIPT below when possible; without a connected speech worker, ASTRA uses that text with estimated caption pacing rather than claiming word-level transcription. The existing manual visual workflow remains available.</p>
+            <label for="autoDocumentaryPrompt">AUTO-DOCUMENTARY PROMPT</label><textarea id="autoDocumentaryPrompt" maxlength="2000" placeholder="e.g. Create a 4-minute investigative cybercrime documentary about AI voice-cloning scams in India. Use cinematic B-roll concepts, evidence-board graphics and a serious newsroom tone."></textarea>
+            <div class="field-row caption-field-row"><div><label for="autoAudioLanguage">AUDIO LANGUAGE</label><select id="autoAudioLanguage"><option value="">Auto-detect</option><option value="hi">Hindi</option><option value="en">English</option><option value="pa">Punjabi</option><option value="bn">Bengali</option><option value="mr">Marathi</option><option value="ta">Tamil</option><option value="te">Telugu</option><option value="gu">Gujarati</option></select></div><div style="display:flex;align-items:end"><button class="btn primary" id="autoGenerateVideo" type="button">Auto-generate from prompt + audio ↗</button></div></div>
+            <div class="form-note">Free cloud workflow: your iPhone uses the webpage; ASTRA handles upload, planning and final rendering. When a free remote GPU worker is connected, it can select compatible video/image models and transcribe narration. Without a worker, paste the exact script below for estimated caption pacing; visuals use original procedural illustrations, not photorealistic AI footage.</div><div class="form-note" id="remoteGpuWorkerStatus" aria-live="polite">Checking remote GPU worker availability…</div><button class="btn small" id="checkRemoteGpuWorker" type="button">Check remote GPU worker</button>
             <label for="narrationFile">NARRATION AUDIO</label><input id="narrationFile" type="file" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,audio/*">
             <div class="field-row caption-field-row"><div><label for="videoTitle">DOCUMENTARY TITLE</label><input id="videoTitle" maxlength="120" value="Decode Cyber Crime Documentary" placeholder="Enter documentary title"></div><div><label for="videoAspect">VIDEO FORMAT</label><select id="videoAspect"><option value="16:9" selected>16:9 · YouTube landscape</option><option value="9:16">9:16 · Shorts / Reels</option><option value="1:1">1:1 · Square</option></select></div><div><label for="captionStyle">CAPTION DESIGN</label><select id="captionStyle"><option value="cinematic" selected>Cinematic · Gold active word</option><option value="investigative">Investigative · Cyan emphasis</option><option value="breaking_news">Breaking News · Red emphasis</option><option value="minimal">Minimal · White + cyan active</option></select></div></div>
             <div class="field-row caption-field-row"><div><label for="backgroundMusic">BACKGROUND MUSIC <span class="muted">(OPTIONAL)</span></label><input id="backgroundMusic" type="file" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,audio/*"><label for="musicVolume">MUSIC LEVEL</label><input id="musicVolume" type="range" min="0" max="0.6" step="0.01" value="0.18"><div class="form-note">Auto-ducking lowers the music while narration is active.</div></div><div><label for="soundEffect">SOUND EFFECT <span class="muted">(OPTIONAL)</span></label><input id="soundEffect" type="file" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,audio/*"><label for="sfxVolume">SFX LEVEL</label><input id="sfxVolume" type="range" min="0" max="1.5" step="0.05" value="0.65"><label for="sfxStart">SFX START (SECONDS)</label><input id="sfxStart" type="number" min="0" step="0.1" value="0"></div></div>
@@ -538,7 +541,17 @@
       </section>
       <section class="page" id="page-system">
         <div class="eyebrow">Runtime diagnostics</div><div class="page-heading"><div><h1>System status</h1><p>Check the web application, model gateway and configured local inference runtime.</p></div><button class="btn" id="refreshStatus">↻ Refresh</button></div>
-        <div class="system-grid"><div class="system-item"><strong><i class="dot" id="apiDot"></i>Application API</strong><span id="apiDetail">Checking health endpoint…</span></div><div class="system-item"><strong><i class="dot" id="ollamaDot"></i>Ollama model gateway</strong><span id="ollamaDetail">Checking local model service…</span></div><div class="system-item"><strong>Configured default model</strong><span id="defaultModel">Reading configuration…</span></div><div class="system-item"><strong>Workspace architecture</strong><span>FastAPI + browser UI + Ollama adapter</span></div></div>
+        <div class="system-grid"><div class="system-item"><strong><i class="dot" id="apiDot"></i>Application API</strong><span id="apiDetail">Checking health endpoint…</span></div>
+        <div class="card" style="margin-top:16px">
+          <div class="eyebrow">LIVE MODEL INFERENCE</div>
+          <h3 style="margin:7px 0">Provider test bench</h3>
+          <p class="muted" style="font-size:12px">Run a real, short inference request against each provider. Tests do not change your active model. Results are visible only in this signed-in session.</p>
+          <div class="system-grid">
+            <div class="system-item"><strong>ASTRA Native</strong><span>Requires a verified trained checkpoint.</span><button class="btn small" type="button" data-provider-test="astra_native" style="margin-top:10px">Test Native</button><div class="status-line" id="test-astra_native" role="status" aria-live="polite">Not tested</div></div>
+            <div class="system-item"><strong>OpenAI-compatible</strong><span>Uses the preview's server-side endpoint, model ID and API key.</span><button class="btn small" type="button" data-provider-test="openai_compatible" style="margin-top:10px">Test cloud provider</button><div class="status-line" id="test-openai_compatible" role="status" aria-live="polite">Not tested</div></div>
+            <div class="system-item"><strong>Ollama</strong><span>Requires a running Ollama instance reachable from the preview.</span><button class="btn small" type="button" data-provider-test="ollama" style="margin-top:10px">Test Ollama</button><div class="status-line" id="test-ollama" role="status" aria-live="polite">Not tested</div></div>
+          </div>
+        </div>
         <div class="card" style="margin-top:16px">
           <div class="eyebrow">AUTHENTICATED API TEST</div>
           <h3 style="margin:7px 0">Evidence-grounded answer</h3>
@@ -648,6 +661,21 @@ $('runEvidenceTest')?.addEventListener('click',async()=>{
     status.textContent='Test failed: '+(error?.message||'Unknown error');
   }finally{button.disabled=false}
 });
+
+document.querySelectorAll('[data-provider-test]').forEach(button=>{
+ button.addEventListener('click',async()=>{
+  const provider=button.dataset.providerTest, status=$('test-'+provider);
+  button.disabled=true;status.textContent='Running live inference…';
+  try{
+   const result=await request('/api/models/test',{provider});
+   const state=result.ok?'PASSED':'FAILED';
+   status.textContent=state+' · '+(result.status||'unknown')+(result.model?' · '+result.model:'')+(result.latency_ms!==undefined?' · '+result.latency_ms+' ms':'')+' — '+(result.detail||'');
+   status.style.color=result.ok?'var(--green)':'var(--red)';
+   if(result.response_preview){const preview=document.createElement('div');preview.className='form-note';preview.textContent='Model response: '+result.response_preview;status.append(document.createElement('br'),preview)}
+  }catch(error){status.textContent='FAILED · '+(error?.message||'Test request failed.');status.style.color='var(--red)'}
+  finally{button.disabled=false}
+ });
+});
 function setDot(id,state){$(id).className='dot '+(state?'ok':'bad')}
 async function refreshStatus(){
   $('appState').textContent='Checking…';$('modelState').textContent='Checking…';
@@ -658,31 +686,46 @@ async function refreshStatus(){
   }catch(e){
     apiOnline=false;$('appState').textContent='Offline';$('apiDetail').textContent=e.message;setDot('apiDot',false);
   }
+  const select=$('modelSelect');
   try{
-    const d=await request('/api/models');models=d.models||[];ollamaOnline=true;
-    const provider=d.provider||'configured';const providerLabel=provider==='openai_compatible'?'OpenAI-compatible provider':provider==='astra_native'?'ASTRA Native':provider==='ollama'?'Ollama':provider;
-    const ready=d.ready!==false;const modelNames=models.map(m=>m.name||m.model).filter(Boolean);
-    const modelSummary=modelNames.length?modelNames.join(', '):'No model listed';
-    const checkpointStatus=d.status||'';
-    const checkpointLabel=checkpointStatus==='checkpoint_incomplete'?'Checkpoint incomplete':'Checkpoint missing';
-    $('modelState').textContent=ready?modelNames.length+' available':checkpointLabel;
-    $('modelNote').textContent=providerLabel+(ready?' connected':checkpointStatus==='checkpoint_incomplete'?' · checkpoint manifest missing':' · no trained checkpoint installed');
-    $('ollamaDetail').textContent=providerLabel+' · '+modelSummary;
-    $('sideModel').textContent=ready?modelSummary:'ASTRA Native '+checkpointLabel.toLowerCase();
-    $('sideRuntime').textContent=ready?'Connected':'Not ready';
-    if($('assistantModelStatus'))$('assistantModelStatus').textContent=ready?providerLabel+' · '+modelSummary:(checkpointStatus||'Model is not ready.');
+    const d=await request('/api/models');models=Array.isArray(d.models)?d.models:[];ollamaOnline=d.ready===true;
+    const provider=d.provider||'unknown';
+    const providerLabel=provider==='openai_compatible'?'OpenAI-compatible provider':provider==='astra_native'?'ASTRA Native':provider==='ollama'?'Ollama':provider;
+    const ready=d.ready===true;
+    const readyModels=models.filter(m=>m.ready===true);
+    const readyNames=readyModels.map(m=>m.name||m.model).filter(Boolean);
+    const allNames=models.map(m=>m.name||m.model).filter(Boolean);
+    const modelSummary=readyNames.length?readyNames.join(', '):'No active model ready';
+    const details=models.filter(m=>m.ready!==true).map(m=>(m.name||m.model)+': '+(m.detail||m.status||'not ready'));
+    $('modelState').textContent=ready?readyNames.length+' available':'No active model ready';
+    $('modelNote').textContent=providerLabel+(ready?' · configured':' · requires setup');
+    const ollamaDetail=$('ollamaDetail');if(ollamaDetail)ollamaDetail.textContent=providerLabel+' · '+(allNames.length?allNames.join(', '):'No model listed');
+    $('sideModel').textContent=ready?modelSummary:'Model setup required';
+    $('sideRuntime').textContent=ready?'Configured':'Not ready';
+    if($('assistantModelStatus'))$('assistantModelStatus').textContent=ready?providerLabel+' · '+modelSummary:(details.join(' | ')||d.status||'Model is not ready.');
     setDot('ollamaDot',ready);setDot('sideDot',ready);
-    $('chatStatus').textContent=ready?'Ready · '+providerLabel+' · '+modelSummary:(checkpointStatus==='checkpoint_missing'?'No ASTRA Native checkpoint is installed. Train a model with a licensed local corpus, then install its checkpoint in the configured model directory.':checkpointStatus==='checkpoint_incomplete'?'ASTRA Native has model files but its checkpoint manifest is missing. Restore or regenerate a format-4 checkpoint before inference.':'Model provider is not ready.');
-    const select=$('modelSelect');const previous=select.value;select.innerHTML='<option value="">Default configured model</option>';
-    models.forEach(m=>{const o=document.createElement('option');o.value=m.model||m.name;const unavailable=m.status==='checkpoint_incomplete'?' — Checkpoint incomplete':' — Checkpoint missing';o.textContent=(m.name||m.model)+(m.ready===false?unavailable:'');o.disabled=m.ready===false;select.append(o)});
-    if(models.some(m=>(m.model||m.name)===previous))select.value=previous;
+    $('chatStatus').textContent=ready?'Ready · '+providerLabel+' · '+modelSummary:(details.join(' | ')||d.status||'No active model is configured.');
+    const previous=select.value;select.innerHTML='<option value="">Default configured model</option>';
+    models.forEach(m=>{
+      const option=document.createElement('option');
+      option.value=m.model||m.name||'';
+      const detail=m.detail||m.status||'Not configured';
+      option.textContent=(m.name||m.model||'Unnamed model')+(m.ready===true?'':' — '+detail);
+      option.disabled=m.ready!==true;
+      select.append(option);
+    });
+    if(models.some(m=>m.ready===true&&(m.model||m.name)===previous))select.value=previous;
     if(typeof syncWorkModels==='function')syncWorkModels();
-    $('defaultModel').textContent='Provider: '+providerLabel+' · '+(d.status||'ready');
+    $('defaultModel').textContent='Provider: '+providerLabel+' · '+(d.status||'status unavailable');
   }catch(e){
-    ollamaOnline=false;$('modelState').textContent='Not connected';$('modelNote').textContent='Model discovery unavailable';
-    $('ollamaDetail').textContent=e.message;$('sideModel').textContent='Model provider unavailable';$('sideRuntime').textContent='Offline';
+    models=[];ollamaOnline=false;
+    $('modelState').textContent='Discovery unavailable';$('modelNote').textContent='Could not retrieve model configuration';
+    const ollamaDetail=$('ollamaDetail');if(ollamaDetail)ollamaDetail.textContent=e.message;$('sideModel').textContent='Model discovery unavailable';$('sideRuntime').textContent='Offline';
     if($('assistantModelStatus'))$('assistantModelStatus').textContent=e.message;
-    $('chatStatus').textContent='Model connection unavailable: '+e.message;setDot('ollamaDot',false);setDot('sideDot',false);
+    $('chatStatus').textContent='Model discovery failed: '+e.message;setDot('ollamaDot',false);setDot('sideDot',false);
+    select.innerHTML='<option value="">Default configured model</option>';
+    const option=document.createElement('option');option.value='';option.disabled=true;option.textContent='Model discovery failed — '+e.message;select.append(option);
+    if(typeof syncWorkModels==='function')syncWorkModels();
     $('defaultModel').textContent='Unable to read provider configuration.';
   }
 }
@@ -991,8 +1034,65 @@ async function runDocumentaryRender(mode,button){
 }
 $('cancelVideoRender').addEventListener('click',async()=>{const jobId=$('cancelVideoRender').dataset.jobId;if(!jobId){$('videoStatus').textContent='Cannot identify the active render job.';return}$('cancelVideoRender').disabled=true;$('videoStatus').textContent='Requesting render cancellation…';try{const response=await apiFetch('/api/video/jobs/'+encodeURIComponent(jobId)+'/cancel',{method:'POST'});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Cancellation request failed');$('videoStatus').textContent='Cancellation requested. Waiting for FFmpeg to stop…'}catch(error){$('videoStatus').textContent='Cancel failed: '+error.message;$('cancelVideoRender').disabled=false}});
 $('recoverVideoJobs').addEventListener('click',async()=>{const panel=$('videoJobHistory');panel.textContent='Loading recent render jobs…';try{const response=await apiFetch('/api/video/jobs');if(!response.ok)throw new Error('Could not retrieve saved render jobs ('+response.status+').');const data=await response.json();panel.replaceChildren();if(!data.items?.length){panel.textContent='No saved render jobs found.';return}for(const job of data.items){const row=document.createElement('div');row.style.cssText='display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.12)';const label=document.createElement('span');label.textContent=job.job_id.slice(0,8)+' · '+job.status+' · '+(job.progress||0)+'% · '+(job.stage||'');row.appendChild(label);if(job.status==='completed'){const download=document.createElement('button');download.type='button';download.className='btn small';download.textContent='Download MP4';download.addEventListener('click',async()=>{download.disabled=true;try{const file=await apiFetch('/api/video/jobs/'+encodeURIComponent(job.job_id)+'/download');if(!file.ok)throw new Error('Download unavailable.');const blob=await file.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='ASTRA_Documentary_'+job.job_id.slice(0,8)+'.mp4';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}catch(error){label.textContent=error.message}finally{download.disabled=false}});row.appendChild(download)}else if(['queued','running','cancelling'].includes(job.status)){const cancel=document.createElement('button');cancel.type='button';cancel.className='btn small';cancel.textContent='Cancel';cancel.addEventListener('click',async()=>{cancel.disabled=true;try{const result=await apiFetch('/api/video/jobs/'+encodeURIComponent(job.job_id)+'/cancel',{method:'POST'});if(!result.ok){const body=await result.json();throw new Error(body.detail||'Cancel failed')}label.textContent=job.job_id.slice(0,8)+' · cancellation requested'}catch(error){label.textContent=error.message;cancel.disabled=false}});row.appendChild(cancel)}panel.appendChild(row)}}catch(error){panel.textContent='Job recovery failed: '+error.message}});
+async function runAutoDocumentary(button){
+  const audio=$('narrationFile').files[0],prompt=$('autoDocumentaryPrompt').value.trim();
+  if(!audio){$('videoStatus').textContent='Choose your narration audio first.';return}
+  if(!prompt){$('videoStatus').textContent='Enter a documentary prompt first.';return}
+  const form=new FormData();form.append('audio',audio);form.append('prompt',prompt);form.append('script',$('videoScript').value.trim());form.append('title',$('videoTitle').value.trim()||'ASTRA Documentary');form.append('aspect_ratio',$('videoAspect').value);form.append('caption_style',$('captionStyle').value);
+  if($('autoAudioLanguage').value)form.append('language',$('autoAudioLanguage').value);
+  button.disabled=true;$('renderVideo').disabled=true;$('previewVideo').disabled=true;$('videoDownload').hidden=true;
+  $('videoStatus').textContent=$('videoScript').value.trim()?'ASTRA is using your supplied narration script and planning documentary scenes…':'ASTRA is transcribing your narration and planning documentary scenes…';
+  try{
+    const response=await apiFetch('/api/documentary/auto-generate',{method:'POST',body:form});
+    if(!response.ok){let data={};try{data=await response.json()}catch{}throw new Error(data.detail||'Could not start automatic generation ('+response.status+')')}
+    const queued=await response.json(),jobId=queued.job_id;
+    if(!jobId)throw new Error('Backend did not return a render job ID.');
+    $('cancelVideoRender').hidden=false;$('cancelVideoRender').disabled=false;$('cancelVideoRender').dataset.jobId=jobId;
+    $('videoStatus').textContent='Narration ready · '+(queued.transcription?.word_count||0)+' words · '+(queued.scene_count||0)+' scenes planned · rendering…';
+    let result=null;
+    for(let attempt=0;attempt<3600;attempt++){
+      await new Promise(resolve=>setTimeout(resolve,2000));
+      const statusResponse=await apiFetch('/api/video/jobs/'+encodeURIComponent(jobId));
+      if(!statusResponse.ok){let data={};try{data=await statusResponse.json()}catch{}throw new Error(data.detail||'Could not retrieve generation status.')}
+      result=await statusResponse.json();
+      if(result.status==='completed')break;
+      if(['failed','cancelled','interrupted'].includes(result.status))throw new Error(result.error||('Generation '+result.status+'.'));
+      $('videoStatus').textContent=(result.stage||'Generating documentary')+' · '+(result.progress||0)+'% · job '+jobId.slice(0,8);
+    }
+    if(!result||result.status!=='completed')throw new Error('Generation is still running after 2 hours. Check job status before starting another render.');
+    const downloadResponse=await apiFetch('/api/video/jobs/'+encodeURIComponent(jobId)+'/download');
+    if(!downloadResponse.ok){let data={};try{data=await downloadResponse.json()}catch{}throw new Error(data.detail||'MP4 finished but download failed.')}
+    const blob=await downloadResponse.blob(),url=URL.createObjectURL(blob),metadata=result.metadata||{};
+    const link=$('videoDownload');if(link.dataset.url)URL.revokeObjectURL(link.dataset.url);link.href=url;link.dataset.url=url;link.download='ASTRA_Auto_Documentary_'+$('videoAspect').value.replace(':','x')+'.mp4';link.hidden=false;
+    $('videoStatus').textContent='Automatic documentary complete · '+(metadata.duration_seconds||'')+' seconds · '+(metadata.resolution||'')+' · '+(metadata.scene_count||0)+' scenes · '+(metadata.subtitle_timing==='whisper_word_timestamps'?'Whisper word-timed captions':'caption timing fallback')+'. Models: '+(queued.visual_models?.join(', ')||queued.visual_model||'procedural visual fallback')+'. '+(queued.visual_notice||'');
+  }catch(error){$('videoStatus').textContent='Automatic generation failed: '+error.message}
+  finally{button.disabled=false;$('renderVideo').disabled=false;$('previewVideo').disabled=false;$('cancelVideoRender').hidden=true;$('cancelVideoRender').disabled=false}
+}
 $('renderVideo').addEventListener('click',()=>runDocumentaryRender('final',$('renderVideo')));
 $('previewVideo').addEventListener('click',()=>runDocumentaryRender('preview',$('previewVideo')));
+$('autoGenerateVideo').addEventListener('click',()=>runAutoDocumentary($('autoGenerateVideo')));
+async function refreshRemoteGpuWorkerStatus(){
+  const label=$('remoteGpuWorkerStatus'),button=$('checkRemoteGpuWorker');
+  if(!label)return;
+  if(button)button.disabled=true;
+  label.textContent='Checking remote GPU worker…';
+  try{
+    const response=await apiFetch('/api/media/worker-status');
+    if(!response.ok){let data={};try{data=await response.json()}catch{}throw new Error(data.detail||'Worker status unavailable')}
+    const data=await response.json();
+    if(data.connected&&data.free_only===true){
+      label.textContent='Remote free GPU connected · '+(data.models?.join(', ')||'Model router ready')+'. '+(data.message||'');
+    }else if(data.configured){
+      label.textContent='Remote GPU configured but unavailable or not confirmed free-only. ASTRA will use its free fallback. '+(data.message||'');
+    }else{
+      label.textContent='No remote GPU worker connected. ASTRA can use illustrated visuals only if its cloud backend has the optional local Whisper speech extra installed; genuine AI video models require a free GPU worker.';
+    }
+  }catch(error){label.textContent='GPU worker check failed: '+error.message}
+  finally{if(button)button.disabled=false}
+}
+$('checkRemoteGpuWorker').addEventListener('click',refreshRemoteGpuWorkerStatus);
+refreshRemoteGpuWorkerStatus();
+
 
 async function loadConnectors(){
  const list=$('connectorList'),select=$('connectorToolTarget'),invokeSelect=$('invokeConnector');if(!list||!select)return;
@@ -1234,6 +1334,7 @@ function showAstraWorkspace(){
  if(!window.__astraInitialStatusLoaded){window.__astraInitialStatusLoaded=true;refreshStatus()}
 }
 async function bootAstraAuth(){
+ window.__astraAuthBootStarted=true;
  const gate=$('authGate'),error=$('authError');
  const show=()=>{if(gate){gate.hidden=false;document.body.style.overflow='hidden'}};
  try{
@@ -1241,11 +1342,26 @@ async function bootAstraAuth(){
   await loadClerkScript('https://'+domain+'/npm/@clerk/ui@1/dist/ui.browser.js');
   await loadClerkScript('https://'+domain+'/npm/@clerk/clerk-js@6/dist/clerk.browser.js',{'data-clerk-publishable-key':ASTRA_CLERK_PUBLISHABLE_KEY});
   if(!window.Clerk)throw new Error('Clerk SDK did not initialize.');
+  if(typeof window.__internal_ClerkUICtor!=='function')throw new Error('Clerk sign-in interface did not load. The authentication UI bundle is missing or blocked.');
   await window.Clerk.load({ui:{ClerkUI:window.__internal_ClerkUICtor}});
-   $('astraCreateAccount')?.addEventListener('click',()=>{mountAstraSignUp().catch(e=>{const el=$('authError');if(el)el.textContent='Account creation failed: '+(e?.message||'Please try again.');});});
+  if(typeof window.Clerk.mountSignIn!=='function')throw new Error('Clerk loaded without its sign-in component. Check the Clerk UI bundle version.');
+  $('astraCreateAccount')?.addEventListener('click',()=>{if(window.Clerk?.isSignedIn){const el=$('authError');if(el)el.textContent='An account is already signed in. Sign out from your ASTRA profile before creating a different account.';showAstraWorkspace();return;}mountAstraSignUp().catch(e=>{const el=$('authError');if(el)el.textContent='Account creation failed: '+(e?.message||'Please try again.');});});
   astraClerkReady=true;
   if(window.Clerk.isSignedIn)showAstraWorkspace();
-  else{show();await mountAstraSignIn()}
+  else{
+   show();
+   await mountAstraSignIn();
+   // Detect a silent mount failure instead of leaving users on an empty sign-in shell.
+   await new Promise(resolve=>setTimeout(resolve,1200));
+   const mount=$('clerkSignIn');
+   if(!mount?.childElementCount){
+    if(typeof window.Clerk.openSignIn==='function'){
+     window.Clerk.openSignIn({appearance:astraAuthAppearance,signUpUrl:window.location.href,forceRedirectUrl:window.location.href,transferable:true});
+    }else{
+     throw new Error('Clerk loaded, but the sign-in form did not render. Try allowing cross-site tracking for this site or opening it in Safari.');
+    }
+   }
+  }
   window.Clerk.addListener(({session})=>{
    if(session)showAstraWorkspace();
    else{show();mountAstraSignIn().catch(e=>{const el=$('authError');if(el)el.textContent='Secure sign-in failed: '+(e?.message||'Please refresh and try again.');})}
@@ -1280,8 +1396,40 @@ function addLogoutControl(){
   host.appendChild(button);
  }
 }
-bootAstraAuth();
+window.bootAstraAuth=bootAstraAuth;
+window.bootAstraAuth();
 
+</script>
+<script>
+(function(){
+ const showStartupError=(message)=>{
+  const node=document.getElementById('authError');
+  if(node)node.textContent=message;
+  const gate=document.getElementById('authGate');
+  if(gate){gate.hidden=false;document.body.style.overflow='hidden'}
+ };
+ let scriptError='';
+ window.addEventListener('error',event=>{
+  if(event.message)scriptError=event.message+' (line '+(event.lineno||'?')+')';
+ },true);
+ window.addEventListener('unhandledrejection',event=>{
+  const reason=event.reason;
+  showStartupError('ASTRA startup rejected: '+(reason?.message||String(reason||'Unknown JavaScript error')));
+ });
+ window.addEventListener('load',()=>{
+  window.setTimeout(()=>{
+   if(window.__astraAuthBootStarted)return;
+   if(scriptError){
+    showStartupError('ASTRA JavaScript startup error: '+scriptError+'. Please report this message.');
+   }else if(typeof window.bootAstraAuth==='function'){
+    showStartupError('ASTRA is retrying secure sign-in initialization…');
+    window.bootAstraAuth().catch(error=>showStartupError('Secure sign-in could not start: '+(error?.message||'Please reload the page.')));
+   }else{
+    showStartupError('ASTRA main script did not expose its startup function. A script parsing or execution error is likely; reload once and report this message if it persists.');
+   }
+  },0);
+ },{once:true});
+})();
 </script>
 </body>
 </html>

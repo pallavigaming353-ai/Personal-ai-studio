@@ -93,3 +93,60 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         events.append(f"Dialogue: 0,{_ass_time(cue_start)},{_ass_time(cue_end)},Default,,0,0,0,,{text}")
         cursor = cue_end
     return header + "\n".join(events) + "\n"
+
+
+def build_animated_ass_from_words(
+    words: list[dict],
+    duration: float,
+    aspect_ratio: str = "16:9",
+    style: str = "cinematic",
+) -> str:
+    """Build animated captions from Whisper word timestamps, not estimated pacing."""
+    if style not in CAPTION_STYLES:
+        raise ValueError("Unknown caption style.")
+    if duration <= 0 or not words:
+        raise ValueError("Word timestamps and a positive duration are required.")
+    width, height = (1920, 1080) if aspect_ratio == "16:9" else (1080, 1920) if aspect_ratio == "9:16" else (1080, 1080)
+    font_size = 58 if aspect_ratio == "16:9" else 54 if aspect_ratio == "9:16" else 52
+    margin_v = 105 if aspect_ratio == "16:9" else 220 if aspect_ratio == "9:16" else 120
+    config = CAPTION_STYLES[style]
+    header = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {width}
+PlayResY: {height}
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,{config['font']},{font_size},&H00FFFFFF,{config['active']},&H00101828,&H88000000,1,0,0,0,{config['scale']},{config['scale']},0,0,1,3,1,2,90,90,{margin_v},1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    events = []
+    normalized = []
+    for item in words:
+        token = str(item.get("text", "")).strip()
+        try:
+            start = max(0.0, float(item["start"]))
+            end = min(duration, float(item["end"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if token and end > start and start < duration:
+            normalized.append({"text": token, "start": start, "end": end})
+    if not normalized:
+        raise ValueError("No valid word timestamps were supplied.")
+    for offset in range(0, len(normalized), 5):
+        group = normalized[offset:offset + 5]
+        cue_start = group[0]["start"]
+        cue_end = group[-1]["end"]
+        karaoke = []
+        for word_index, word in enumerate(group):
+            next_start = group[word_index + 1]["start"] if word_index + 1 < len(group) else word["end"]
+            centiseconds = max(1, round((next_start - word["start"]) * 100))
+            colour = _word_colour(word["text"], style)
+            karaoke.append("{\\kf" + str(centiseconds) + "\\1c" + colour + "&}" + _escape_ass(word["text"]))
+        text = "{\\an2\\fad(70,80)\\fscx96\\fscy96\\t(0,120,\\fscx100\\fscy100)}" + " ".join(karaoke)
+        events.append(f"Dialogue: 0,{_ass_time(cue_start)},{_ass_time(cue_end)},Default,,0,0,0,,{text}")
+    return header + "\n".join(events) + "\n"

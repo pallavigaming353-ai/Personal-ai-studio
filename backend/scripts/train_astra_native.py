@@ -364,7 +364,7 @@ def verify_prepared_manifest(corpus_dir: Path) -> dict:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corpus", required=True, help="Folder containing licensed .txt files")
-    parser.add_argument("--output", default="../workspaces/astra-native")
+    parser.add_argument("--output", default=os.environ.get("ASTRA_NATIVE_MODEL_DIR", "../workspaces/astra-native"), help="Checkpoint output directory; defaults to ASTRA_NATIVE_MODEL_DIR or ../workspaces/astra-native")
     parser.add_argument("--steps", type=int, default=300)
     parser.add_argument("--batch-size", type=int, default=1)
     parser.add_argument("--sequence-length", type=int, default=128)

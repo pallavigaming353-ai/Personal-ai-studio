@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     model_top_p: float = Field(default=0.9, gt=0.0, le=1.0)
     model_repeat_penalty: float = Field(default=1.08, ge=0.5, le=2.0)
     workspace_dir: str = "../workspaces"
-    native_model_dir: str = "../workspaces/astra-native"
+    native_model_dir: str = Field(default="../workspaces/astra-native", validation_alias="ASTRA_NATIVE_MODEL_DIR")
     database_url: str = ""
     astra_access_key: str = ""  # Deprecated; browser access uses server sessions.
     astra_admin_email: str = ""
@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     astra_connector_encryption_key: str = ""
     astra_connector_allowed_hosts: str = ""
     cors_allowed_origins: str = "https://astra-ai-vxvy.onrender.com"
+    gpu_worker_url: str = Field(default="", validation_alias="ASTRA_GPU_WORKER_URL")
+    gpu_worker_token: str = Field(default="", validation_alias="ASTRA_GPU_WORKER_TOKEN")
 
     @field_validator("model_provider")
     @classmethod
@@ -51,6 +53,19 @@ class Settings(BaseSettings):
         if parsed.username or parsed.password or parsed.query or parsed.fragment:
             raise ValueError("Provider base URL cannot contain credentials, query, or fragment")
         return value.strip().rstrip("/")
+
+    @field_validator("gpu_worker_url")
+    @classmethod
+    def validate_gpu_worker_url(cls, value: str) -> str:
+        clean = value.strip()
+        if not clean:
+            return ""
+        parsed = urlparse(clean)
+        if parsed.scheme != "https" or not parsed.netloc:
+            raise ValueError("ASTRA_GPU_WORKER_URL must be an absolute HTTPS URL")
+        if parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise ValueError("ASTRA_GPU_WORKER_URL cannot contain credentials, query, or fragment")
+        return clean.rstrip("/")
 
     @field_validator("database_url")
     @classmethod

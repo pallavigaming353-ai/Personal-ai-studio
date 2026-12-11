@@ -1,4 +1,5 @@
 import ipaddress
+import json
 import secrets
 import threading
 from contextlib import asynccontextmanager
@@ -55,6 +56,7 @@ from .video_job_store import (
 
 from .scene_planner import build_scene_plan
 from .scene_assets import generate_scene_visual
+from .gpu_worker_client import get_worker_status, generate_scene_assets as generate_remote_scene_assets, transcribe_with_worker, worker_is_configured
 import base64
 from .approval_store import initialize_approval_store
 from .approvals import router as approvals_router
@@ -65,6 +67,7 @@ from .evidence_answer import router as evidence_answer_router
 from .intelligence import router as intelligence_router
 from .connectors import router as connectors_router, initialize_connector_store
 from .native_monitor import router as native_monitor_router
+from .media_models import router as media_models_router
 
 settings = get_settings()
 
@@ -137,6 +140,9 @@ app.add_middleware(
 )
 
 
+app.include_router(media_models_router)
+
+
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 
 
@@ -160,6 +166,22 @@ def health():
         "mode": "local-first",
         "intelligence": ["conversation_memory", "user_managed_memory"],
     }
+
+
+
+
+@app.post("/api/models/test", tags=["models"])
+async def test_model_provider(request: Request):
+    """Authenticated live inference test for a single configured provider."""
+    try:
+        payload = await request.json()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="A JSON request body is required.") from exc
+    provider = str(payload.get("provider", "")).strip().lower() if isinstance(payload, dict) else ""
+    if provider not in {"astra_native", "openai_compatible", "ollama"}:
+        raise HTTPException(status_code=422, detail="Choose a supported ASTRA model provider.")
+    from .runtime import test_provider
+    return await test_provider(provider)
 
 
 @app.get("/api/models", tags=["models"])
@@ -451,12 +473,145 @@ def create_documentary_scene_assets(request: SceneAssetsRequest):
     }
 
 
+
+@app.get("/api/media/worker-status", tags=["documentary-studio"])
+async def media_worker_status(request: Request):
+    """Report whether the optional remote GPU worker is configured and reachable."""
+    _owner_id(request)
+    return await run_in_threadpool(get_worker_status)
+
+
+@app.post("/api/documentary/auto-generate", status_code=202, tags=["documentary-studio"])
+async def auto_generate_documentary(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    prompt: str = Form(..., min_length=3, max_length=2000),
+    audio: UploadFile = File(...),
+    title: str = Form(default="ASTRA Documentary", max_length=120),
+    language: str | None = Form(default=None, max_length=20),
+    script: str | None = Form(default=None, max_length=100000),
+    aspect_ratio: str = Form(default="16:9", pattern="^(16:9|9:16|1:1)$"),
+    caption_style: str = Form(default="cinematic", pattern="^(cinematic|investigative|breaking_news|minimal)$"),
+):
+    """One-click cloud workflow: remote free GPU worker when available, procedural fallback otherwise."""
+    owner_id = _owner_id(request)
+    audio_name = Path(audio.filename or "narration.mp3").name
+    audio_bytes = await audio.read(MAX_AUDIO_BYTES + 1)
+    await audio.close()
+    if len(audio_bytes) > MAX_AUDIO_BYTES:
+        raise HTTPException(status_code=413, detail="Audio file exceeds the 100 MB upload limit.")
+
+    worker_status = await run_in_threadpool(get_worker_status) if worker_is_configured() else {"connected": False, "free_only": True}
+    supplied_script = " ".join((script or "").split())
+    if worker_status.get("connected") and worker_status.get("free_only") is True:
+        try:
+            transcript_result = await run_in_threadpool(transcribe_with_worker, audio_bytes, audio_name, language)
+        except HTTPException:
+            if supplied_script:
+                from .auto_documentary import transcript_from_script
+                transcript_result = transcript_from_script(supplied_script, language)
+            else:
+                from .auto_documentary import transcribe_narration
+                transcript_result = await run_in_threadpool(transcribe_narration, audio_bytes, audio_name, language)
+    elif supplied_script:
+        from .auto_documentary import transcript_from_script
+        transcript_result = transcript_from_script(supplied_script, language)
+    else:
+        from .auto_documentary import transcribe_narration
+        transcript_result = await run_in_threadpool(transcribe_narration, audio_bytes, audio_name, language)
+    transcript = transcript_result["text"]
+    plan = build_scene_plan(transcript)
+    scenes = plan["scenes"]
+    if not scenes:
+        raise HTTPException(status_code=422, detail="ASTRA could not create a scene plan from the narration.")
+
+    # Prefer genuine model-generated clips/images from a verified free-only remote GPU worker.
+    # If unavailable, retain ASTRA's original procedural illustrations as an honest fallback.
+    remote_visual_result = None
+    visuals: list[tuple[bytes, str]] = []
+    if worker_status.get("connected") and worker_status.get("free_only") is True:
+        try:
+            visuals, remote_visual_result = await run_in_threadpool(
+                generate_remote_scene_assets, prompt, scenes, aspect_ratio
+            )
+        except HTTPException:
+            visuals = []
+    word_timestamps = transcript_result["words"]
+    timeline_entries = None
+    if word_timestamps:
+        timeline_entries = []
+        total_words = max(1, sum(len(scene["narration_excerpt"].split()) for scene in scenes))
+        cursor = 0.0
+        audio_duration = max(float(word_timestamps[-1]["end"]), 1.0)
+    for index, scene in enumerate(scenes, start=1):
+        if remote_visual_result is None:
+            direction = f"{prompt[:180]}. {scene['visual_direction']}"
+            png = await run_in_threadpool(generate_scene_visual, scene["title"], direction[:500], index)
+            visuals.append((png, f"astra_scene_{index:02d}.png"))
+        if word_timestamps:
+            scene_words = len(scene["narration_excerpt"].split())
+            scene_duration = audio_duration - cursor if index == len(scenes) else audio_duration * scene_words / total_words
+            lowered = scene["narration_excerpt"].casefold()
+            graphic = (
+                "notification" if any(k in lowered for k in ("message", "sms", "whatsapp", "संदेश")) else
+                "evidence_highlight" if any(k in lowered for k in ("evidence", "proof", "सबूत", "जांच")) else
+                "data_chart" if any(k in lowered for k in ("data", "number", "percent", "आंकड़े", "प्रतिशत")) else
+                "message_reveal" if any(k in lowered for k in ("alert", "warning", "खतरा", "सावधान")) else "none"
+            )
+            timeline_entries.append({
+                "asset_index": index - 1,
+                "duration_seconds": round(max(0.1, scene_duration), 3) if index < len(scenes) else None,
+                "title": scene["title"][:100],
+                "motion": scene["motion"],
+                "graphic": graphic,
+                "transition": "fade" if index > 1 else "cut",
+            })
+            cursor += scene_duration
+
+    jobs = store_list_video_jobs(owner_id=owner_id)
+    active_jobs = sum(1 for item in jobs if item["status"] in {"queued", "running", "cancelling"})
+    if active_jobs >= _VIDEO_ACTIVE_LIMIT:
+        raise HTTPException(status_code=429, detail="ASTRA is already rendering two videos. Wait for one job to finish, then retry.")
+    prune_video_jobs(keep=50, owner_id=owner_id)
+    job_id = str(uuid4())
+    render_args = (
+        audio_bytes, audio_name, transcript, title, aspect_ratio, visuals,
+        json.dumps(timeline_entries, ensure_ascii=False) if timeline_entries is not None else None, caption_style,
+        None, None, 0.18, 0.65, 0.0, True, "final",
+    )
+    store_create_video_job(job_id, owner_id=owner_id)
+    cancel_event = threading.Event()
+    _VIDEO_CANCEL_EVENTS[job_id] = cancel_event
+    background_tasks.add_task(
+        _run_video_job, job_id, owner_id, render_args, cancel_event, transcript_result["words"]
+    )
+    return JSONResponse(status_code=202, content={
+        "job_id": job_id,
+        "status": "queued",
+        "stage": "Transcribed and planned; waiting for renderer",
+        "progress": 0,
+        "transcription": {
+            "language": transcript_result["language"],
+            "model": transcript_result["model"],
+            "device": transcript_result["device"],
+            "word_count": len(transcript_result["words"]) or len(transcript.split()),
+        },
+        "scene_count": len(scenes),
+        "visual_mode": ("remote_free_gpu_" + remote_visual_result["asset_type"]) if remote_visual_result else "free_procedural_illustrations",
+        "visual_model": remote_visual_result["model"] if remote_visual_result else None,
+        "visual_models": remote_visual_result.get("models_used", []) if remote_visual_result else [],
+        "visual_notice": ("Scenes generated by the connected remote free-only GPU worker." if remote_visual_result else "ASTRA used original procedural illustrations because no compatible free-only GPU worker was available; these are not photorealistic or AI-generated video footage."),
+        "caption_timing": "whisper_word_timestamps" if word_timestamps else "estimated_script_pacing",
+    })
+
+
+
 # PostgreSQL stores owner-scoped job metadata; MP4 files live in per-owner directories.
 _VIDEO_CANCEL_EVENTS: dict[str, threading.Event] = {}
 _VIDEO_ACTIVE_LIMIT = 2
 
 
-async def _run_video_job(job_id: str, owner_id: str, render_args: tuple, cancel_event: threading.Event) -> None:
+async def _run_video_job(job_id: str, owner_id: str, render_args: tuple, cancel_event: threading.Event, word_timestamps: list[dict] | None = None) -> None:
     store_update_video_job(job_id, owner_id=owner_id, status="running", stage="Preparing render", progress=0, error=None)
     try:
         if cancel_event.is_set():
@@ -469,6 +624,7 @@ async def _run_video_job(job_id: str, owner_id: str, render_args: tuple, cancel_
             progress_callback=report_progress,
             cancel_event=cancel_event,
             owner_id=owner_id,
+            word_timestamps=word_timestamps,
         )
         if cancel_event.is_set():
             store_update_video_job(job_id, owner_id=owner_id, status="cancelled", stage="Cancelled", error="Render cancelled by user.")

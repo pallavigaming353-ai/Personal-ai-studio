@@ -328,3 +328,131 @@ def test_native_checkpoint_inspection_validates_astra_bpe_artifact(tmp_path):
     result = native_model.inspect_native_checkpoint(tmp_path)
     assert result["ready"] is True
     assert result["status"] == "checkpoint_present"
+
+
+def test_model_hub_lists_native_and_unconfigured_provider_choices(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
+        model_provider="astra_native",
+        native_model_dir=str(tmp_path),
+        compatible_api_key="",
+        compatible_model="configured-cloud-model",
+        ollama_model="qwen2.5:3b",
+    ))
+    result = asyncio.run(runtime.list_models())
+    by_provider = {item["provider"]: item for item in result["models"]}
+    assert result["provider"] == "astra_native"
+    assert result["ready"] is False
+    assert by_provider["astra_native"]["status"] == "checkpoint_missing"
+    assert by_provider["openai_compatible"]["ready"] is False
+    assert by_provider["openai_compatible"]["status"] == "provider_not_configured"
+    assert by_provider["ollama"]["ready"] is False
+    assert by_provider["ollama"]["status"] == "provider_not_selected"
+
+
+def test_model_hub_marks_cloud_ready_only_after_live_endpoint_and_model_check(monkeypatch, tmp_path):
+    class FakeResponse:
+        status_code = 200
+        def raise_for_status(self): return None
+        def json(self): return {"data": [{"id": "free-model-id"}]}
+    class FakeClient:
+        def __init__(self, timeout): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return None
+        async def get(self, url, headers):
+            assert url == "https://provider.example/v1/models"
+            assert headers["Authorization"] == "Bearer test-secret"
+            return FakeResponse()
+    monkeypatch.setattr(runtime.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
+        model_provider="openai_compatible", native_model_dir=str(tmp_path),
+        compatible_api_key="test-secret", compatible_api_base_url="https://provider.example/v1",
+        compatible_model="free-model-id", request_timeout_seconds=10,
+    ))
+    result = asyncio.run(runtime.list_models())
+    cloud = next(item for item in result["models"] if item["provider"] == "openai_compatible")
+    assert cloud["model"] == "free-model-id"
+    assert cloud["ready"] is True
+    assert cloud["status"] == "ready"
+    assert "test-secret" not in str(result)
+
+
+def test_model_hub_rejects_cloud_when_configured_model_is_not_listed(monkeypatch, tmp_path):
+    class FakeResponse:
+        status_code = 200
+        def raise_for_status(self): return None
+        def json(self): return {"data": [{"id": "some-other-model"}]}
+    class FakeClient:
+        def __init__(self, timeout): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return None
+        async def get(self, *args, **kwargs): return FakeResponse()
+    monkeypatch.setattr(runtime.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
+        model_provider="openai_compatible", native_model_dir=str(tmp_path),
+        compatible_api_key="secret", compatible_api_base_url="https://provider.example/v1",
+        compatible_model="missing-model", request_timeout_seconds=10,
+    ))
+    result = asyncio.run(runtime.list_models())
+    cloud = next(item for item in result["models"] if item["provider"] == "openai_compatible")
+    assert cloud["ready"] is False
+    assert cloud["status"] == "model_not_available"
+
+
+def test_model_hub_reports_ollama_missing_configured_model(monkeypatch, tmp_path):
+    async def fake_list_models():
+        return {"models": [{"name": "other-model:latest"}]}
+    monkeypatch.setattr(runtime, "ollama_list_models", fake_list_models)
+    monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
+        model_provider="ollama",
+        native_model_dir=str(tmp_path),
+        ollama_model="qwen2.5:3b",
+        compatible_api_key="",
+        compatible_model="cloud-model",
+    ))
+    result = asyncio.run(runtime.list_models())
+    ollama = next(item for item in result["models"] if item["provider"] == "ollama")
+    assert ollama["ready"] is False
+    assert ollama["status"] == "model_not_installed"
+
+
+
+def test_native_model_directory_can_be_configured_by_environment(monkeypatch, tmp_path):
+    from app.config import Settings
+    monkeypatch.setenv("ASTRA_NATIVE_MODEL_DIR", str(tmp_path / "native-checkpoint"))
+    settings = Settings(_env_file=None)
+    assert settings.native_model_dir == str(tmp_path / "native-checkpoint")
+
+
+def test_live_provider_probe_reports_missing_compatible_credentials(monkeypatch):
+    monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
+        compatible_api_key="", compatible_model="free-test-model",
+    ))
+    result = asyncio.run(runtime.test_provider("openai_compatible"))
+    assert result["ok"] is False
+    assert result["status"] == "credentials_missing"
+    assert "COMPATIBLE_API_KEY" in result["detail"]
+
+
+def test_live_provider_probe_reports_missing_native_checkpoint(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
+        native_model_dir=str(tmp_path),
+    ))
+    result = asyncio.run(runtime.test_provider("astra_native"))
+    assert result["ok"] is False
+    assert result["trained"] is False
+    assert result["status"] == "checkpoint_missing"
+
+
+def test_live_provider_probe_executes_ollama_inference(monkeypatch):
+    async def fake_chat(messages, model=None):
+        assert messages[0]["content"] == "Reply with exactly: ASTRA_PROVIDER_OK"
+        assert model == "qwen2.5:3b"
+        return "ASTRA_PROVIDER_OK"
+    monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
+        ollama_model="qwen2.5:3b",
+    ))
+    monkeypatch.setattr(runtime, "ollama_chat", fake_chat)
+    result = asyncio.run(runtime.test_provider("ollama"))
+    assert result["ok"] is True
+    assert result["status"] == "passed"
+    assert result["response_preview"] == "ASTRA_PROVIDER_OK"
