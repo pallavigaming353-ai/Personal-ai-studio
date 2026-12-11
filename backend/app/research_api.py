@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from .research import run_research
+from .research_live import ResearchRateLimited, enforce_research_rate_limit
 
 router = APIRouter(prefix="/api/research", tags=["deep-research"])
 
@@ -20,11 +21,18 @@ class ResearchRequest(BaseModel):
 
 @router.post("/run")
 def research(request: ResearchRequest, http_request: Request):
+    owner_id = http_request.state.astra_user["id"]
     try:
+        enforce_research_rate_limit(owner_id)
         return run_research(
             request.question, request.project_id, request.max_queries, request.limit,
-            owner_id=http_request.state.astra_user['id'],
+            owner_id=owner_id,
         )
+    except ResearchRateLimited as exc:
+        raise HTTPException(
+            status_code=429, detail="Research request limit reached. Retry shortly.",
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (RuntimeError, psycopg.Error) as exc:
