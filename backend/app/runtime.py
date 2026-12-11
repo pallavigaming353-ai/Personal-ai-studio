@@ -19,6 +19,46 @@ def _native_prompt(messages: list[dict[str, str]]) -> str:
     return "\n".join(parts)
 
 
+async def _probe_compatible_provider(settings) -> dict:
+    """Verify the configured OpenAI-compatible endpoint, credentials and model ID."""
+    base_url = settings.compatible_api_base_url.rstrip("/")
+    timeout = min(float(getattr(settings, "request_timeout_seconds", 15)), 12.0)
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.get(
+                base_url + "/models",
+                headers={"Authorization": f"Bearer {settings.compatible_api_key}"},
+            )
+        if response.status_code in (401, 403):
+            return {"ready": False, "status": "authentication_failed",
+                    "detail": "Provider rejected the configured API key. Check the key and its permissions."}
+        if response.status_code == 429:
+            return {"ready": False, "status": "rate_limited",
+                    "detail": "Provider rate limit reached during readiness check. Retry later."}
+        response.raise_for_status()
+        payload = response.json()
+        entries = payload.get("data", []) if isinstance(payload, dict) else []
+        available = {
+            str(item.get("id") or item.get("name") or "")
+            for item in entries if isinstance(item, dict)
+        }
+        model = settings.compatible_model
+        if available and model not in available:
+            return {"ready": False, "status": "model_not_available",
+                    "detail": "Provider is reachable, but the configured model ID was not returned by its models endpoint."}
+        if not available:
+            return {"ready": False, "status": "model_list_unavailable",
+                    "detail": "Provider responded but did not return a compatible model list; readiness cannot be confirmed."}
+        return {"ready": True, "status": "ready",
+                "detail": "Provider endpoint, API key and configured model were verified."}
+    except httpx.HTTPStatusError:
+        return {"ready": False, "status": "provider_unavailable",
+                "detail": "Provider models endpoint returned an unsuccessful HTTP status."}
+    except (httpx.HTTPError, ValueError, TypeError):
+        return {"ready": False, "status": "provider_unreachable",
+                "detail": "Could not reach or validate the OpenAI-compatible models endpoint."}
+
+
 async def list_models() -> dict:
     """Return the active model plus explicit, non-selectable provider alternatives.
 
@@ -41,13 +81,12 @@ async def list_models() -> dict:
     compatible_key_present = bool(getattr(settings, "compatible_api_key", ""))
     compatible_model = getattr(settings, "compatible_model", "configured cloud model")
     if provider == "openai_compatible" and compatible_key_present:
+        compatible_status = await _probe_compatible_provider(settings)
         models.insert(0, {
             "name": compatible_model,
             "model": compatible_model,
             "provider": "openai_compatible",
-            "ready": True,
-            "status": "configured",
-            "detail": "Server-side provider and API key are configured; live availability is verified on request.",
+            **compatible_status,
         })
     else:
         models.append({
