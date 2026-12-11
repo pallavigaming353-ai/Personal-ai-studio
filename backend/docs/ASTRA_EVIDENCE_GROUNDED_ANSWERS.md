@@ -40,7 +40,8 @@ The endpoint returns:
 - `citation_validation`: checks whether citation labels exist in the retrieved source set. It does not validate factual entailment.
 - `sources`: source IDs, labels, metadata, content hashes, inspection status and the exact retrieved excerpts with offsets.
 - `human_reviewed_claims`: linked claims and their explicit human-review workflow statuses.
-- `contradictions_and_disputes`: linked claims explicitly marked `CONTRADICTED` or `DISPUTED`.
+- `contradictions_and_disputes`: linked claims explicitly marked `CONTRADICTED` or `DISPUTED` by a human reviewer.
+- `candidate_discrepancies`: conservative cross-source numeric or negation-polarity differences that may warrant review. These are not automatic contradiction findings.
 - `unknowns_and_context_gaps`: linked claims marked `UNVERIFIED`, `CONTEXT_REQUIRED` or `STALE`.
 - `limitations`: retrieval and verification boundaries.
 
@@ -51,8 +52,9 @@ The endpoint returns:
 3. Current retrieval is BM25-style lexical discovery. It is not semantic retrieval and a high score is not a truth or confidence score.
 4. Citation validation checks only that a label maps to a source returned by retrieval. It does not establish that the excerpt supports the adjacent sentence.
 5. Human-reviewed claim statuses are surfaced as workflow metadata. A `SUPPORTED` status is not independent publisher authentication.
-6. If no matching local evidence is found, ASTRA abstains and does not ask the model to fill the gap from memory.
-7. Before publication or consequential use, an analyst must inspect the original source, context, date, jurisdiction and independent corroboration.
+6. Candidate discrepancy flags compare retrieved excerpts for shared retrieval terms plus differing numeric values or negation polarity. They are triage signals only; they can be false positives and require an analyst to confirm that the excerpts concern the same proposition, time period, unit and scope.
+7. If no matching local evidence is found, ASTRA abstains and does not ask the model to fill the gap from memory.
+8. Before publication or consequential use, an analyst must inspect the original source, context, date, jurisdiction and independent corroboration.
 
 ## Current limitations
 
