@@ -65,6 +65,7 @@ from .evidence_answer import router as evidence_answer_router
 from .intelligence import router as intelligence_router
 from .connectors import router as connectors_router, initialize_connector_store
 from .native_monitor import router as native_monitor_router
+from .media_models import router as media_models_router
 
 settings = get_settings()
 
@@ -135,6 +136,9 @@ app.add_middleware(
     allow_credentials=True,
     max_age=600,
 )
+
+
+app.include_router(media_models_router)
 
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
