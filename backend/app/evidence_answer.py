@@ -214,17 +214,27 @@ async def create_evidence_grounded_answer(
     )
     sources = research["sources"]
     if not sources:
+        integrity_failures = research.get("integrity_failures", [])
+        integrity_failed = bool(integrity_failures)
         return {
             "question": question,
             "answer": (
+                "ASTRA excluded one or more sources because their stored content hash "
+                "was missing or did not match. No eligible evidence remains; inspect "
+                "the integrity failures before reusing those sources."
+                if integrity_failed else
                 "I cannot answer this from ASTRA's current evidence store. "
                 "No matching local evidence was found. Add relevant source material "
                 "or perform external research before drawing a conclusion."
             ),
-            "status": "INSUFFICIENT_LOCAL_EVIDENCE",
+            "status": (
+                "EVIDENCE_INTEGRITY_CHECK_FAILED" if integrity_failed
+                else "INSUFFICIENT_LOCAL_EVIDENCE"
+            ),
             "model_invoked": False,
             "citation_validation": {"valid_labels": [], "used_labels": [], "unknown_labels": []},
             "sources": [],
+            "integrity_failures": integrity_failures,
             "human_reviewed_claims": [],
             "contradictions_and_disputes": [],
             "candidate_discrepancies": [],
@@ -286,6 +296,7 @@ async def create_evidence_grounded_answer(
                 "note": "No model-generated citations were produced.",
             },
             "sources": references,
+            "integrity_failures": research.get("integrity_failures", []),
             "human_reviewed_claims": related,
             "contradictions_and_disputes": contradictions,
             "candidate_discrepancies": candidate_discrepancies,
@@ -327,6 +338,7 @@ async def create_evidence_grounded_answer(
             "note": "Citation validation checks label existence only, not factual entailment.",
         },
         "sources": references,
+        "integrity_failures": research.get("integrity_failures", []),
         "human_reviewed_claims": related,
         "contradictions_and_disputes": contradictions,
         "candidate_discrepancies": candidate_discrepancies,
@@ -341,6 +353,7 @@ async def create_evidence_grounded_answer(
             "The model draft is not a verified factual answer.",
             "Citation labels are checked against retrieved source IDs; citation entailment is not automated.",
             "Human review is required before publication or consequential use.",
+            "Sources with missing or mismatched content hashes are excluded from retrieval.",
         ],
     }
 
