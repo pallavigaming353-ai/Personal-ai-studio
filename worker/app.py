@@ -25,6 +25,7 @@ from starlette.concurrency import run_in_threadpool
 app = FastAPI(title="ASTRA Free GPU Worker", version="1.0.0")
 COMFY_URL = os.environ.get("ASTRA_COMFYUI_URL", "http://127.0.0.1:8188").rstrip("/") + "/"
 WORKFLOW_PATH = Path(os.environ.get("ASTRA_COMFYUI_WORKFLOW", "./workflow_api.json"))
+WORKFLOW_CATALOG_PATH = Path(os.environ.get("ASTRA_COMFYUI_WORKFLOW_CATALOG", "./model_workflows.json"))
 TOKEN = os.environ.get("ASTRA_WORKER_TOKEN", "")
 FREE_ONLY = os.environ.get("ASTRA_WORKER_FREE_ONLY", "true").lower() == "true"
 MODEL_LABEL = os.environ.get("ASTRA_WORKER_MODEL_LABEL", "ComfyUI configured free model")
@@ -93,18 +94,54 @@ def _replace_placeholders(value: Any, replacements: dict[str, Any]) -> Any:
     return value
 
 
-def _workflow_for_scene(scene: SceneInput, request: GenerateRequest) -> dict:
-    if not WORKFLOW_PATH.is_file():
-        raise RuntimeError("ASTRA_COMFYUI_WORKFLOW must point to a ComfyUI API-format workflow JSON file.")
-    template = json.loads(WORKFLOW_PATH.read_text(encoding="utf-8"))
+def _workflow_catalog() -> list[dict[str, Any]]:
+    if WORKFLOW_CATALOG_PATH.is_file():
+        data = json.loads(WORKFLOW_CATALOG_PATH.read_text(encoding="utf-8"))
+        if not isinstance(data, list):
+            raise RuntimeError("Model workflow catalogue must be a JSON array.")
+        return [item for item in data if isinstance(item, dict) and item.get("enabled", True)]
+    if WORKFLOW_PATH.is_file():
+        return [{"model": MODEL_LABEL, "kind": "video", "path": str(WORKFLOW_PATH), "priority": 10, "min_vram_gb": 0}]
+    return []
+
+
+def _available_vram_gb() -> float | None:
+    try:
+        devices = _comfy_get("/system_stats").json().get("devices", [])
+        values = [float(device.get("vram_free", 0)) / (1024 ** 3) for device in devices if device.get("vram_free")]
+        return max(values) if values else None
+    except Exception:
+        return None
+
+
+def _workflow_candidates(output_preference: str) -> list[dict[str, Any]]:
+    catalog = _workflow_catalog()
+    available_vram = _available_vram_gb()
+    def compatible(item: dict[str, Any]) -> bool:
+        path = Path(str(item.get("path") or ""))
+        if not path.is_file():
+            return False
+        minimum = float(item.get("min_vram_gb", 0) or 0)
+        if minimum > 0 and (available_vram is None or available_vram < minimum):
+            return False
+        return item.get("kind") in {"video", "image"}
+    candidates = [item for item in catalog if compatible(item)]
+    candidates.sort(key=lambda item: int(item.get("priority", 100)))
+    preferred = "video" if output_preference == "video_preferred" else "image"
+    return [item for kind in (preferred, "image" if preferred == "video" else "video") for item in candidates if item.get("kind") == kind]
+
+
+def _workflow_for_scene(scene: SceneInput, request: GenerateRequest, model_entry: dict[str, Any]) -> dict:
+    workflow_path = Path(str(model_entry["path"]))
+    template = json.loads(workflow_path.read_text(encoding="utf-8"))
     if not isinstance(template, dict) or not template:
         raise RuntimeError("ComfyUI workflow template must be a non-empty API-format object.")
     dimensions = {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (1024, 1024)}
     width, height = dimensions[request.aspect_ratio]
     prompt_text = (
-        f"{request.prompt}\nScene {scene.scene_index}: {scene.title}\n"
-        f"Narration context: {scene.narration_excerpt}\n"
-        f"Visual direction: {scene.visual_direction}\n"
+        f"{request.prompt}\\nScene {scene.scene_index}: {scene.title}\\n"
+        f"Narration context: {scene.narration_excerpt}\\n"
+        f"Visual direction: {scene.visual_direction}\\n"
         "Cinematic documentary footage, coherent realistic scene, no subtitles, no watermark."
     )
     replacements = {
@@ -200,17 +237,18 @@ def _load_whisper_model(model_name: str, device: str, compute_type: str):
 def health():
     try:
         _comfy_get("/system_stats")
-        comfy_ready = WORKFLOW_PATH.is_file()
+        candidates = _workflow_candidates("video_preferred")
+        ready = bool(candidates)
     except Exception:
-        comfy_ready = False
+        candidates, ready = [], False
     return {
-        "status": "ready" if comfy_ready and TOKEN else "unavailable",
+        "status": "ready" if ready and TOKEN and FREE_ONLY else "unavailable",
         "worker_name": "ASTRA Free GPU Worker",
-        "models": [MODEL_LABEL] if comfy_ready else [],
+        "models": [str(item.get("model") or "ComfyUI model")[:100] for item in candidates],
         "free_only": FREE_ONLY,
-        "comfyui_ready": comfy_ready,
+        "comfyui_ready": ready,
+        "available_vram_gb": _available_vram_gb() if ready else None,
     }
-
 
 @app.post("/v1/transcribe")
 async def transcribe(
@@ -245,16 +283,33 @@ def generate_scenes(payload: GenerateRequest, authorization: str | None = Header
         raise HTTPException(status_code=403, detail="ASTRA worker is configured for free-only inference; paid APIs are forbidden.")
     if len(payload.scenes) > MAX_SCENES:
         raise HTTPException(status_code=413, detail="Too many scenes in one generation request.")
-    assets, total = [], 0
+    candidates = _workflow_candidates(payload.output_preference)
+    if not candidates:
+        raise HTTPException(status_code=503, detail="No compatible ComfyUI model workflow is installed for this GPU.")
+    assets, total, selected_models = [], 0, []
     with _generation_lock:
         for scene in payload.scenes:
-            workflow = _workflow_for_scene(scene, payload)
-            queued = _comfy_post("/prompt", {"prompt": workflow})
-            prompt_id = queued.get("prompt_id")
-            if not prompt_id:
-                raise HTTPException(status_code=502, detail="ComfyUI did not accept the generation workflow.")
-            outputs = _wait_for_comfy_result(str(prompt_id))
-            data, filename = _download_first_media(outputs)
+            last_error = None
+            generated = None
+            for model_entry in candidates:
+                try:
+                    workflow = _workflow_for_scene(scene, payload, model_entry)
+                    queued = _comfy_post("/prompt", {"prompt": workflow})
+                    prompt_id = queued.get("prompt_id")
+                    if not prompt_id:
+                        raise RuntimeError("ComfyUI did not accept the generation workflow.")
+                    outputs = _wait_for_comfy_result(str(prompt_id))
+                    generated = _download_first_media(outputs)
+                    selected_models.append(str(model_entry.get("model") or "ComfyUI model"))
+                    break
+                except Exception as exc:
+                    last_error = exc
+            if generated is None:
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"No configured free model could generate scene {scene.scene_index}: {str(last_error)[:220]}",
+                )
+            data, filename = generated
             total += len(data)
             if total > MAX_TOTAL_BYTES:
                 raise HTTPException(status_code=413, detail="Generated scenes exceed ASTRA's 100 MB total limit.")
@@ -263,4 +318,4 @@ def generate_scenes(payload: GenerateRequest, authorization: str | None = Header
                 "filename": filename,
                 "data_base64": base64.b64encode(data).decode("ascii"),
             })
-    return {"free_only": True, "model": MODEL_LABEL, "assets": assets}
+    return {"free_only": True, "model": "ASTRA Auto Model Router", "models_used": sorted(set(selected_models)), "assets": assets}
