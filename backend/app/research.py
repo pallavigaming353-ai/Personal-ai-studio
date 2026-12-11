@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
+from datetime import datetime, timezone
 from collections import Counter
 from typing import Any
 
@@ -64,6 +65,20 @@ def _snippets(content: str, terms: list[str], max_snippets: int = 3) -> list[dic
     return candidates[:max_snippets]
 
 
+def _source_freshness(source: dict[str, Any]) -> tuple[str, int | None]:
+    raw = source.get("published_at") or source.get("accessed_at")
+    if not raw:
+        return "UNKNOWN", None
+    try:
+        value = raw if isinstance(raw, datetime) else datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        age_days = max(0, (datetime.now(timezone.utc) - value.astimezone(timezone.utc)).days)
+        return ("STALE" if age_days > 365 else "FRESH"), age_days
+    except (TypeError, ValueError):
+        return "UNKNOWN", None
+
+
 def search_local_evidence(question: str, project_id: str | None = None,
                           limit: int = 20, *, owner_id: str,
                           integrity_failures: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
@@ -114,6 +129,8 @@ def search_local_evidence(question: str, project_id: str | None = None,
             score += idf * (tf * 2.2 / denom)
         source = item["source"]
         is_live = source.get("source_type") == "url" and str(source.get("provenance_note") or "").startswith("ASTRA_LIVE_RESEARCH;")
+        freshness_status, age_days = _source_freshness(source)
+        freshness_factor = 1.0 + (0.10 * max(0.0, 1.0 - (age_days or 365) / 365.0))
         ranked.append({
             "source_id": source["id"], "title": source.get("title"),
             "publisher": source.get("publisher"), "canonical_url": source.get("canonical_url"),
@@ -126,7 +143,9 @@ def search_local_evidence(question: str, project_id: str | None = None,
                 if is_live else "USER_SUPPLIED_CONTENT_NOT_AUTHENTICATED"
             ),
             "matched_terms": item["matched"], "match_count": len(item["matched"]),
-            "retrieval_score": round(score, 6),
+            "retrieval_score": round(score * freshness_factor, 6),
+            "freshness_status": freshness_status,
+            "age_days": age_days,
             "snippets": _snippets(item["content"], item["matched"]),
         })
     ranked.sort(key=lambda row: (-row["retrieval_score"], row["source_id"]))
