@@ -176,3 +176,28 @@ def test_model_unavailable_returns_retrieved_evidence_without_fake_synthesis(mon
     assert result["sources"][0]["label"] == "S1"
     assert result["citation_validation"]["used_labels"] == []
     assert "No generated synthesis" in result["answer"]
+
+
+
+def test_answer_abstains_when_all_matching_sources_fail_hash_integrity(monkeypatch):
+    result_data = _research_result([])
+    result_data["integrity_failures"] = [{
+        "source_id": "source-1",
+        "status": "CONTENT_HASH_MISMATCH",
+    }]
+    monkeypatch.setattr(
+        evidence_answer, "run_research",
+        lambda *args, **kwargs: result_data,
+    )
+    monkeypatch.setattr(
+        evidence_answer, "chat",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("model must not be called")),
+    )
+
+    result = asyncio.run(evidence_answer.create_evidence_grounded_answer(
+        "What happened?", owner_id="owner-1"
+    ))
+
+    assert result["status"] == "EVIDENCE_INTEGRITY_CHECK_FAILED"
+    assert result["integrity_failures"][0]["status"] == "CONTENT_HASH_MISMATCH"
+    assert result["model_invoked"] is False
