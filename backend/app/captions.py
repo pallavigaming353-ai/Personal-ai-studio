@@ -146,7 +146,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             next_start = group[word_index + 1]["start"] if word_index + 1 < len(group) else word["end"]
             centiseconds = max(1, round((next_start - word["start"]) * 100))
             colour = _word_colour(word["text"], style)
-            karaoke.append("{\\\\kf" + str(centiseconds) + "\\\\1c" + colour + "&}" + _escape_ass(word["text"]))
+            karaoke.append("{\\kf" + str(centiseconds) + "\\1c" + colour + "&}" + _escape_ass(word["text"]))
         text = "{\\an2\\fad(70,80)\\fscx96\\fscy96\\t(0,120,\\fscx100\\fscy100)}" + " ".join(karaoke)
         events.append(f"Dialogue: 0,{_ass_time(cue_start)},{_ass_time(cue_end)},Default,,0,0,0,,{text}")
     return header + "\n".join(events) + "\n"
