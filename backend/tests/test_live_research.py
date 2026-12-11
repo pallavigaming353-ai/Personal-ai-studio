@@ -34,7 +34,10 @@ def test_redirect_to_private_address_is_rejected(monkeypatch):
         return 302, {"location": "http://127.0.0.1/admin"}, b"", url
 
     monkeypatch.setattr(web_fetch, "_request_once", fake_request)
-    monkeypatch.setattr(web_fetch, "_resolve_public", lambda host, port: ["93.184.216.34"])
+    monkeypatch.setattr(
+        web_fetch, "_resolve_public",
+        lambda host, port: ["127.0.0.1"] if host == "127.0.0.1" else ["93.184.216.34"],
+    )
     with pytest.raises(web_fetch.FetchRejected):
         web_fetch.fetch_and_extract("https://example.com/")
     assert calls == ["https://example.com/"]
