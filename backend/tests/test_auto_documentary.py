@@ -33,6 +33,8 @@ def test_word_timed_ass_uses_supplied_word_boundaries():
     assert "0:00:01.00" in ass
     assert "0:00:01.90" in ass
     assert "Hello" in ass and "world." in ass
+    assert "{\\kf" in ass
+    assert "{\\\\kf" not in ass
 
 
 def test_word_timed_ass_rejects_empty_alignment():
