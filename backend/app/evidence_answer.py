@@ -92,6 +92,59 @@ def _build_source_context(sources: list[dict[str, Any]]) -> tuple[str, list[dict
     return "\n\n".join(blocks), references
 
 
+def _detect_candidate_discrepancies(references: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Flag narrow cross-source numeric/polarity differences for human review only."""
+    discrepancies: list[dict[str, Any]] = []
+    negation = re.compile(
+        r"\\b(?:no|not|never|none|without|denied|denies|didn't|doesn't|isn't|wasn't|cannot)\\b",
+        flags=re.IGNORECASE,
+    )
+    number = re.compile(r"\\b\\d+(?:[.,]\\d+)?%?\\b")
+
+    for left_index, left in enumerate(references):
+        for right in references[left_index + 1:]:
+            for left_excerpt in left.get("retrieved_excerpts", []):
+                for right_excerpt in right.get("retrieved_excerpts", []):
+                    shared_terms = sorted(
+                        set(left_excerpt.get("matched_terms") or [])
+                        .intersection(right_excerpt.get("matched_terms") or [])
+                    )
+                    if len(shared_terms) < 2:
+                        continue
+                    left_text = left_excerpt.get("text", "")
+                    right_text = right_excerpt.get("text", "")
+                    left_numbers = set(number.findall(left_text))
+                    right_numbers = set(number.findall(right_text))
+                    signals = []
+                    if left_numbers and right_numbers and left_numbers.isdisjoint(right_numbers):
+                        signals.append({
+                            "type": "DIFFERENT_NUMERIC_VALUES",
+                            "left_values": sorted(left_numbers),
+                            "right_values": sorted(right_numbers),
+                        })
+                    if bool(negation.search(left_text)) != bool(negation.search(right_text)):
+                        signals.append({"type": "POSSIBLE_NEGATION_POLARITY_DIFFERENCE"})
+                    if signals:
+                        discrepancies.append({
+                            "status": "POTENTIAL_DISCREPANCY_REQUIRES_HUMAN_REVIEW",
+                            "source_labels": [left["label"], right["label"]],
+                            "shared_retrieval_terms": shared_terms,
+                            "signals": signals,
+                            "excerpts": [
+                                {"source_label": left["label"], "text": left_text},
+                                {"source_label": right["label"], "text": right_text},
+                            ],
+                            "warning": (
+                                "This lexical heuristic is not a contradiction finding. "
+                                "An analyst must check whether both excerpts address the same "
+                                "claim, scope, date, unit and context."
+                            ),
+                        })
+                    if len(discrepancies) >= 20:
+                        return discrepancies
+    return discrepancies
+
+
 def _answer_prompt(question: str, evidence_context: str,
                    reviewed_claims: list[dict[str, Any]]) -> str:
     claim_context = "\n".join(
@@ -179,6 +232,7 @@ async def create_evidence_grounded_answer(
         if item["review_status"] in {"UNVERIFIED", "CONTEXT_REQUIRED", "STALE"}
     ]
     evidence_context, references = _build_source_context(sources)
+    candidate_discrepancies = _detect_candidate_discrepancies(references)
     prompt = _answer_prompt(question, evidence_context, related)
 
     answer = await chat(
@@ -223,6 +277,7 @@ async def create_evidence_grounded_answer(
         "sources": references,
         "human_reviewed_claims": related,
         "contradictions_and_disputes": contradictions,
+        "candidate_discrepancies": candidate_discrepancies,
         "unknowns_and_context_gaps": unknowns,
         "retrieval": {
             "mode": research["retrieval_mode"],
