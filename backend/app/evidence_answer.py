@@ -65,6 +65,8 @@ def _build_source_context(sources: list[dict[str, Any]]) -> tuple[str, list[dict
             "content_sha256": source.get("content_sha256"),
             "published_at": source.get("published_at"),
             "retrieved_at": source.get("retrieved_at"),
+            "freshness_status": source.get("freshness_status"),
+            "age_days": source.get("age_days"),
             "source_type": source.get("source_type"),
             "inspection_status": source.get("inspection_status"),
             "retrieval_score": source.get("retrieval_score"),
