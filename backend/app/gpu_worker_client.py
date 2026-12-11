@@ -186,6 +186,7 @@ def generate_scene_assets(
         return assets, {
             "worker": True,
             "model": str(payload.get("model") or "remote-free-model-router")[:120],
+            "models_used": [str(item)[:120] for item in payload.get("models_used", [])[:20]],
             "asset_type": "video" if any(Path(name).suffix.lower() in _VIDEO_SUFFIXES for _, name in assets) else "image",
         }
     except HTTPException:
