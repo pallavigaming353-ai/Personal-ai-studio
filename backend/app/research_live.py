@@ -21,7 +21,8 @@ def run_live_research(question: str, project_id: str | None = None,
     search_available = False
     max_fetches = min(12, max(3, limit))
 
-    for query in plan["queries"]:
+    # Three focused searches bound latency and upstream engine load per request.
+    for query in plan["queries"][:3]:
         if len(discovered) >= max_fetches:
             break
         try:
