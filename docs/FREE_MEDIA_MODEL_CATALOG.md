@@ -46,7 +46,7 @@ The endpoint uses local faster-whisper word timestamps, plans scenes from the tr
 Install the optional local speech dependency in the backend environment with:
 
 ```bash
-pip install -e ".[speech,dev]"
+cd backend && pip install -e ".[speech,dev]"
 ```
 
 Runtime settings:
