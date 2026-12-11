@@ -6,6 +6,7 @@ and human-reviewed claim statuses are surfaced without being silently upgraded.
 """
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import Any
 
@@ -213,9 +214,9 @@ async def create_evidence_grounded_answer(
     model: str | None = None,
 ) -> dict[str, Any]:
     """Draft an answer constrained to retrieved excerpts and a validated citation set."""
-    research = run_research(
-        question, project_id=project_id, max_queries=6, limit=source_limit,
-        owner_id=owner_id,
+    research = await asyncio.to_thread(
+        run_research, question, project_id=project_id, max_queries=6,
+        limit=source_limit, owner_id=owner_id,
     )
     sources = research["sources"]
     if not sources:
