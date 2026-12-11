@@ -296,6 +296,8 @@ def ingest_live_source(*, content: str, owner_id: str, canonical_url: str,
         raise EvidenceLedgerError("Live evidence requires a valid public HTTP(S) canonical URL")
     if published_at:
         try:
+            if not isinstance(published_at, str):
+                raise ValueError("published_at must be text")
             datetime.fromisoformat(published_at.replace("Z", "+00:00"))
         except ValueError:
             published_at = None
