@@ -33,8 +33,8 @@ class Settings(BaseSettings):
     astra_connector_encryption_key: str = ""
     astra_connector_allowed_hosts: str = ""
     cors_allowed_origins: str = "https://astra-ai-vxvy.onrender.com"
-    gpu_worker_url: str = ""
-    gpu_worker_token: str = ""
+    gpu_worker_url: str = Field(default="", validation_alias="ASTRA_GPU_WORKER_URL")
+    gpu_worker_token: str = Field(default="", validation_alias="ASTRA_GPU_WORKER_TOKEN")
 
     @field_validator("model_provider")
     @classmethod
