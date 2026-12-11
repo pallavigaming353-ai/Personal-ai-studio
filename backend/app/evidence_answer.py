@@ -239,7 +239,12 @@ async def evidence_grounded_answer(request: EvidenceAnswerRequest, http_request:
             source_limit=request.source_limit,
             model=request.model,
         )
-    except (ValueError, RuntimeError) as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except OllamaError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="ASTRA evidence storage is unavailable. Check the database configuration and service health.",
+        ) from exc
