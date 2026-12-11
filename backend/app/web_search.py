@@ -12,6 +12,7 @@ import threading
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import Protocol
+from http.client import HTTPException as HTTPProtocolError
 from urllib.parse import urljoin, urlsplit
 
 from .web_fetch import FetchRejected, _request_once, validate_public_url
@@ -91,10 +92,12 @@ class SearXNGProvider:
                     continue
         if payload is None:
             raise SearchUnavailable("Configured SearXNG search service is unavailable.") from last_error
-        if not isinstance(payload, dict):
+        if not isinstance(payload, dict) or not isinstance(payload.get("results", []), list):
             raise SearchUnavailable("Search provider returned an invalid response.")
         hits = []
         for item in payload.get("results", [])[:limit]:
+            if not isinstance(item, dict):
+                continue
             url = item.get("url")
             title = item.get("title")
             if not isinstance(url, str) or not isinstance(title, str):
@@ -142,7 +145,7 @@ class RSSFeedProvider:
                 }:
                     continue
                 root = ET.fromstring(body)
-            except (FetchRejected, ET.ParseError, OSError, ValueError):
+            except (FetchRejected, ET.ParseError, OSError, ValueError, HTTPProtocolError):
                 continue
             for node in root.iter():
                 tag = node.tag.rsplit("}", 1)[-1].lower()
