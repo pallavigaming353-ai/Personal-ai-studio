@@ -135,7 +135,7 @@ class _ReadableHTML(HTMLParser):
         self.parts.append(clean)
 
 
-def _request_once(url: str) -> tuple[int, dict[str, str], bytes, str]:
+def _request_once(url: str, accept: str = "text/html,application/xhtml+xml") -> tuple[int, dict[str, str], bytes, str]:
     scheme, port, host, path = validate_public_url(url)
     ip = _resolve_public(host, port)[0]
     connection_cls = _PinnedHTTPSConnection if scheme == "https" else _PinnedHTTPConnection
@@ -147,7 +147,7 @@ def _request_once(url: str) -> tuple[int, dict[str, str], bytes, str]:
             host_header = f"{host_header}:{port}"
         connection.putheader("Host", host_header)
         connection.putheader("User-Agent", "ASTRAResearchBot/1.0 (+public-web-research)")
-        connection.putheader("Accept", "text/html,application/xhtml+xml")
+        connection.putheader("Accept", accept)
         connection.putheader("Accept-Encoding", "identity")
         connection.putheader("Connection", "close")
         connection.endheaders()
