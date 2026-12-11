@@ -349,19 +349,53 @@ def test_model_hub_lists_native_and_unconfigured_provider_choices(monkeypatch, t
     assert by_provider["ollama"]["status"] == "provider_not_selected"
 
 
-def test_model_hub_marks_cloud_ready_only_when_selected_and_key_exists(monkeypatch, tmp_path):
+def test_model_hub_marks_cloud_ready_only_after_live_endpoint_and_model_check(monkeypatch, tmp_path):
+    class FakeResponse:
+        status_code = 200
+        def raise_for_status(self): return None
+        def json(self): return {"data": [{"id": "free-model-id"}]}
+    class FakeClient:
+        def __init__(self, timeout): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return None
+        async def get(self, url, headers):
+            assert url == "https://provider.example/v1/models"
+            assert headers["Authorization"] == "Bearer test-secret"
+            return FakeResponse()
+    monkeypatch.setattr(runtime.httpx, "AsyncClient", FakeClient)
     monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
-        model_provider="openai_compatible",
-        native_model_dir=str(tmp_path),
-        compatible_api_key="test-secret",
-        compatible_model="free-model-id",
+        model_provider="openai_compatible", native_model_dir=str(tmp_path),
+        compatible_api_key="test-secret", compatible_api_base_url="https://provider.example/v1",
+        compatible_model="free-model-id", request_timeout_seconds=10,
     ))
     result = asyncio.run(runtime.list_models())
     cloud = next(item for item in result["models"] if item["provider"] == "openai_compatible")
     assert cloud["model"] == "free-model-id"
     assert cloud["ready"] is True
-    assert cloud["status"] == "configured"
+    assert cloud["status"] == "ready"
     assert "test-secret" not in str(result)
+
+
+def test_model_hub_rejects_cloud_when_configured_model_is_not_listed(monkeypatch, tmp_path):
+    class FakeResponse:
+        status_code = 200
+        def raise_for_status(self): return None
+        def json(self): return {"data": [{"id": "some-other-model"}]}
+    class FakeClient:
+        def __init__(self, timeout): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return None
+        async def get(self, *args, **kwargs): return FakeResponse()
+    monkeypatch.setattr(runtime.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(runtime, "get_settings", lambda: SimpleNamespace(
+        model_provider="openai_compatible", native_model_dir=str(tmp_path),
+        compatible_api_key="secret", compatible_api_base_url="https://provider.example/v1",
+        compatible_model="missing-model", request_timeout_seconds=10,
+    ))
+    result = asyncio.run(runtime.list_models())
+    cloud = next(item for item in result["models"] if item["provider"] == "openai_compatible")
+    assert cloud["ready"] is False
+    assert cloud["status"] == "model_not_available"
 
 
 def test_model_hub_reports_ollama_missing_configured_model(monkeypatch, tmp_path):
