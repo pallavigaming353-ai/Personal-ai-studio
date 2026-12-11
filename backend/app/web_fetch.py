@@ -141,8 +141,11 @@ def _request_once(url: str) -> tuple[int, dict[str, str], bytes, str]:
     connection_cls = _PinnedHTTPSConnection if scheme == "https" else _PinnedHTTPConnection
     connection = connection_cls(host, port, ip, REQUEST_TIMEOUT_SECONDS)
     try:
-        connection.putrequest("GET", path, skip_accept_encoding=True)
-        connection.putheader("Host", host if port in {80, 443} else f"{host}:{port}")
+        connection.putrequest("GET", path, skip_host=True, skip_accept_encoding=True)
+        host_header = f"[{host}]" if ":" in host else host
+        if port not in {80, 443}:
+            host_header = f"{host_header}:{port}"
+        connection.putheader("Host", host_header)
         connection.putheader("User-Agent", "ASTRAResearchBot/1.0 (+public-web-research)")
         connection.putheader("Accept", "text/html,application/xhtml+xml")
         connection.putheader("Accept-Encoding", "identity")
@@ -190,6 +193,12 @@ def fetch_and_extract(url: str) -> dict[str, Any]:
         from urllib.parse import urlsplit as _split
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
         canonical = urljoin(fetched_url, parser.canonical) if parser.canonical else fetched_url
+        try:
+            _, _, canonical_host, _ = validate_public_url(canonical)
+            if canonical_host != urlsplit(fetched_url).hostname:
+                canonical = fetched_url
+        except FetchRejected:
+            canonical = fetched_url
         published = next((parser.meta[key] for key in (
             "article:published_time", "datepublished", "date", "pubdate"
         ) if parser.meta.get(key)), None)
