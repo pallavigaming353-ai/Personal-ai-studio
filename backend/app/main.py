@@ -168,6 +168,22 @@ def health():
     }
 
 
+
+
+@app.post("/api/models/test", tags=["models"])
+async def test_model_provider(request: Request):
+    """Authenticated live inference test for a single configured provider."""
+    try:
+        payload = await request.json()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="A JSON request body is required.") from exc
+    provider = str(payload.get("provider", "")).strip().lower() if isinstance(payload, dict) else ""
+    if provider not in {"astra_native", "openai_compatible", "ollama"}:
+        raise HTTPException(status_code=422, detail="Choose a supported ASTRA model provider.")
+    from .runtime import test_provider
+    return await test_provider(provider)
+
+
 @app.get("/api/models", tags=["models"])
 async def models():
     try:
