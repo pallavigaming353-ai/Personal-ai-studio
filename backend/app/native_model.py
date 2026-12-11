@@ -358,7 +358,7 @@ def inspect_native_checkpoint(model_dir):
     }
     present = {name: path.is_file() for name, path in required.items()}
     if not any(present.values()):
-        return {"ready": False, "status": "checkpoint_missing", "detail": "ASTRA Native has no trained checkpoint yet; no checkpoint files were found."}
+        return {"ready": False, "status": "checkpoint_missing", "detail": "No ASTRA Native checkpoint files were found. Set ASTRA_NATIVE_MODEL_DIR to a directory containing config.json, model.pt and checkpoint_manifest.json from a successfully trained checkpoint."}
     if not all(present.values()):
         missing = [name for name, exists in present.items() if not exists]
         return {"ready": False, "status": "checkpoint_incomplete", "detail": "Missing checkpoint files: " + ", ".join(missing) + "."}
