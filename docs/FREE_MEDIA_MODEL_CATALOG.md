@@ -57,3 +57,20 @@ Runtime settings:
 The first transcription may download the selected Whisper checkpoint. This is a free local model download, not a paid API call. The model is cached by faster-whisper/Hugging Face on the worker.
 
 **Current visual-generation boundary:** this endpoint currently uses ASTRA's original procedural illustrations, motion graphics and animated captions as its guaranteed free fallback. It does not yet invoke Wan, LTX, HunyuanVideo, CogVideoX or ComfyUI to generate photorealistic AI video clips. Those models remain catalogue entries until a compatible local GPU worker and model-specific workflows are installed and verified. A Render CPU instance should not be treated as an AI video inference machine.
+
+
+## iPhone-first cloud generation and remote GPU routing
+
+The Documentary Studio browser remains the user interface. The iPhone does not run Python, Whisper, ComfyUI or video-generation weights. The ASTRA cloud backend receives the prompt/audio and owns job orchestration and final FFmpeg assembly.
+
+When `ASTRA_GPU_WORKER_URL` and `ASTRA_GPU_WORKER_TOKEN` are configured on the ASTRA API service, the backend checks `GET /health`, sends audio to `POST /v1/transcribe`, and sends the scene plan to `POST /v1/generate-scenes`. The worker must report `free_only: true`; otherwise ASTRA rejects generated assets and retains its procedural fallback. The browser can inspect readiness at authenticated `GET /api/media/worker-status`.
+
+The remote worker implementation and deployment instructions are in `worker/`. It connects to a local ComfyUI API on a separate GPU host, transcribes with faster-whisper, and routes scenes across configured ComfyUI API workflow JSON files. Configure `ASTRA_COMFYUI_WORKFLOW_CATALOG` on the worker with model names, workflow paths, priorities, kind (video/image) and minimum VRAM. The worker tries compatible video workflows first, falls back across priority-ordered workflows, and then tries image workflows. It checks free VRAM when ComfyUI reports it.
+
+ASTRA backend environment variables (server-side only):
+- `ASTRA_GPU_WORKER_URL`: HTTPS public worker URL.
+- `ASTRA_GPU_WORKER_TOKEN`: bearer secret shared with the worker.
+
+Worker environment variables and deployment instructions are documented in `worker/README.md`. Do not expose ComfyUI's port publicly; expose only the worker behind HTTPS and keep the bearer token secret.
+
+The cloud backend can remain on a CPU plan for orchestration and final assembly, but free CPU plans may have memory, execution-time, sleep and ephemeral-storage constraints. A free remote GPU endpoint is not guaranteed to be always available. If the worker is not connected, ASTRA reports that state and uses the procedural illustrative-visual fallback; it does not pretend that AI video models ran. No paid inference API is used.
