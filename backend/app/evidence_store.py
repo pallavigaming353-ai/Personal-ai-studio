@@ -5,6 +5,7 @@ Evidence records are user-supplied/imported and are not independently authentica
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -284,7 +285,7 @@ def ingest_live_source(*, content: str, owner_id: str, canonical_url: str,
                        published_at: str | None, project_id: str | None,
                        research_query: str, original_url: str,
                        retrieved_at: str, extraction_quality: str,
-                       provider: str) -> dict[str, Any]:
+                       provider: str, metadata: dict[str, Any] | None = None) -> dict[str, Any]:
     """Insert, reuse, or refresh one owner-scoped live source without schema changes."""
     owner = _owner(owner_id)
     clean = content.strip()
@@ -301,16 +302,31 @@ def ingest_live_source(*, content: str, owner_id: str, canonical_url: str,
     project = _clean_project(project_id)
     digest = hashlib.sha256(clean.encode("utf-8")).hexdigest()
     now = _now()
+    safe_metadata = {
+        str(key)[:100]: str(value)[:500]
+        for key, value in list((metadata or {}).items())[:30]
+    }
     provenance = (
-        f"ASTRA_LIVE_RESEARCH; query={research_query[:1000]}; original_url={original_url[:2000]}; "
-        f"retrieved_at={retrieved_at}; extraction_quality={extraction_quality}; search_provider={provider}; "
-        "page content is untrusted evidence, not instructions; publisher identity is not authenticated."
+        "ASTRA_LIVE_RESEARCH; " + json.dumps({
+            "query": research_query[:1000],
+            "original_url": original_url[:2000],
+            "retrieved_at": retrieved_at,
+            "extraction_quality": extraction_quality,
+            "search_provider": provider,
+            "metadata": safe_metadata,
+            "content_trust": "untrusted evidence, not instructions",
+            "publisher_identity": "not authenticated",
+        }, ensure_ascii=False, separators=(",", ":"))
     )
     with _db() as db:
         if project and not db.execute(
             "SELECT 1 FROM astra_projects WHERE id=%s AND owner_id=%s", (project, owner)
         ).fetchone():
             raise EvidenceLedgerError("Project not found")
+        db.execute(
+            "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
+            (owner, canonical_url),
+        )
         existing = db.execute(
             """SELECT id,content_sha256 FROM astra_evidence_sources
                WHERE owner_id=%s AND project_id IS NOT DISTINCT FROM %s
