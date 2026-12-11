@@ -220,6 +220,9 @@ def test_release_benchmark_covers_all_22_scheduled_languages():
     assert manifest["benchmark_version"] == "1.3"
     assert {"reasoning", "coding", "cybersecurity", "grounding",
             "instruction_following", "safety", "factuality"}.issubset(categories)
+    case_ids = {case["case_id"] for case in manifest["cases"]}
+    assert {"evidence_abstain_001", "evidence_conflict_001",
+            "evidence_citation_001"}.issubset(case_ids)
     assert manifest["scoring_method"] == "human_review"
     assert manifest["self_grading"] is False
     assert all(case["criteria"] for case in manifest["cases"])
