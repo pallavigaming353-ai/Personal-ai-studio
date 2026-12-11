@@ -96,10 +96,10 @@ def _detect_candidate_discrepancies(references: list[dict[str, Any]]) -> list[di
     """Flag narrow cross-source numeric/polarity differences for human review only."""
     discrepancies: list[dict[str, Any]] = []
     negation = re.compile(
-        r"\\b(?:no|not|never|none|without|denied|denies|didn't|doesn't|isn't|wasn't|cannot)\\b",
+        r"\b(?:no|not|never|none|without|denied|denies|didn't|doesn't|isn't|wasn't|cannot)\\b",
         flags=re.IGNORECASE,
     )
-    number = re.compile(r"\\b\\d+(?:[.,]\\d+)?%?\\b")
+    number = re.compile(r"\b\d+(?:[.,]\d+)?%?\\b")
 
     for left_index, left in enumerate(references):
         for right in references[left_index + 1:]:
