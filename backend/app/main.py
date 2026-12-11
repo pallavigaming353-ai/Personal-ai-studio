@@ -56,6 +56,7 @@ from .video_job_store import (
 
 from .scene_planner import build_scene_plan
 from .scene_assets import generate_scene_visual
+from .gpu_worker_client import get_worker_status, generate_scene_assets as generate_remote_scene_assets, transcribe_with_worker, worker_is_configured
 import base64
 from .approval_store import initialize_approval_store
 from .approvals import router as approvals_router
@@ -457,6 +458,13 @@ def create_documentary_scene_assets(request: SceneAssetsRequest):
 
 
 
+@app.get("/api/media/worker-status", tags=["documentary-studio"])
+async def media_worker_status(request: Request):
+    """Report whether the optional remote GPU worker is configured and reachable."""
+    _owner_id(request)
+    return await run_in_threadpool(get_worker_status)
+
+
 @app.post("/api/documentary/auto-generate", status_code=202, tags=["documentary-studio"])
 async def auto_generate_documentary(
     request: Request,
@@ -468,7 +476,7 @@ async def auto_generate_documentary(
     aspect_ratio: str = Form(default="16:9", pattern="^(16:9|9:16|1:1)$"),
     caption_style: str = Form(default="cinematic", pattern="^(cinematic|investigative|breaking_news|minimal)$"),
 ):
-    """One-click prompt + narration workflow using local Whisper and free procedural visuals."""
+    """One-click cloud workflow: remote free GPU worker when available, procedural fallback otherwise."""
     owner_id = _owner_id(request)
     audio_name = Path(audio.filename or "narration.mp3").name
     audio_bytes = await audio.read(MAX_AUDIO_BYTES + 1)
@@ -476,24 +484,42 @@ async def auto_generate_documentary(
     if len(audio_bytes) > MAX_AUDIO_BYTES:
         raise HTTPException(status_code=413, detail="Audio file exceeds the 100 MB upload limit.")
 
-    from .auto_documentary import transcribe_narration
-    transcript_result = await run_in_threadpool(transcribe_narration, audio_bytes, audio_name, language)
+    worker_status = await run_in_threadpool(get_worker_status) if worker_is_configured() else {"connected": False, "free_only": True}
+    if worker_status.get("connected") and worker_status.get("free_only") is True:
+        try:
+            transcript_result = await run_in_threadpool(transcribe_with_worker, audio_bytes, audio_name, language)
+        except HTTPException:
+            from .auto_documentary import transcribe_narration
+            transcript_result = await run_in_threadpool(transcribe_narration, audio_bytes, audio_name, language)
+    else:
+        from .auto_documentary import transcribe_narration
+        transcript_result = await run_in_threadpool(transcribe_narration, audio_bytes, audio_name, language)
     transcript = transcript_result["text"]
     plan = build_scene_plan(transcript)
     scenes = plan["scenes"]
     if not scenes:
         raise HTTPException(status_code=422, detail="ASTRA could not create a scene plan from the narration.")
 
-    # Free always-available fallback: original procedural illustrations, never presented as real footage.
+    # Prefer genuine model-generated clips/images from a verified free-only remote GPU worker.
+    # If unavailable, retain ASTRA's original procedural illustrations as an honest fallback.
+    remote_visual_result = None
     visuals: list[tuple[bytes, str]] = []
+    if worker_status.get("connected") and worker_status.get("free_only") is True:
+        try:
+            visuals, remote_visual_result = await run_in_threadpool(
+                generate_remote_scene_assets, prompt, scenes, aspect_ratio
+            )
+        except HTTPException:
+            visuals = []
     timeline_entries = []
     total_words = max(1, sum(len(scene["narration_excerpt"].split()) for scene in scenes))
     cursor = 0.0
     audio_duration = max(float(transcript_result["words"][-1]["end"]), 1.0)
     for index, scene in enumerate(scenes, start=1):
-        direction = f"{prompt[:180]}. {scene['visual_direction']}"
-        png = await run_in_threadpool(generate_scene_visual, scene["title"], direction[:500], index)
-        visuals.append((png, f"astra_scene_{index:02d}.png"))
+        if remote_visual_result is None:
+            direction = f"{prompt[:180]}. {scene['visual_direction']}"
+            png = await run_in_threadpool(generate_scene_visual, scene["title"], direction[:500], index)
+            visuals.append((png, f"astra_scene_{index:02d}.png"))
         scene_words = len(scene["narration_excerpt"].split())
         scene_duration = audio_duration - cursor if index == len(scenes) else audio_duration * scene_words / total_words
         lowered = scene["narration_excerpt"].casefold()
@@ -542,8 +568,9 @@ async def auto_generate_documentary(
             "word_count": len(transcript_result["words"]),
         },
         "scene_count": len(scenes),
-        "visual_mode": "free_procedural_illustrations",
-        "visual_notice": "Current fallback graphics are original illustrations, not photorealistic or AI-generated video footage.",
+        "visual_mode": ("remote_free_gpu_" + remote_visual_result["asset_type"]) if remote_visual_result else "free_procedural_illustrations",
+        "visual_model": remote_visual_result["model"] if remote_visual_result else None,
+        "visual_notice": ("Scenes generated by the connected remote free-only GPU worker." if remote_visual_result else "ASTRA used original procedural illustrations because no compatible free-only GPU worker was available; these are not photorealistic or AI-generated video footage."),
         "caption_timing": "whisper_word_timestamps",
     })
 
