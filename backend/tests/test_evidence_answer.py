@@ -1,0 +1,123 @@
+import asyncio
+
+from app import evidence_answer
+
+
+def _research_result(sources):
+    return {
+        "sources": sources,
+        "source_count": len(sources),
+        "retrieval_mode": "LOCAL_EVIDENCE_LEDGER_ONLY",
+        "limitations": ["No live web retrieval was performed."],
+    }
+
+
+def _source(source_id="source-1"):
+    return {
+        "source_id": source_id,
+        "title": "User supplied advisory",
+        "publisher": "Not authenticated",
+        "canonical_url": None,
+        "content_sha256": "a" * 64,
+        "inspection_status": "USER_SUPPLIED_CONTENT_NOT_AUTHENTICATED",
+        "retrieval_score": 1.25,
+        "snippets": [{
+            "text": "The supplied advisory says the payment request was unexpected.",
+            "start_offset": 0,
+            "end_offset": 70,
+            "matched_terms": ["payment", "request"],
+        }],
+    }
+
+
+def test_answer_abstains_without_local_evidence_and_does_not_call_model(monkeypatch):
+    monkeypatch.setattr(
+        evidence_answer, "run_research",
+        lambda *args, **kwargs: _research_result([]),
+    )
+    monkeypatch.setattr(
+        evidence_answer, "list_claims",
+        lambda **kwargs: (_ for _ in ()).throw(AssertionError("claims should not be loaded")),
+    )
+    monkeypatch.setattr(
+        evidence_answer, "chat",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("model must not be called")),
+    )
+
+    result = asyncio.run(evidence_answer.create_evidence_grounded_answer(
+        "What happened?", owner_id="owner-1"
+    ))
+
+    assert result["status"] == "INSUFFICIENT_LOCAL_EVIDENCE"
+    assert result["model_invoked"] is False
+    assert result["sources"] == []
+    assert "No matching local evidence" in result["answer"]
+
+
+def test_answer_uses_only_retrieved_citation_labels_and_surfaces_reviewed_dispute(monkeypatch):
+    source = _source()
+    monkeypatch.setattr(
+        evidence_answer, "run_research",
+        lambda *args, **kwargs: _research_result([source]),
+    )
+    monkeypatch.setattr(
+        evidence_answer, "list_claims",
+        lambda **kwargs: [{
+            "id": "claim-1",
+            "text": "The payment request was unexpected.",
+            "status": "DISPUTED",
+            "rationale": "A second supplied source conflicts.",
+            "source_ids": ["source-1"],
+        }],
+    )
+
+    captured = {}
+
+    async def fake_chat(messages, model=None):
+        captured["messages"] = messages
+        return "The excerpt describes an unexpected payment request [S1]."
+
+    monkeypatch.setattr(evidence_answer, "chat", fake_chat)
+
+    result = asyncio.run(evidence_answer.create_evidence_grounded_answer(
+        "What does the advisory say?", owner_id="owner-1"
+    ))
+
+    assert result["status"] == "EVIDENCE_BOUNDED_DRAFT_REQUIRES_HUMAN_REVIEW"
+    assert result["citation_validation"]["valid_labels"] == ["S1"]
+    assert result["citation_validation"]["used_labels"] == ["S1"]
+    assert result["citation_validation"]["unknown_labels"] == []
+    assert result["sources"][0]["source_id"] == "source-1"
+    assert result["contradictions_and_disputes"][0]["review_status"] == "DISPUTED"
+    assert "untrusted data" in captured["messages"][1]["content"].lower()
+    assert "citation entailment is not automated" in result["limitations"][-2].lower()
+
+
+def test_unknown_model_citation_is_removed_and_status_is_downgraded(monkeypatch):
+    monkeypatch.setattr(
+        evidence_answer, "run_research",
+        lambda *args, **kwargs: _research_result([_source()]),
+    )
+    monkeypatch.setattr(evidence_answer, "list_claims", lambda **kwargs: [])
+
+    async def fake_chat(messages, model=None):
+        return "This is established by the source [S9]."
+
+    monkeypatch.setattr(evidence_answer, "chat", fake_chat)
+
+    result = asyncio.run(evidence_answer.create_evidence_grounded_answer(
+        "What is established?", owner_id="owner-1"
+    ))
+
+    assert result["status"] == "INVALID_CITATION_REFERENCES_REVIEW_REQUIRED"
+    assert result["citation_validation"]["unknown_labels"] == ["S9"]
+    assert "[S9]" not in result["answer"]
+    assert "[INVALID CITATION REMOVED]" in result["answer"]
+
+
+def test_source_context_does_not_promote_user_supplied_metadata_to_authentication():
+    context, references = evidence_answer._build_source_context([_source()])
+
+    assert "[S1]" in context
+    assert "untrusted data" in context.lower()
+    assert references[0]["inspection_status"] == "USER_SUPPLIED_CONTENT_NOT_AUTHENTICATED"
