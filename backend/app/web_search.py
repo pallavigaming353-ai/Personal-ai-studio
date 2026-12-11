@@ -111,7 +111,7 @@ class SearXNGProvider:
             hits.append(SearchHit(
                 title=title[:500], url=url,
                 snippet=str(item.get("content") or "")[:1000],
-                published_at=item.get("publishedDate"),
+                published_at=item.get("publishedDate") if isinstance(item.get("publishedDate"), str) else None,
                 provider=self.name,
             ))
         return hits
@@ -128,7 +128,7 @@ class RSSFeedProvider:
         hits: list[SearchHit] = []
         for feed_url in self.feed_urls[:20]:
             try:
-                _pace_provider(self.name)
+                _pace_provider(self.name, minimum_interval=0.15)
                 current_url = feed_url
                 for redirect_index in range(4):
                     status, headers, body, final_url = _request_once(current_url, accept="application/rss+xml,application/atom+xml,application/xml,text/xml")
