@@ -9,11 +9,11 @@ from app import gpu_worker_client
 
 def test_gpu_worker_url_requires_https():
     with pytest.raises(ValidationError):
-        Settings(gpu_worker_url="http://gpu-worker.example")
+        Settings(ASTRA_GPU_WORKER_URL="http://gpu-worker.example")
 
 
 def test_gpu_worker_url_normalizes_https_url():
-    settings = Settings(gpu_worker_url="https://gpu-worker.example/")
+    settings = Settings(ASTRA_GPU_WORKER_URL="https://gpu-worker.example/")
     assert settings.gpu_worker_url == "https://gpu-worker.example"
 
 
