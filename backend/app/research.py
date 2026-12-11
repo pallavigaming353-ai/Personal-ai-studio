@@ -128,21 +128,12 @@ def search_local_evidence(question: str, project_id: str | None = None,
 
 def run_research(question: str, project_id: str | None = None,
                  max_queries: int = 6, limit: int = 20, *, owner_id: str) -> dict[str, Any]:
-    plan = plan_research(question, max_queries)
-    integrity_failures: list[dict[str, Any]] = []
-    sources = search_local_evidence(
-        question, project_id, limit, owner_id=owner_id,
-        integrity_failures=integrity_failures,
+    """Run live discovery when configured, then retrieve owner-scoped evidence.
+
+    A missing search provider is reported explicitly; it never fabricates results.
+    """
+    from .research_live import run_live_research
+    return run_live_research(
+        question, project_id=project_id, max_queries=max_queries,
+        limit=limit, owner_id=owner_id,
     )
-    return {
-        **plan, "sources": sources, "source_count": len(sources),
-        "integrity_failures": integrity_failures,
-        "research_status": "LOCAL_EVIDENCE_FOUND_REQUIRES_HUMAN_ANALYSIS" if sources
-                           else "NO_LOCAL_EVIDENCE_RESEARCH_NOT_COMPLETED",
-        "limitations": [
-            "No live web search or URL fetching was performed.",
-            "BM25-style lexical ranking and snippets are discovery aids, not semantic relevance or fact verification.",
-            "Stored source content and publisher identity have not been independently authenticated.",
-            "A snippet is an excerpt of user-supplied stored text; it is not independent corroboration.",
-        ],
-    }
