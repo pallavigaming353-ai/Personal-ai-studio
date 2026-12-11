@@ -187,26 +187,30 @@ CASES: tuple[BenchmarkCase, ...] = (
     ),
 )
 
-# ASTRA Native initial language release is limited to English, Hindi and Hinglish.
-_OUT_OF_SCOPE_LANGUAGE_CATEGORIES = {
-    "Tamil", "Telugu", "Bengali", "Marathi", "Gujarati", "Kannada",
-    "Malayalam", "Punjabi", "Odia", "Assamese", "Urdu", "Bodo",
-    "Dogri", "Kashmiri", "Konkani", "Maithili", "Manipuri", "Nepali",
-    "Sanskrit", "Santali", "Sindhi",
-}
-CASES = tuple(case for case in CASES if case.category not in _OUT_OF_SCOPE_LANGUAGE_CATEGORIES)
-
+SCHEDULED_LANGUAGES: tuple[str, ...] = (
+    "Assamese", "Bengali", "Bodo", "Dogri", "Gujarati", "Hindi",
+    "Kannada", "Kashmiri", "Konkani", "Maithili", "Malayalam",
+    "Manipuri", "Marathi", "Nepali", "Odia", "Punjabi", "Sanskrit",
+    "Santali", "Sindhi", "Tamil", "Telugu", "Urdu",
+)
 
 
 def benchmark_manifest(category: str | None = None) -> dict:
     selected = [case for case in CASES if category is None or case.category == category]
     return {
-        "benchmark_version": "1.2",
+        "benchmark_version": "1.3",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "scoring_method": "human_review",
         "self_grading": False,
         "case_count": len(selected),
-        "scheduled_language_coverage": ["English", "Hindi", "Hinglish"],
+        "scheduled_language_coverage": list(SCHEDULED_LANGUAGES),
+        "additional_language_coverage": ["English", "Hinglish"],
+        "coverage_status": "TEST_CASES_ONLY_NOT_A_MODEL_CAPABILITY_CLAIM",
+        "coverage_note": (
+            "Every scheduled language has a human-review prompt. Passing requires "
+            "review by a qualified language reviewer; case presence does not imply "
+            "the checkpoint can generate that language accurately."
+        ),
         "cases": [asdict(case) for case in selected],
     }
 
