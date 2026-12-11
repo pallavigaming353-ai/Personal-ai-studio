@@ -1024,7 +1024,7 @@ async function runAutoDocumentary(button){
     if(!downloadResponse.ok){let data={};try{data=await downloadResponse.json()}catch{}throw new Error(data.detail||'MP4 finished but download failed.')}
     const blob=await downloadResponse.blob(),url=URL.createObjectURL(blob),metadata=result.metadata||{};
     const link=$('videoDownload');if(link.dataset.url)URL.revokeObjectURL(link.dataset.url);link.href=url;link.dataset.url=url;link.download='ASTRA_Auto_Documentary_'+$('videoAspect').value.replace(':','x')+'.mp4';link.hidden=false;
-    $('videoStatus').textContent='Automatic documentary complete · '+(metadata.duration_seconds||'')+' seconds · '+(metadata.resolution||'')+' · '+(metadata.scene_count||0)+' scenes · '+(metadata.subtitle_timing==='whisper_word_timestamps'?'Whisper word-timed captions':'caption timing fallback')+'. Visuals: '+(queued.visual_notice||'ASTRA-generated illustrations.');
+    $('videoStatus').textContent='Automatic documentary complete · '+(metadata.duration_seconds||'')+' seconds · '+(metadata.resolution||'')+' · '+(metadata.scene_count||0)+' scenes · '+(metadata.subtitle_timing==='whisper_word_timestamps'?'Whisper word-timed captions':'caption timing fallback')+'. Models: '+(queued.visual_models?.join(', ')||queued.visual_model||'procedural visual fallback')+'. '+(queued.visual_notice||'');
   }catch(error){$('videoStatus').textContent='Automatic generation failed: '+error.message}
   finally{button.disabled=false;$('renderVideo').disabled=false;$('previewVideo').disabled=false;$('cancelVideoRender').hidden=true;$('cancelVideoRender').disabled=false}
 }
