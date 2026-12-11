@@ -213,7 +213,7 @@ SCHEDULED_LANGUAGES: tuple[str, ...] = (
 def benchmark_manifest(category: str | None = None) -> dict:
     selected = [case for case in CASES if category is None or case.category == category]
     return {
-        "benchmark_version": "1.3",
+        "benchmark_version": "1.4",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "scoring_method": "human_review",
         "self_grading": False,
