@@ -13,6 +13,25 @@ from fastapi import HTTPException
 from .video import ALLOWED_AUDIO_SUFFIXES, MAX_AUDIO_BYTES
 
 
+def transcript_from_script(script: str, language: str | None = None) -> dict[str, Any]:
+    """Build a transcript result from user-supplied narration when speech models are unavailable.
+
+    Word timestamps are intentionally empty: the renderer uses its clearly identified
+    estimated script pacing instead of pretending that an ASR alignment was performed.
+    """
+    text = " ".join((script or "").split())
+    if not text:
+        raise HTTPException(status_code=422, detail="Paste the exact narration script or connect a speech transcription worker.")
+    return {
+        "text": text,
+        "words": [],
+        "language": language.strip() if language and language.strip() else None,
+        "language_probability": None,
+        "model": "user-provided-transcript",
+        "device": "user",
+    }
+
+
 @lru_cache(maxsize=2)
 def _load_whisper_model(model_name: str, device: str, compute_type: str):
     from faster_whisper import WhisperModel
