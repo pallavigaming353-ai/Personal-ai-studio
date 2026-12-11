@@ -328,3 +328,87 @@ async def chat(messages: list[dict[str, str]], model: str | None = None) -> str:
         raise
     record_event("success", (perf_counter() - started) * 1000, effective_provider)
     return answer
+
+
+async def test_provider(provider: str) -> dict:
+    """Run a small real inference probe against one explicitly requested provider."""
+    settings = get_settings()
+    started = perf_counter()
+    prompt = "Reply with exactly: ASTRA_PROVIDER_OK"
+    try:
+        if provider == "astra_native":
+            inspection = inspect_native_checkpoint(settings.native_model_dir)
+            if not inspection.get("ready"):
+                return {"ok": False, "provider": provider, "model": "astra-native",
+                        "status": inspection.get("status", "unavailable"),
+                        "detail": inspection.get("detail", "A validated native checkpoint is required."),
+                        "trained": False}
+            answer = await asyncio.to_thread(
+                generate_local, prompt, settings.native_model_dir, 32
+            )
+            model_name = "astra-native"
+        elif provider == "ollama":
+            model_name = settings.ollama_model
+            answer = await ollama_chat([{"role": "user", "content": prompt}], model_name)
+        elif provider == "openai_compatible":
+            model_name = settings.compatible_model
+            if not settings.compatible_api_key:
+                return {"ok": False, "provider": provider, "model": model_name,
+                        "status": "credentials_missing",
+                        "detail": "Add COMPATIBLE_API_KEY to the preview service environment.",
+                        "trained": None}
+            endpoint = settings.compatible_api_base_url.rstrip("/") + "/chat/completions"
+            payload = {
+                "model": model_name,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0,
+                "stream": False,
+                "max_tokens": 32,
+            }
+            timeout = min(float(settings.request_timeout_seconds), 20.0)
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                response = await client.post(
+                    endpoint,
+                    headers={"Authorization": f"Bearer {settings.compatible_api_key}",
+                             "Content-Type": "application/json"},
+                    json=payload,
+                )
+                if response.status_code in (401, 403):
+                    return {"ok": False, "provider": provider, "model": model_name,
+                            "status": "authentication_failed",
+                            "detail": "Provider rejected the configured API key or its permissions.",
+                            "trained": None}
+                if response.status_code == 429:
+                    return {"ok": False, "provider": provider, "model": model_name,
+                            "status": "rate_limited",
+                            "detail": "Provider rate limit reached. Retry later.",
+                            "trained": None}
+                response.raise_for_status()
+                data = response.json()
+                answer = data["choices"][0]["message"]["content"]
+                if not isinstance(answer, str) or not answer.strip():
+                    raise ValueError("Empty model response")
+        else:
+            return {"ok": False, "provider": provider, "status": "unsupported_provider",
+                    "detail": "Unknown provider."}
+        return {"ok": bool(answer.strip()), "provider": provider, "model": model_name,
+                "status": "passed" if answer.strip() else "empty_response",
+                "latency_ms": round((perf_counter() - started) * 1000),
+                "response_preview": answer.strip()[:240],
+                "detail": "Live inference request completed." if answer.strip() else "Provider returned an empty response.",
+                "trained": True if provider == "astra_native" else None}
+    except OllamaError as exc:
+        return {"ok": False, "provider": provider,
+                "model": getattr(settings, "ollama_model", None) if provider == "ollama" else getattr(settings, "compatible_model", None),
+                "status": "inference_failed", "detail": str(exc)[:240],
+                "latency_ms": round((perf_counter() - started) * 1000),
+                "trained": False if provider == "astra_native" else None}
+    except httpx.TimeoutException:
+        return {"ok": False, "provider": provider, "model": model_name if "model_name" in locals() else None,
+                "status": "timeout", "detail": "Provider did not respond before the test timeout.",
+                "latency_ms": round((perf_counter() - started) * 1000), "trained": None}
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
+        return {"ok": False, "provider": provider, "model": model_name if "model_name" in locals() else None,
+                "status": "inference_failed",
+                "detail": "Provider request failed or returned an invalid response. Check endpoint, model ID and configuration.",
+                "latency_ms": round((perf_counter() - started) * 1000), "trained": None}
