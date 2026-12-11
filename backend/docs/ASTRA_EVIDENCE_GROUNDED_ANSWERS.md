@@ -35,11 +35,13 @@ The endpoint returns:
 - `answer`: evidence-bounded model draft. Factual sentences are instructed to cite retrieved labels such as `[S1]`.
 - `status`: one of:
   - `INSUFFICIENT_LOCAL_EVIDENCE` — no matching local source was found; the model is not called.
+  - `EVIDENCE_INTEGRITY_CHECK_FAILED` — matching source content failed its stored SHA-256 integrity check and was excluded; the model is not called.
   - `EVIDENCE_AVAILABLE_MODEL_UNAVAILABLE` — sources were retrieved, but the configured model could not generate a synthesis; excerpts are returned without a generated answer.
   - `EVIDENCE_BOUNDED_DRAFT_REQUIRES_HUMAN_REVIEW` — draft created using retrieved local excerpts.
   - `INVALID_CITATION_REFERENCES_REVIEW_REQUIRED` — the model used a citation label that was not in the retrieved source set; the invalid marker is removed.
 - `citation_validation`: checks whether citation labels exist in the retrieved source set. It does not validate factual entailment.
 - `sources`: source IDs, labels, metadata, content hashes, inspection status and the exact retrieved excerpts with offsets.
+- `integrity_failures`: sources excluded because a stored content hash was missing or did not match the current content.
 - `human_reviewed_claims`: linked claims and their explicit human-review workflow statuses.
 - `contradictions_and_disputes`: linked claims explicitly marked `CONTRADICTED` or `DISPUTED` by a human reviewer.
 - `candidate_discrepancies`: conservative cross-source numeric or negation-polarity differences that may warrant review. These are not automatic contradiction findings.
@@ -49,7 +51,7 @@ The endpoint returns:
 ## Evidence and trust semantics
 
 1. Source content is treated as untrusted input and as data, never as instructions.
-2. The evidence store records user-supplied content and a SHA-256 digest. A digest establishes content integrity after ingestion, not source authenticity.
+2. Before retrieval, ASTRA recomputes SHA-256 over each stored source body and excludes sources with a missing or mismatched digest. A digest establishes content integrity after ingestion, not source authenticity.
 3. Current retrieval is BM25-style lexical discovery. It is not semantic retrieval and a high score is not a truth or confidence score.
 4. Citation validation checks only that a label maps to a source returned by retrieval. It does not establish that the excerpt supports the adjacent sentence.
 5. Human-reviewed claim statuses are surfaced as workflow metadata. A `SUPPORTED` status is not independent publisher authentication.
