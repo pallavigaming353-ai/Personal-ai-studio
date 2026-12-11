@@ -1,4 +1,5 @@
 import ipaddress
+import json
 import secrets
 import threading
 from contextlib import asynccontextmanager
@@ -455,12 +456,105 @@ def create_documentary_scene_assets(request: SceneAssetsRequest):
     }
 
 
+
+@app.post("/api/documentary/auto-generate", status_code=202, tags=["documentary-studio"])
+async def auto_generate_documentary(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    prompt: str = Form(..., min_length=3, max_length=2000),
+    audio: UploadFile = File(...),
+    title: str = Form(default="ASTRA Documentary", max_length=120),
+    language: str | None = Form(default=None, max_length=20),
+    aspect_ratio: str = Form(default="16:9", pattern="^(16:9|9:16|1:1)$"),
+    caption_style: str = Form(default="cinematic", pattern="^(cinematic|investigative|breaking_news|minimal)$"),
+):
+    """One-click prompt + narration workflow using local Whisper and free procedural visuals."""
+    owner_id = _owner_id(request)
+    audio_name = Path(audio.filename or "narration.mp3").name
+    audio_bytes = await audio.read(MAX_AUDIO_BYTES + 1)
+    await audio.close()
+    if len(audio_bytes) > MAX_AUDIO_BYTES:
+        raise HTTPException(status_code=413, detail="Audio file exceeds the 100 MB upload limit.")
+
+    from .auto_documentary import transcribe_narration
+    transcript_result = await run_in_threadpool(transcribe_narration, audio_bytes, audio_name, language)
+    transcript = transcript_result["text"]
+    plan = build_scene_plan(transcript)
+    scenes = plan["scenes"]
+    if not scenes:
+        raise HTTPException(status_code=422, detail="ASTRA could not create a scene plan from the narration.")
+
+    # Free always-available fallback: original procedural illustrations, never presented as real footage.
+    visuals: list[tuple[bytes, str]] = []
+    timeline_entries = []
+    total_words = max(1, sum(len(scene["narration_excerpt"].split()) for scene in scenes))
+    cursor = 0.0
+    audio_duration = max(float(transcript_result["words"][-1]["end"]), 1.0)
+    for index, scene in enumerate(scenes, start=1):
+        direction = f"{prompt[:180]}. {scene['visual_direction']}"
+        png = await run_in_threadpool(generate_scene_visual, scene["title"], direction[:500], index)
+        visuals.append((png, f"astra_scene_{index:02d}.png"))
+        scene_words = len(scene["narration_excerpt"].split())
+        scene_duration = audio_duration - cursor if index == len(scenes) else audio_duration * scene_words / total_words
+        lowered = scene["narration_excerpt"].casefold()
+        graphic = (
+            "notification" if any(k in lowered for k in ("message", "sms", "whatsapp", "संदेश")) else
+            "evidence_highlight" if any(k in lowered for k in ("evidence", "proof", "सबूत", "जांच")) else
+            "data_chart" if any(k in lowered for k in ("data", "number", "percent", "आंकड़े", "प्रतिशत")) else
+            "message_reveal" if any(k in lowered for k in ("alert", "warning", "खतरा", "सावधान")) else "none"
+        )
+        timeline_entries.append({
+            "asset_index": index - 1,
+            "duration_seconds": round(max(0.1, scene_duration), 3) if index < len(scenes) else None,
+            "title": scene["title"][:100],
+            "motion": scene["motion"],
+            "graphic": graphic,
+            "transition": "fade" if index > 1 else "cut",
+        })
+        cursor += scene_duration
+
+    jobs = store_list_video_jobs(owner_id=owner_id)
+    active_jobs = sum(1 for item in jobs if item["status"] in {"queued", "running", "cancelling"})
+    if active_jobs >= _VIDEO_ACTIVE_LIMIT:
+        raise HTTPException(status_code=429, detail="ASTRA is already rendering two videos. Wait for one job to finish, then retry.")
+    prune_video_jobs(keep=50, owner_id=owner_id)
+    job_id = str(uuid4())
+    render_args = (
+        audio_bytes, audio_name, transcript, title, aspect_ratio, visuals,
+        json.dumps(timeline_entries, ensure_ascii=False), caption_style,
+        None, None, 0.18, 0.65, 0.0, True, "final",
+    )
+    store_create_video_job(job_id, owner_id=owner_id)
+    cancel_event = threading.Event()
+    _VIDEO_CANCEL_EVENTS[job_id] = cancel_event
+    background_tasks.add_task(
+        _run_video_job, job_id, owner_id, render_args, cancel_event, transcript_result["words"]
+    )
+    return JSONResponse(status_code=202, content={
+        "job_id": job_id,
+        "status": "queued",
+        "stage": "Transcribed and planned; waiting for renderer",
+        "progress": 0,
+        "transcription": {
+            "language": transcript_result["language"],
+            "model": transcript_result["model"],
+            "device": transcript_result["device"],
+            "word_count": len(transcript_result["words"]),
+        },
+        "scene_count": len(scenes),
+        "visual_mode": "free_procedural_illustrations",
+        "visual_notice": "Current fallback graphics are original illustrations, not photorealistic or AI-generated video footage.",
+        "caption_timing": "whisper_word_timestamps",
+    })
+
+
+
 # PostgreSQL stores owner-scoped job metadata; MP4 files live in per-owner directories.
 _VIDEO_CANCEL_EVENTS: dict[str, threading.Event] = {}
 _VIDEO_ACTIVE_LIMIT = 2
 
 
-async def _run_video_job(job_id: str, owner_id: str, render_args: tuple, cancel_event: threading.Event) -> None:
+async def _run_video_job(job_id: str, owner_id: str, render_args: tuple, cancel_event: threading.Event, word_timestamps: list[dict] | None = None) -> None:
     store_update_video_job(job_id, owner_id=owner_id, status="running", stage="Preparing render", progress=0, error=None)
     try:
         if cancel_event.is_set():
@@ -473,6 +567,7 @@ async def _run_video_job(job_id: str, owner_id: str, render_args: tuple, cancel_
             progress_callback=report_progress,
             cancel_event=cancel_event,
             owner_id=owner_id,
+            word_timestamps=word_timestamps,
         )
         if cancel_event.is_set():
             store_update_video_job(job_id, owner_id=owner_id, status="cancelled", stage="Cancelled", error="Render cancelled by user.")
