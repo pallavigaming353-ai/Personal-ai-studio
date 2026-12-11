@@ -6,7 +6,7 @@ from http.client import HTTPException as HTTPProtocolError
 
 from .evidence_store import ingest_live_source
 from .research import plan_research, search_local_evidence
-from .web_fetch import FetchRejected, fetch_and_extract
+from .web_fetch import FetchRejected, fetch_and_extract, validate_public_url
 from .web_search import SearchUnavailable, discover
 
 
@@ -48,7 +48,6 @@ def run_live_research(question: str, project_id: str | None = None,
         try:
             page = fetch_and_extract(hit.url)
             # Canonical URLs are metadata supplied by the page. Validate before persistence.
-            from .web_fetch import validate_public_url
             validate_public_url(page["canonical_url"])
             source = ingest_live_source(
                 content=page["content"], owner_id=owner_id,
