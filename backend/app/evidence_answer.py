@@ -227,7 +227,14 @@ async def create_evidence_grounded_answer(
             "sources": [],
             "human_reviewed_claims": [],
             "contradictions_and_disputes": [],
+            "candidate_discrepancies": [],
             "unknowns_and_context_gaps": [],
+            "retrieval": {
+                "mode": research["retrieval_mode"],
+                "live_web_retrieval": False,
+                "source_count": 0,
+                "ranking": "BM25_STYLE_LEXICAL_DISCOVERY_NOT_SEMANTIC_VERIFICATION",
+            },
             "limitations": research["limitations"],
         }
 
