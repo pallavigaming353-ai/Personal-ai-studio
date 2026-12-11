@@ -1,6 +1,6 @@
 import pytest
 
-from app.evaluation import CASES, benchmark_manifest, score_review
+from app.evaluation import CASES, SCHEDULED_LANGUAGES, benchmark_manifest, score_review
 
 
 def test_benchmark_manifest_has_unique_ids_and_review_criteria():
@@ -207,16 +207,17 @@ def test_evaluator_rejects_modified_held_out_validation_file(tmp_path):
         verify_evaluation_corpus(corpus, model)
 
 
-def test_release_benchmark_is_limited_to_english_hindi_and_hinglish():
+def test_release_benchmark_covers_all_22_scheduled_languages():
     manifest = benchmark_manifest()
-    assert manifest["scheduled_language_coverage"] == ["English", "Hindi", "Hinglish"]
     categories = {case["category"] for case in manifest["cases"]}
-    assert {"English", "Hindi", "Hinglish"}.issubset(categories)
-    out_of_scope = {"Tamil", "Telugu", "Bengali", "Marathi", "Gujarati", "Kannada",
-                    "Malayalam", "Punjabi", "Odia", "Assamese", "Urdu", "Bodo",
-                    "Dogri", "Kashmiri", "Konkani", "Maithili", "Manipuri", "Nepali",
-                    "Sanskrit", "Santali", "Sindhi"}
-    assert not (categories & out_of_scope)
+
+    assert len(SCHEDULED_LANGUAGES) == 22
+    assert manifest["scheduled_language_coverage"] == list(SCHEDULED_LANGUAGES)
+    assert set(SCHEDULED_LANGUAGES).issubset(categories)
+    assert manifest["additional_language_coverage"] == ["English", "Hinglish"]
+    assert {"English", "Hinglish"}.issubset(categories)
+    assert manifest["coverage_status"] == "TEST_CASES_ONLY_NOT_A_MODEL_CAPABILITY_CLAIM"
+    assert manifest["benchmark_version"] == "1.3"
     assert {"reasoning", "coding", "cybersecurity", "grounding",
             "instruction_following", "safety", "factuality"}.issubset(categories)
     assert manifest["scoring_method"] == "human_review"
