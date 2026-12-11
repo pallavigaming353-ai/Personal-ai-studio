@@ -14,9 +14,9 @@ def _native_prompt(messages: list[dict[str, str]]) -> str:
     for message in messages:
         role = message.get("role", "user").strip().lower()
         content = message.get("content", "")
-        parts.append(f"<|{role}|>\\n{content}\\n")
-    parts.append("<|assistant|>\\n")
-    return "\\n".join(parts)
+        parts.append(f"<|{role}|>\n{content}\n")
+    parts.append("<|assistant|>\n")
+    return "\n".join(parts)
 
 
 async def list_models() -> dict:
