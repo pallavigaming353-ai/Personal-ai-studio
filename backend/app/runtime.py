@@ -407,7 +407,7 @@ async def test_provider(provider: str) -> dict:
         return {"ok": False, "provider": provider, "model": model_name if "model_name" in locals() else None,
                 "status": "timeout", "detail": "Provider did not respond before the test timeout.",
                 "latency_ms": round((perf_counter() - started) * 1000), "trained": None}
-    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, NativeModelUnavailable, RuntimeError):
         return {"ok": False, "provider": provider, "model": model_name if "model_name" in locals() else None,
                 "status": "inference_failed",
                 "detail": "Provider request failed or returned an invalid response. Check endpoint, model ID and configuration.",
