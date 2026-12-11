@@ -32,3 +32,28 @@ The runtime must not call paid APIs or consume hosted generation credits. Model 
 ## Current laptop limitation
 
 The Intel i5-1135G7 laptop without a suitable discrete GPU can run editing, orchestration and some CPU-side speech tasks, but it is not a practical host for most modern text-to-video checkpoints. The model catalogue is still useful for future GPU hardware or a separately controlled free GPU session.
+
+
+## One-click prompt + narration generation
+
+The authenticated endpoint `POST /api/documentary/auto-generate` accepts multipart fields:
+- `prompt`: documentary topic and visual direction.
+- `audio`: original narration audio (MP3, WAV, M4A, AAC, OGG or FLAC).
+- Optional `title`, `language`, `aspect_ratio` and `caption_style`.
+
+The endpoint uses local faster-whisper word timestamps, plans scenes from the transcript, generates original procedural illustrative graphics, and queues the existing FFmpeg renderer. Caption timing is derived from Whisper word boundaries. The supplied narration remains the master audio track.
+
+Install the optional local speech dependency in the backend environment with:
+
+```bash
+pip install -e ".[speech,dev]"
+```
+
+Runtime settings:
+- `ASTRA_WHISPER_MODEL` (default: `small`)
+- `ASTRA_WHISPER_DEVICE` (default: `cpu`)
+- `ASTRA_WHISPER_COMPUTE_TYPE` (default: `int8` on CPU)
+
+The first transcription may download the selected Whisper checkpoint. This is a free local model download, not a paid API call. The model is cached by faster-whisper/Hugging Face on the worker.
+
+**Current visual-generation boundary:** this endpoint currently uses ASTRA's original procedural illustrations, motion graphics and animated captions as its guaranteed free fallback. It does not yet invoke Wan, LTX, HunyuanVideo, CogVideoX or ComfyUI to generate photorealistic AI video clips. Those models remain catalogue entries until a compatible local GPU worker and model-specific workflows are installed and verified. A Render CPU instance should not be treated as an AI video inference machine.
