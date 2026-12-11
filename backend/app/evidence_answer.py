@@ -54,6 +54,7 @@ def _build_source_context(sources: list[dict[str, Any]]) -> tuple[str, list[dict
     references: list[dict[str, Any]] = []
     for index, source in enumerate(sources, start=1):
         label = f"S{index}"
+        snippets = source.get("snippets") or []
         reference = {
             "label": label,
             "source_id": source["source_id"],
@@ -63,9 +64,17 @@ def _build_source_context(sources: list[dict[str, Any]]) -> tuple[str, list[dict
             "content_sha256": source.get("content_sha256"),
             "inspection_status": source.get("inspection_status"),
             "retrieval_score": source.get("retrieval_score"),
+            "retrieved_excerpts": [
+                {
+                    "text": snippet.get("text", ""),
+                    "start_offset": snippet.get("start_offset"),
+                    "end_offset": snippet.get("end_offset"),
+                    "matched_terms": snippet.get("matched_terms", []),
+                }
+                for snippet in snippets
+            ],
         }
         references.append(reference)
-        snippets = source.get("snippets") or []
         excerpt_text = "\n".join(
             f"- Excerpt {snippet.get('start_offset')}-{snippet.get('end_offset')}: "
             f"{snippet.get('text', '')}"
