@@ -1334,6 +1334,7 @@ function showAstraWorkspace(){
  if(!window.__astraInitialStatusLoaded){window.__astraInitialStatusLoaded=true;refreshStatus()}
 }
 async function bootAstraAuth(){
+ window.__astraAuthBootStarted=true;
  const gate=$('authGate'),error=$('authError');
  const show=()=>{if(gate){gate.hidden=false;document.body.style.overflow='hidden'}};
  try{
@@ -1397,6 +1398,27 @@ function addLogoutControl(){
 }
 bootAstraAuth();
 
+</script>
+<script>
+(function(){
+ const showStartupError=(message)=>{
+  const node=document.getElementById('authError');
+  if(node)node.textContent=message;
+  const gate=document.getElementById('authGate');
+  if(gate){gate.hidden=false;document.body.style.overflow='hidden'}
+ };
+ window.addEventListener('load',()=>{
+  window.setTimeout(()=>{
+   if(window.__astraAuthBootStarted)return;
+   if(typeof window.bootAstraAuth==='function'){
+    showStartupError('ASTRA detected an interrupted startup and is retrying secure sign-in…');
+    window.bootAstraAuth().catch(error=>showStartupError('Secure sign-in could not start: '+(error?.message||'Please reload the page.')));
+   }else{
+    showStartupError('ASTRA startup script did not initialize. Reload this page; if the problem continues, report this message to support.');
+   }
+  },0);
+ },{once:true});
+})();
 </script>
 </body>
 </html>
