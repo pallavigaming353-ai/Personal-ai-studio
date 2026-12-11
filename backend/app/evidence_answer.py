@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import re
+
+import psycopg
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -397,7 +399,7 @@ async def evidence_grounded_answer(request: EvidenceAnswerRequest, http_request:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except RuntimeError as exc:
+    except (RuntimeError, psycopg.Error) as exc:
         raise HTTPException(
             status_code=503,
             detail="ASTRA evidence storage is unavailable. Check the database configuration and service health.",
