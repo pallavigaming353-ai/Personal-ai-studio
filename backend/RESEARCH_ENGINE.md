@@ -41,6 +41,7 @@ The fetcher currently:
 - validates every redirect and applies a redirect limit;
 - limits response bodies to 2 MB and accepts only HTML/XHTML for page extraction;
 - uses bounded socket timeouts;
+- applies a process-local limit of six research requests per authenticated user per minute and provider request pacing;
 - does not execute JavaScript or webpage instructions.
 
 This does not replace network-level egress controls. Deployments should additionally block private, link-local, metadata and internal network ranges at the network boundary.
@@ -61,6 +62,7 @@ Fetched content remains untrusted evidence. The system does not authenticate pub
 - Source freshness is surfaced as a date-based signal and a small ranking adjustment; it is not a guarantee that content remains current.
 - Citation labels are checked against retrieved source IDs. Claim-to-excerpt entailment is not automatically proven.
 - Search result snippets are discovery metadata only; source evidence is obtained from fetched pages.
+- The research request limiter is in-memory and process-local; horizontally scaled deployments need a shared limiter for a global quota.
 - A real preview acceptance test still requires a configured provider and a successful authenticated run against the preview service.
 
 ## Required environment setup
