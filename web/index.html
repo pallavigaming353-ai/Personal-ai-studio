@@ -661,31 +661,46 @@ async function refreshStatus(){
   }catch(e){
     apiOnline=false;$('appState').textContent='Offline';$('apiDetail').textContent=e.message;setDot('apiDot',false);
   }
+  const select=$('modelSelect');
   try{
-    const d=await request('/api/models');models=d.models||[];ollamaOnline=true;
-    const provider=d.provider||'configured';const providerLabel=provider==='openai_compatible'?'OpenAI-compatible provider':provider==='astra_native'?'ASTRA Native':provider==='ollama'?'Ollama':provider;
-    const ready=d.ready!==false;const modelNames=models.map(m=>m.name||m.model).filter(Boolean);
-    const modelSummary=modelNames.length?modelNames.join(', '):'No model listed';
-    const checkpointStatus=d.status||'';
-    const checkpointLabel=checkpointStatus==='checkpoint_incomplete'?'Checkpoint incomplete':'Checkpoint missing';
-    $('modelState').textContent=ready?modelNames.length+' available':checkpointLabel;
-    $('modelNote').textContent=providerLabel+(ready?' connected':checkpointStatus==='checkpoint_incomplete'?' · checkpoint manifest missing':' · no trained checkpoint installed');
-    $('ollamaDetail').textContent=providerLabel+' · '+modelSummary;
-    $('sideModel').textContent=ready?modelSummary:'ASTRA Native '+checkpointLabel.toLowerCase();
-    $('sideRuntime').textContent=ready?'Connected':'Not ready';
-    if($('assistantModelStatus'))$('assistantModelStatus').textContent=ready?providerLabel+' · '+modelSummary:(checkpointStatus||'Model is not ready.');
+    const d=await request('/api/models');models=Array.isArray(d.models)?d.models:[];ollamaOnline=d.ready===true;
+    const provider=d.provider||'unknown';
+    const providerLabel=provider==='openai_compatible'?'OpenAI-compatible provider':provider==='astra_native'?'ASTRA Native':provider==='ollama'?'Ollama':provider;
+    const ready=d.ready===true;
+    const readyModels=models.filter(m=>m.ready===true);
+    const readyNames=readyModels.map(m=>m.name||m.model).filter(Boolean);
+    const allNames=models.map(m=>m.name||m.model).filter(Boolean);
+    const modelSummary=readyNames.length?readyNames.join(', '):'No active model ready';
+    const details=models.filter(m=>m.ready!==true).map(m=>(m.name||m.model)+': '+(m.detail||m.status||'not ready'));
+    $('modelState').textContent=ready?readyNames.length+' available':'No active model ready';
+    $('modelNote').textContent=providerLabel+(ready?' · configured':' · requires setup');
+    $('ollamaDetail').textContent=providerLabel+' · '+(allNames.length?allNames.join(', '):'No model listed');
+    $('sideModel').textContent=ready?modelSummary:'Model setup required';
+    $('sideRuntime').textContent=ready?'Configured':'Not ready';
+    if($('assistantModelStatus'))$('assistantModelStatus').textContent=ready?providerLabel+' · '+modelSummary:(details.join(' | ')||d.status||'Model is not ready.');
     setDot('ollamaDot',ready);setDot('sideDot',ready);
-    $('chatStatus').textContent=ready?'Ready · '+providerLabel+' · '+modelSummary:(checkpointStatus==='checkpoint_missing'?'No ASTRA Native checkpoint is installed. Train a model with a licensed local corpus, then install its checkpoint in the configured model directory.':checkpointStatus==='checkpoint_incomplete'?'ASTRA Native has model files but its checkpoint manifest is missing. Restore or regenerate a format-4 checkpoint before inference.':'Model provider is not ready.');
-    const select=$('modelSelect');const previous=select.value;select.innerHTML='<option value="">Default configured model</option>';
-    models.forEach(m=>{const o=document.createElement('option');o.value=m.model||m.name;const unavailable=m.status==='checkpoint_incomplete'?' — Checkpoint incomplete':' — Checkpoint missing';o.textContent=(m.name||m.model)+(m.ready===false?unavailable:'');o.disabled=m.ready===false;select.append(o)});
-    if(models.some(m=>(m.model||m.name)===previous))select.value=previous;
+    $('chatStatus').textContent=ready?'Ready · '+providerLabel+' · '+modelSummary:(details.join(' | ')||d.status||'No active model is configured.');
+    const previous=select.value;select.innerHTML='<option value="">Default configured model</option>';
+    models.forEach(m=>{
+      const option=document.createElement('option');
+      option.value=m.model||m.name||'';
+      const detail=m.detail||m.status||'Not configured';
+      option.textContent=(m.name||m.model||'Unnamed model')+(m.ready===true?'':' — '+detail);
+      option.disabled=m.ready!==true;
+      select.append(option);
+    });
+    if(models.some(m=>m.ready===true&&(m.model||m.name)===previous))select.value=previous;
     if(typeof syncWorkModels==='function')syncWorkModels();
-    $('defaultModel').textContent='Provider: '+providerLabel+' · '+(d.status||'ready');
+    $('defaultModel').textContent='Provider: '+providerLabel+' · '+(d.status||'status unavailable');
   }catch(e){
-    ollamaOnline=false;$('modelState').textContent='Not connected';$('modelNote').textContent='Model discovery unavailable';
-    $('ollamaDetail').textContent=e.message;$('sideModel').textContent='Model provider unavailable';$('sideRuntime').textContent='Offline';
+    models=[];ollamaOnline=false;
+    $('modelState').textContent='Discovery unavailable';$('modelNote').textContent='Could not retrieve model configuration';
+    $('ollamaDetail').textContent=e.message;$('sideModel').textContent='Model discovery unavailable';$('sideRuntime').textContent='Offline';
     if($('assistantModelStatus'))$('assistantModelStatus').textContent=e.message;
-    $('chatStatus').textContent='Model connection unavailable: '+e.message;setDot('ollamaDot',false);setDot('sideDot',false);
+    $('chatStatus').textContent='Model discovery failed: '+e.message;setDot('ollamaDot',false);setDot('sideDot',false);
+    select.innerHTML='<option value="">Default configured model</option>';
+    const option=document.createElement('option');option.value='';option.disabled=true;option.textContent='Model discovery failed — '+e.message;select.append(option);
+    if(typeof syncWorkModels==='function')syncWorkModels();
     $('defaultModel').textContent='Unable to read provider configuration.';
   }
 }
