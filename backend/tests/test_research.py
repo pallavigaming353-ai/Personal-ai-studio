@@ -1,3 +1,4 @@
+import hashlib
 import uuid
 
 import pytest
@@ -62,3 +63,30 @@ def test_retrieval_includes_ranked_snippets_and_offsets(ledger):
     snippet = result[0]["snippets"][0]
     assert "remote access" in snippet["text"]
     assert snippet["start_offset"] < snippet["end_offset"]
+
+
+
+def test_local_retrieval_excludes_content_when_stored_hash_does_not_match(monkeypatch):
+    original = "The original UPI fraud advisory."
+    source = {
+        "id": "source-1",
+        "title": "Tampered advisory",
+        "publisher": None,
+        "canonical_url": None,
+        "provenance_note": "",
+        "content_sha256": hashlib.sha256(original.encode("utf-8")).hexdigest(),
+    }
+    monkeypatch.setattr("app.research.list_sources", lambda **kwargs: [source])
+    monkeypatch.setattr(
+        "app.research.get_source",
+        lambda *args, **kwargs: {"content": "Changed content about UPI fraud."},
+    )
+    failures = []
+
+    results = search_local_evidence(
+        "UPI fraud", owner_id="owner-1", integrity_failures=failures
+    )
+
+    assert results == []
+    assert failures[0]["status"] == "CONTENT_HASH_MISMATCH"
+    assert failures[0]["source_id"] == "source-1"
