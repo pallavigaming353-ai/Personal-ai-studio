@@ -46,7 +46,7 @@ def get_worker_status() -> dict[str, Any]:
             "configured": False,
             "connected": False,
             "mode": "procedural_fallback",
-            "message": "No remote GPU worker is connected. ASTRA can still render illustrative graphics and captions.",
+            "message": "No remote GPU worker is connected. ASTRA can render illustrative graphics and captions once local speech transcription is installed on the backend.",
             "free_only": True,
         }
     try:
