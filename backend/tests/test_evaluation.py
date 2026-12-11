@@ -217,7 +217,7 @@ def test_release_benchmark_covers_all_22_scheduled_languages():
     assert manifest["additional_language_coverage"] == ["English", "Hinglish"]
     assert {"English", "Hinglish"}.issubset(categories)
     assert manifest["coverage_status"] == "TEST_CASES_ONLY_NOT_A_MODEL_CAPABILITY_CLAIM"
-    assert manifest["benchmark_version"] == "1.3"
+    assert manifest["benchmark_version"] == "1.4"
     assert {"reasoning", "coding", "cybersecurity", "grounding",
             "instruction_following", "safety", "factuality"}.issubset(categories)
     case_ids = {case["case_id"] for case in manifest["cases"]}
