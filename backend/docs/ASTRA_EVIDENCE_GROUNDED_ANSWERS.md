@@ -78,7 +78,7 @@ The benchmark uses human review. Presence of benchmark cases is not a claim that
 From the repository root on Windows PowerShell:
 
 ```powershell
-Set-Location .\\backend
+Set-Location .\backend
 python -m pytest -q tests/test_evidence_answer.py tests/test_evaluation.py tests/test_research.py
 ```
 
