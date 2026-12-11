@@ -116,11 +116,13 @@ def _detect_candidate_discrepancies(references: list[dict[str, Any]]) -> list[di
                     left_numbers = set(number.findall(left_text))
                     right_numbers = set(number.findall(right_text))
                     signals = []
-                    if left_numbers and right_numbers and left_numbers.isdisjoint(right_numbers):
+                    left_only = left_numbers - right_numbers
+                    right_only = right_numbers - left_numbers
+                    if left_only and right_only:
                         signals.append({
                             "type": "DIFFERENT_NUMERIC_VALUES",
-                            "left_values": sorted(left_numbers),
-                            "right_values": sorted(right_numbers),
+                            "left_values": sorted(left_only),
+                            "right_values": sorted(right_only),
                         })
                     if bool(negation.search(left_text)) != bool(negation.search(right_text)):
                         signals.append({"type": "POSSIBLE_NEGATION_POLARITY_DIFFERENCE"})
