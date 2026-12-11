@@ -88,6 +88,7 @@ def test_answer_uses_only_retrieved_citation_labels_and_surfaces_reviewed_disput
     assert result["citation_validation"]["used_labels"] == ["S1"]
     assert result["citation_validation"]["unknown_labels"] == []
     assert result["sources"][0]["source_id"] == "source-1"
+    assert "unexpected payment request" in result["sources"][0]["retrieved_excerpts"][0]["text"]
     assert result["contradictions_and_disputes"][0]["review_status"] == "DISPUTED"
     assert "untrusted data" in captured["messages"][1]["content"].lower()
     assert "citation entailment is not automated" in result["limitations"][-2].lower()
