@@ -89,10 +89,10 @@ class SearXNGProvider:
                 if attempt == 0:
                     time.sleep(0.25)
                     continue
-        if not isinstance(payload, dict):
-            raise SearchUnavailable("Search provider returned an invalid response.")
         if payload is None:
             raise SearchUnavailable("Configured SearXNG search service is unavailable.") from last_error
+        if not isinstance(payload, dict):
+            raise SearchUnavailable("Search provider returned an invalid response.")
         hits = []
         for item in payload.get("results", [])[:limit]:
             url = item.get("url")
