@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.openapi.utils import get_openapi
 from starlette.concurrency import run_in_threadpool
 
 from .config import get_settings
@@ -667,3 +668,56 @@ app.include_router(evidence_answer_router)
 app.include_router(intelligence_router)
 app.include_router(connectors_router)
 app.include_router(native_monitor_router)
+
+
+
+def _astra_openapi_schema():
+    """Expose the API's existing Clerk bearer requirement in Swagger UI.
+
+    Runtime authentication remains enforced by protect_remote_api. This only
+    documents that requirement so Swagger's Authorize control can send the
+    same Authorization: Bearer header as the ASTRA web client.
+    """
+    if app.openapi_schema:
+        return app.openapi_schema
+
+    schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        description=(
+            app.description
+            + "\\n\\nAPI requests require a valid ASTRA Clerk session JWT. "
+            "Use Swagger's Authorize control and paste the session JWT without "
+            "the 'Bearer ' prefix. This documentation does not bypass authentication."
+        ),
+        routes=app.routes,
+    )
+    schema.setdefault("components", {}).setdefault("securitySchemes", {})[
+        "ASTRAClerkBearer"
+    ] = {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": (
+            "Paste the current ASTRA Clerk session JWT only. Do not share it. "
+            "Swagger adds the Bearer prefix automatically."
+        ),
+    }
+
+    for route_path, path_item in schema.get("paths", {}).items():
+        if not route_path.startswith("/api/"):
+            continue
+        for operation in path_item.values():
+            if not isinstance(operation, dict) or "responses" not in operation:
+                continue
+            operation["security"] = [{"ASTRAClerkBearer": []}]
+            operation["responses"].setdefault(
+                "401",
+                {"description": "Missing, expired, or invalid Clerk session bearer token."},
+            )
+
+    app.openapi_schema = schema
+    return app.openapi_schema
+
+
+app.openapi = _astra_openapi_schema
