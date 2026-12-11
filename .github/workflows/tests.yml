@@ -5,9 +5,11 @@ on:
   push:
     branches:
       - feature/astra-ai-6.2-hybrid
+      - feature/astra-intelligence-quality
   pull_request:
     branches:
       - feature/astra-ai-6.2-hybrid
+      - feature/astra-intelligence-quality
 
 permissions:
   contents: read
