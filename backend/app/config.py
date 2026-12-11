@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     model_top_p: float = Field(default=0.9, gt=0.0, le=1.0)
     model_repeat_penalty: float = Field(default=1.08, ge=0.5, le=2.0)
     workspace_dir: str = "../workspaces"
-    native_model_dir: str = "../workspaces/astra-native"
+    native_model_dir: str = Field(default="../workspaces/astra-native", validation_alias="ASTRA_NATIVE_MODEL_DIR")
     database_url: str = ""
     astra_access_key: str = ""  # Deprecated; browser access uses server sessions.
     astra_admin_email: str = ""
