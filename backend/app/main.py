@@ -473,6 +473,7 @@ async def auto_generate_documentary(
     audio: UploadFile = File(...),
     title: str = Form(default="ASTRA Documentary", max_length=120),
     language: str | None = Form(default=None, max_length=20),
+    script: str | None = Form(default=None, max_length=100000),
     aspect_ratio: str = Form(default="16:9", pattern="^(16:9|9:16|1:1)$"),
     caption_style: str = Form(default="cinematic", pattern="^(cinematic|investigative|breaking_news|minimal)$"),
 ):
@@ -485,12 +486,20 @@ async def auto_generate_documentary(
         raise HTTPException(status_code=413, detail="Audio file exceeds the 100 MB upload limit.")
 
     worker_status = await run_in_threadpool(get_worker_status) if worker_is_configured() else {"connected": False, "free_only": True}
+    supplied_script = " ".join((script or "").split())
     if worker_status.get("connected") and worker_status.get("free_only") is True:
         try:
             transcript_result = await run_in_threadpool(transcribe_with_worker, audio_bytes, audio_name, language)
         except HTTPException:
-            from .auto_documentary import transcribe_narration
-            transcript_result = await run_in_threadpool(transcribe_narration, audio_bytes, audio_name, language)
+            if supplied_script:
+                from .auto_documentary import transcript_from_script
+                transcript_result = transcript_from_script(supplied_script, language)
+            else:
+                from .auto_documentary import transcribe_narration
+                transcript_result = await run_in_threadpool(transcribe_narration, audio_bytes, audio_name, language)
+    elif supplied_script:
+        from .auto_documentary import transcript_from_script
+        transcript_result = transcript_from_script(supplied_script, language)
     else:
         from .auto_documentary import transcribe_narration
         transcript_result = await run_in_threadpool(transcribe_narration, audio_bytes, audio_name, language)
@@ -511,33 +520,37 @@ async def auto_generate_documentary(
             )
         except HTTPException:
             visuals = []
-    timeline_entries = []
-    total_words = max(1, sum(len(scene["narration_excerpt"].split()) for scene in scenes))
-    cursor = 0.0
-    audio_duration = max(float(transcript_result["words"][-1]["end"]), 1.0)
+    word_timestamps = transcript_result["words"]
+    timeline_entries = None
+    if word_timestamps:
+        timeline_entries = []
+        total_words = max(1, sum(len(scene["narration_excerpt"].split()) for scene in scenes))
+        cursor = 0.0
+        audio_duration = max(float(word_timestamps[-1]["end"]), 1.0)
     for index, scene in enumerate(scenes, start=1):
         if remote_visual_result is None:
             direction = f"{prompt[:180]}. {scene['visual_direction']}"
             png = await run_in_threadpool(generate_scene_visual, scene["title"], direction[:500], index)
             visuals.append((png, f"astra_scene_{index:02d}.png"))
-        scene_words = len(scene["narration_excerpt"].split())
-        scene_duration = audio_duration - cursor if index == len(scenes) else audio_duration * scene_words / total_words
-        lowered = scene["narration_excerpt"].casefold()
-        graphic = (
-            "notification" if any(k in lowered for k in ("message", "sms", "whatsapp", "संदेश")) else
-            "evidence_highlight" if any(k in lowered for k in ("evidence", "proof", "सबूत", "जांच")) else
-            "data_chart" if any(k in lowered for k in ("data", "number", "percent", "आंकड़े", "प्रतिशत")) else
-            "message_reveal" if any(k in lowered for k in ("alert", "warning", "खतरा", "सावधान")) else "none"
-        )
-        timeline_entries.append({
-            "asset_index": index - 1,
-            "duration_seconds": round(max(0.1, scene_duration), 3) if index < len(scenes) else None,
-            "title": scene["title"][:100],
-            "motion": scene["motion"],
-            "graphic": graphic,
-            "transition": "fade" if index > 1 else "cut",
-        })
-        cursor += scene_duration
+        if word_timestamps:
+            scene_words = len(scene["narration_excerpt"].split())
+            scene_duration = audio_duration - cursor if index == len(scenes) else audio_duration * scene_words / total_words
+            lowered = scene["narration_excerpt"].casefold()
+            graphic = (
+                "notification" if any(k in lowered for k in ("message", "sms", "whatsapp", "संदेश")) else
+                "evidence_highlight" if any(k in lowered for k in ("evidence", "proof", "सबूत", "जांच")) else
+                "data_chart" if any(k in lowered for k in ("data", "number", "percent", "आंकड़े", "प्रतिशत")) else
+                "message_reveal" if any(k in lowered for k in ("alert", "warning", "खतरा", "सावधान")) else "none"
+            )
+            timeline_entries.append({
+                "asset_index": index - 1,
+                "duration_seconds": round(max(0.1, scene_duration), 3) if index < len(scenes) else None,
+                "title": scene["title"][:100],
+                "motion": scene["motion"],
+                "graphic": graphic,
+                "transition": "fade" if index > 1 else "cut",
+            })
+            cursor += scene_duration
 
     jobs = store_list_video_jobs(owner_id=owner_id)
     active_jobs = sum(1 for item in jobs if item["status"] in {"queued", "running", "cancelling"})
@@ -547,7 +560,7 @@ async def auto_generate_documentary(
     job_id = str(uuid4())
     render_args = (
         audio_bytes, audio_name, transcript, title, aspect_ratio, visuals,
-        json.dumps(timeline_entries, ensure_ascii=False), caption_style,
+        json.dumps(timeline_entries, ensure_ascii=False) if timeline_entries is not None else None, caption_style,
         None, None, 0.18, 0.65, 0.0, True, "final",
     )
     store_create_video_job(job_id, owner_id=owner_id)
@@ -565,14 +578,14 @@ async def auto_generate_documentary(
             "language": transcript_result["language"],
             "model": transcript_result["model"],
             "device": transcript_result["device"],
-            "word_count": len(transcript_result["words"]),
+            "word_count": len(transcript_result["words"]) or len(transcript.split()),
         },
         "scene_count": len(scenes),
         "visual_mode": ("remote_free_gpu_" + remote_visual_result["asset_type"]) if remote_visual_result else "free_procedural_illustrations",
         "visual_model": remote_visual_result["model"] if remote_visual_result else None,
         "visual_models": remote_visual_result.get("models_used", []) if remote_visual_result else [],
         "visual_notice": ("Scenes generated by the connected remote free-only GPU worker." if remote_visual_result else "ASTRA used original procedural illustrations because no compatible free-only GPU worker was available; these are not photorealistic or AI-generated video footage."),
-        "caption_timing": "whisper_word_timestamps",
+        "caption_timing": "whisper_word_timestamps" if word_timestamps else "estimated_script_pacing",
     })
 
 
