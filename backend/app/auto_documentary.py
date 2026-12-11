@@ -4,12 +4,19 @@ from __future__ import annotations
 
 import os
 import tempfile
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from fastapi import HTTPException
 
 from .video import ALLOWED_AUDIO_SUFFIXES, MAX_AUDIO_BYTES
+
+
+@lru_cache(maxsize=2)
+def _load_whisper_model(model_name: str, device: str, compute_type: str):
+    from faster_whisper import WhisperModel
+    return WhisperModel(model_name, device=device, compute_type=compute_type)
 
 
 def transcribe_narration(audio_bytes: bytes, audio_name: str, language: str | None = None) -> dict[str, Any]:
@@ -23,7 +30,6 @@ def transcribe_narration(audio_bytes: bytes, audio_name: str, language: str | No
         raise HTTPException(status_code=415, detail="Supported audio formats: MP3, WAV, M4A, AAC, OGG and FLAC.")
 
     try:
-        from faster_whisper import WhisperModel
     except ImportError as exc:
         raise HTTPException(
             status_code=503,
@@ -38,7 +44,7 @@ def transcribe_narration(audio_bytes: bytes, audio_name: str, language: str | No
     device = os.environ.get("ASTRA_WHISPER_DEVICE", "cpu").strip().lower() or "cpu"
     compute_type = os.environ.get("ASTRA_WHISPER_COMPUTE_TYPE", "int8" if device == "cpu" else "float16")
     try:
-        model = WhisperModel(model_name, device=device, compute_type=compute_type)
+        model = _load_whisper_model(model_name, device, compute_type)
         with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as handle:
             handle.write(audio_bytes)
             audio_path = Path(handle.name)
