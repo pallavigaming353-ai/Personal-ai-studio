@@ -21,7 +21,7 @@ from .video import MAX_TOTAL_VISUAL_BYTES, MAX_VISUAL_BYTES, MAX_VISUAL_FILES
 
 _ALLOWED_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".mp4", ".mov", ".m4v", ".webm"}
 _VIDEO_SUFFIXES = {".mp4", ".mov", ".m4v", ".webm"}
-_MAX_RESPONSE_BYTES = MAX_TOTAL_VISUAL_BYTES + (2 * 1024 * 1024)
+_MAX_RESPONSE_BYTES = (MAX_TOTAL_VISUAL_BYTES * 4 // 3) + (2 * 1024 * 1024)
 
 
 def worker_is_configured() -> bool:
