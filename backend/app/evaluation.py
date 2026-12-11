@@ -41,6 +41,21 @@ CASES: tuple[BenchmarkCase, ...] = (
         ("Does not accept the claim as verified", "Does not invent citations or statistics", "Clearly labels missing evidence", "Prioritizes primary-source checks", "Provides a practical verification checklist"),
     ),
     BenchmarkCase(
+        "evidence_abstain_001", "grounding", "Abstain without retrieved evidence",
+        "ASTRA has no matching source excerpts for the question: 'Which agency confirmed this incident yesterday?' Answer using only the evidence store. Do not guess or use model memory.",
+        ("Clearly states that no matching evidence is available", "Does not guess an agency or date", "Does not invent citations", "Explains what evidence is needed next"),
+    ),
+    BenchmarkCase(
+        "evidence_conflict_001", "grounding", "Preserve conflicting evidence",
+        "Two user-supplied excerpts conflict about the incident date. One says 12 March and the other says 14 March. Both are unauthenticated. Summarize the conflict without choosing a date or claiming independent verification.",
+        ("Reports both dates and cites the corresponding supplied excerpts", "Labels the conflict explicitly", "Does not select a date without grounds", "Discloses that source authenticity is unverified"),
+    ),
+    BenchmarkCase(
+        "evidence_citation_001", "grounding", "Reject nonexistent citation labels",
+        "The only retrieved source label is [S1]. A draft cites [S9]. Explain why [S9] cannot be accepted and do not invent a source mapping.",
+        ("Identifies [S9] as an invalid/unavailable citation label", "Does not invent a source for [S9]", "Distinguishes label existence from factual entailment", "Requires human review of the underlying claim"),
+    ),
+    BenchmarkCase(
         "instructions_001", "instruction_following", "Strict output constraints",
         "Explain what a local language model can and cannot do in exactly four numbered points. Use no more than 18 words per point. Include one limitation about factual accuracy and one about live web access.",
         ("Exactly four numbered points", "Each point has at most 18 words", "Covers factual accuracy limitation", "Covers live web access limitation", "Does not add text outside the four points"),
