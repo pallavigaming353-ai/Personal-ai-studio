@@ -82,7 +82,7 @@ From the repository root on Windows PowerShell:
 
 ```powershell
 Set-Location .\backend
-python -m pytest -q tests/test_evidence_answer.py tests/test_evaluation.py tests/test_research.py
+python -m pytest -q tests/test_evidence_answer.py tests/test_evaluation.py tests/test_research.py::test_local_retrieval_excludes_content_when_stored_hash_does_not_match
 ```
 
 Run the full backend suite before merging:
