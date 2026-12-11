@@ -543,7 +543,17 @@
         <div class="eyebrow">Runtime diagnostics</div><div class="page-heading"><div><h1>System status</h1><p>Check the web application, model gateway and configured local inference runtime.</p></div><button class="btn" id="refreshStatus">↻ Refresh</button></div>
         <div class="system-grid"><div class="system-item"><strong><i class="dot" id="apiDot"></i>Application API</strong><span id="apiDetail">Checking health endpoint…</span></div><div class="system-item"><strong><i class="dot" id="ollamaDot"></i>Ollama model gateway</strong><span id="ollamaDetail">Checking local model service…</span></div><div class="system-item"><strong>Configured default model</strong><span id="defaultModel">Reading configuration…</span></div><div class="system-item"><strong>Workspace architecture</strong><span>FastAPI + browser UI + Ollama adapter</span></div></div>
         <div class="card" style="margin-top:16px">
-          <div class="eyebrow">AUTHENTICATED API TEST</div>
+          <div class="card" style="margin-top:16px">
+          <div class="eyebrow">LIVE MODEL INFERENCE</div>
+          <h3 style="margin:7px 0">Provider test bench</h3>
+          <p class="muted" style="font-size:12px">Each test sends a short prompt to the selected provider using server-side configuration. Tests do not change your active model.</p>
+          <div class="system-grid">
+            <div class="system-item"><strong>ASTRA Native</strong><span>Requires a verified native checkpoint.</span><button class="btn small" type="button" data-provider-test="astra_native" style="margin-top:10px">Test Native</button><div class="status-line" id="test-astra_native" role="status">Not tested</div></div>
+            <div class="system-item"><strong>OpenAI-compatible</strong><span>Uses COMPATIBLE_API_BASE_URL, COMPATIBLE_API_KEY and COMPATIBLE_MODEL.</span><button class="btn small" type="button" data-provider-test="openai_compatible" style="margin-top:10px">Test cloud provider</button><div class="status-line" id="test-openai_compatible" role="status">Not tested</div></div>
+            <div class="system-item"><strong>Ollama</strong><span>Requires OLLAMA_BASE_URL to be reachable from the preview service.</span><button class="btn small" type="button" data-provider-test="ollama" style="margin-top:10px">Test Ollama</button><div class="status-line" id="test-ollama" role="status">Not tested</div></div>
+          </div>
+        </div>
+        <div class="eyebrow">AUTHENTICATED API TEST</div>
           <h3 style="margin:7px 0">Evidence-grounded answer</h3>
           <p class="muted" style="font-size:12px">Test the research answer endpoint using your existing ASTRA Clerk session. Your session token is requested in memory and is never displayed or saved by this test.</p>
           <label for="evidenceTestQuestion">QUESTION</label>
