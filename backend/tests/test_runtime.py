@@ -379,3 +379,11 @@ def test_model_hub_reports_ollama_missing_configured_model(monkeypatch, tmp_path
     ollama = next(item for item in result["models"] if item["provider"] == "ollama")
     assert ollama["ready"] is False
     assert ollama["status"] == "model_not_installed"
+
+
+
+def test_native_model_directory_can_be_configured_by_environment(monkeypatch, tmp_path):
+    from app.config import Settings
+    monkeypatch.setenv("ASTRA_NATIVE_MODEL_DIR", str(tmp_path / "native-checkpoint"))
+    settings = Settings(_env_file=None)
+    assert settings.native_model_dir == str(tmp_path / "native-checkpoint")
