@@ -212,6 +212,7 @@ async def _process_chat_request(writer: BoundedWebSocketWriter, request: ChatReq
 
 
 async def _chat_worker(
+    websocket: WebSocket,
     writer: BoundedWebSocketWriter,
     requests: asyncio.Queue[ChatRequest],
 ) -> None:
@@ -219,6 +220,12 @@ async def _chat_worker(
         request = await requests.get()
         try:
             await _process_chat_request(writer, request)
+        except WebSocketBackpressureError:
+            try:
+                await websocket.close(code=1013, reason="Outbound queue limit exceeded")
+            except RuntimeError:
+                pass
+            return
         finally:
             requests.task_done()
 
@@ -253,7 +260,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
     writer = BoundedWebSocketWriter(websocket)
     requests: asyncio.Queue[ChatRequest] = asyncio.Queue(maxsize=MAX_PENDING_CHAT_REQUESTS)
     writer_task = asyncio.create_task(writer.run())
-    worker_task = asyncio.create_task(_chat_worker(writer, requests))
+    worker_task = asyncio.create_task(_chat_worker(websocket, writer, requests))
     pending_ping_at: float | None = None
 
     try:
