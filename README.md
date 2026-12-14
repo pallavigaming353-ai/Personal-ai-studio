@@ -571,3 +571,22 @@ The Work studio offers a half-resolution preview render before final export. Pre
 ## Scene transitions
 
 Each scene can choose its incoming transition: hard cut, crossfade, wipe-left or dissolve. Non-cut transitions use short FFmpeg xfade overlaps and preserve the narration's total runtime by extending the final visual frame. The first scene has no incoming transition. Transition rendering is performed locally by FFmpeg.
+
+
+## WebSocket chat transport (experimental)
+
+The feature branch `feat/astra-websocket-transport` adds an authenticated WebSocket endpoint at `/api/ws/chat`. Use `wss://` in remote deployments; TLS is terminated by the ASGI server or trusted reverse proxy. ASTRA does not create raw TLS sockets inside the application.
+
+The endpoint uses the existing ASTRA owner session cookie, checks browser Origin against `CORS_ALLOWED_ORIGINS`, rejects insecure remote WebSocket transport, and optionally negotiates the `astra.v1` subprotocol. Local loopback development remains available when owner authentication has not been configured.
+
+Client messages are JSON objects:
+
+```json
+{"type":"chat","message":"Explain prompt injection","conversation_id":null,"reasoning_mode":"normal"}
+```
+
+Supported control messages are `{"type":"ping","id":"..."}` and `{"type":"pong","id":"..."}`. The server emits `status`, `completed`, `error`, `ping`, and `pong` events. A completed response includes the conversation ID, effective model ID, and answer.
+
+The transport applies bounded incoming request and outgoing message queues, UTF-8 message-size checks, a pending-byte budget, heartbeat timeout, and connection cleanup. Queue saturation closes the connection with a retryable overload code rather than allowing unbounded memory growth.
+
+**Current limitation:** this is a persistent WebSocket request/response transport, not token-by-token model streaming. The current ASTRA Native inference function returns a completed string; incremental token generation is a separate model-runtime change and is not simulated by splitting a completed answer into fake chunks.
