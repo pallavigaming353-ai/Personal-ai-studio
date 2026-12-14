@@ -641,3 +641,7 @@ app.include_router(research_router)
 app.include_router(intelligence_router)
 app.include_router(connectors_router)
 app.include_router(native_monitor_router)
+
+
+from .websocket_api import router as websocket_router
+app.include_router(websocket_router)
